@@ -68,7 +68,8 @@ const parseWaiting = (lines) => {
   if (footer < 0) return {};
 
   const rule = lastIndex(lines, (line) => RULE.test(line), footer);
-  const blockStart = rule < 0 ? -1 : rule;
+  if (rule < 0) return {};
+  const blockStart = rule;
   const { texts, first } = readOptions(lines, footer, blockStart);
 
   const questionText = lines.slice(blockStart + 1, first).join("\n");
@@ -81,7 +82,7 @@ const parseWaiting = (lines) => {
   const options = texts.slice(0, MAX_OPTIONS).map((text) => cut(text.trim(), MAX_OPTION));
   if (options.length > 0) result.options = options;
 
-  const toolAt = lastIndex(lines, (line) => TOOL_LINE.test(line), blockStart < 0 ? 0 : blockStart);
+  const toolAt = lastIndex(lines, (line) => TOOL_LINE.test(line), blockStart);
   if (toolAt >= 0) result.tool = lines[toolAt].match(TOOL_LINE)[1];
   return result;
 };

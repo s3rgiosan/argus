@@ -26,6 +26,7 @@ test("permission prompt gives question, options and tool", () => {
 
 test("trust prompt gives unnumbered options", () => {
   const text = screen([
+    RULE,
     " Quick safety check: Is this a project you created or one you trust? (Like your own code)",
     "",
     " ❯ No, exit",
@@ -41,6 +42,11 @@ test("trust prompt gives unnumbered options", () => {
 
 test("unknown blocked screen gives no question", () => {
   const text = screen(["Something happened", "Nothing to answer here"]);
+  assert.deepEqual(parseScreen(text, "waiting", true), {});
+});
+
+test("waiting without a rule above the footer gives nothing", () => {
+  const text = screen(["⏺ Should I continue?", "", "Something else", "Esc to cancel"]);
   assert.deepEqual(parseScreen(text, "waiting", true), {});
 });
 
