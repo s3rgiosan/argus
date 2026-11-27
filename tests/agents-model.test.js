@@ -8,6 +8,7 @@ import {
   buildSections,
   cleanTitle,
   duration,
+  holdTarget,
   OLDER_MS,
   holdActive,
   normalizeHolds,
@@ -473,6 +474,14 @@ test("stateLabel names the state and its time", () => {
   assert.equal(stateLabel({ kind: "finished", since: NOW - 18 * MIN }, NOW), "18m ago");
   assert.equal(stateLabel({ kind: "working", since: NOW - 3 * MIN }, NOW), "3m");
   assert.equal(stateLabel({ kind: "finished", since: NOW - 18 * MIN, until: null }, NOW), "Until it changes");
+});
+
+test("holdTarget gives the address a snooze or a reopen acts on", () => {
+  const urgent = { address: "kid", pane: null, peek: true };
+  assert.equal(holdTarget({ address: "a", urgent: null }), "a");
+  assert.equal(holdTarget({ address: "a", urgent }), "kid");
+  assert.equal(holdTarget({ address: "a", urgent: null, until: null }), "a");
+  assert.equal(holdTarget({ address: "a", urgent, until: null }), "a");
 });
 
 test("boardSummary joins the parts that apply", () => {

@@ -462,3 +462,16 @@ export function boardSummary(working, waited) {
   if (waited > 0) parts.push(`waited on you ${duration(waited)}`);
   return parts.join(" · ");
 }
+
+/**
+ * The address that the snooze or reopen button of a row acts on. A snoozed
+ * row gives its own address, because its own hold put it in Snoozed. A
+ * raised row gives the address of its urgent sub-agent, so the snooze lowers
+ * the parent to its own kind. Another row gives its own address.
+ *
+ * @param {{ address: string, urgent?: { address: string } | null, until?: number | null }} row
+ */
+export function holdTarget(row) {
+  if (row.until !== undefined) return row.address;
+  return row.urgent?.address ?? row.address;
+}

@@ -279,7 +279,8 @@ export default class AgentsBoard extends View {
         parts.push(
           card(t, this, r, {
             parsed: shownParsed(r, screens),
-            spans: stripSpans(history[r.address] ?? [], now),
+            // A raised card shows the history of its urgent sub-agent, as its pill and question do.
+            spans: stripSpans(history[r.read] ?? [], now),
             branch,
             diff,
             pr: prFor(prBoard, branch, folder),

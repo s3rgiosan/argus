@@ -10,7 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - The Overview panel shows each agent in Needs you, Failed and Finished as a card. A card shows the question and answers of a waiting Claude Code agent, the last screen lines of a failed agent, or the recap or last reply of a finished agent.
-- Each card has a strip of the agent's states in the last 2 hours, and chips for the branch, the lines added and deleted in its folder, and its open pull request with its checks.
+- Each card has a strip of the agent's states in the last 2 hours, and chips for the branch, the lines added and deleted in its folder, and its open pull request with its checks. An Open button shows the agent.
 - The Overview header shows how long agents waited on you in the last 2 hours, next to the number of working agents.
 - Sub-agents show under their parent in the Overview panel. A parent whose sub-agent waits on you or fails moves to Needs you or Failed, and its card shows the sub-agent's question.
 

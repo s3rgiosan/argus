@@ -7,7 +7,7 @@ import { div, image, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { run, settings } from "herdr";
 import { chip, iconButton, row } from "./ui.js";
-import { duration, stateLabel } from "./model.js";
+import { duration, holdTarget, stateLabel } from "./model.js";
 import { argusProgram } from "./agent-accounts-view.js";
 
 /** The most lines of the quote on a waiting card. */
@@ -71,11 +71,11 @@ function focusKid(urgent) {
 
 /**
  * The hover button of a row: Reopen on a snoozed row, else Snooze. Working
- * and idle rows get no button. A raised row acts on its urgent sub-agent.
+ * and idle rows get no button. `holdTarget` gives the address it acts on.
  */
 export function rowAction(t, view, r) {
   if (r.kind === "working" || r.kind === "idle") return null;
-  const target = r.urgent?.address ?? r.address;
+  const target = holdTarget(r);
   if (r.until !== undefined) {
     return iconButton(
       t,
@@ -247,6 +247,32 @@ function detailBlock(t, r, parsed) {
   }
 }
 
+/** A small text button as high as a chip. A click shows the agent. */
+function openButton(t, r) {
+  return div()
+    .id(`open-${r.address}`)
+    .flex_none()
+    .h(18)
+    .px(8)
+    .flex()
+    .items_center()
+    .rounded(5)
+    .border_1()
+    .border_color(t.input)
+    .bg(t.raised)
+    .text_size(10.5)
+    .font_semibold()
+    .text_color(t.foreground)
+    .cursor_pointer()
+    .hover((s) => s.bg(t.hover))
+    .on_mouse_down("left", stopPress)
+    .on_click((_e, cx) => {
+      cx.stop_propagation();
+      focusRow(r);
+    })
+    .child("Open");
+}
+
 /** The chips of a card: branch, diff and pull request, each only when known. */
 function chips(t, r, { branch, diff, pr }) {
   const out = [];
@@ -269,8 +295,8 @@ function chips(t, r, { branch, diff, pr }) {
 }
 
 /**
- * A full card: header, detail block, sub-agents, state strip and chips. A
- * click focuses the agent.
+ * A full card: header, detail block, sub-agents, state strip, and the chips
+ * with the Open button on the right. A click focuses the agent.
  *
  * @param {{ parsed: object, spans: { kind: string, ms: number }[], branch: string | null, diff: object | null, pr: { number: number, checks: string } | null, now: number, color: string }} data
  */
@@ -310,7 +336,7 @@ export function card(t, view, r, data) {
     .when(block !== null, (el) => el.child(block))
     .when(kids !== null, (el) => el.child(kids))
     .child(strip(t, spans, { height: 6 }))
-    .when(tags.length > 0, (el) => el.child(h_flex().min_w(0).gap(6).items_center().children(tags)));
+    .child(h_flex().min_w(0).gap(6).items_center().children(tags).child(div().flex_1()).child(openButton(t, r)));
 }
 
 /**

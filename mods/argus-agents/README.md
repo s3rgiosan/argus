@@ -11,10 +11,10 @@ Herdr's own Agents list shows every agent with its status, pins and next agent. 
   - Finished: the recap, or else the start of the last reply.
   - The agent's sub-agents, one line each with a status dot and word.
   - A strip of the last 2 hours, with now on the right, colored by state.
-  - Chips: the branch, the lines added and deleted in the folder (`git diff HEAD`), and the open pull request with its checks, from the Pull requests panel when it is installed.
+  - Chips: the branch, the lines added and deleted in the folder (`git diff HEAD`), and the open pull request with its checks, from the Pull requests panel when it is installed. The Open button on the right shows the agent.
 - A card leaves out what it cannot read for sure. Text read before the agent's last change does not show.
 - Working: an open section with one line per agent: icon, space and tab name, the last action of a Claude Code agent, a small strip and the time. Its sub-agents show under it.
-- Sub-agents: a sub-agent shows under its parent, never on its own. When a sub-agent waits on you or fails, its parent moves to Needs you or Failed, and the card shows the sub-agent's question. Click the bright sub-agent line to show the sub-agent; a click anywhere else on the card shows the parent.
+- Sub-agents: a sub-agent shows under its parent, never on its own. When a sub-agent waits on you or fails, its parent moves to Needs you or Failed, and the card shows the sub-agent's question. Click the bright sub-agent line to show the sub-agent; a click anywhere else on the card shows the parent. The card's strip shows the sub-agent's states.
 - Folded lists after them, closed at first, each with a count: Idle, Older and Snoozed. A click on the title opens or closes one.
 - A finished agent stays under Finished after you look at it, until it works again or you snooze it. Herdr's "done" turns "idle" once you look, so Finished also counts an idle agent that was working before.
 - An agent that finishes while its pane is the focused pane and Herdr is in front (you were watching it) goes to Idle, not Finished. Herdr's "done" means you were not looking, so a done agent goes to Finished. An agent that finished while you looked elsewhere stays Finished, also after you focus it.
