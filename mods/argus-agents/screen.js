@@ -72,7 +72,10 @@ const parseWaiting = (lines) => {
   const blockStart = rule;
   const { texts, first } = readOptions(lines, footer, blockStart);
 
-  const questionText = lines.slice(blockStart + 1, first).join("\n");
+  const questionText = lines
+    .slice(blockStart + 1, first)
+    .filter((line) => !line.startsWith("⏺"))
+    .join("\n");
   const matches = [...questionText.matchAll(SENTENCE)];
   if (matches.length === 0) return {};
   const question = matches[matches.length - 1][1].replace(/\s+/g, " ").trim();
