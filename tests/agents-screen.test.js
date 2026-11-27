@@ -1,0 +1,115 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { parseScreen } from "../mods/argus-agents/screen.js";
+
+const RULE = "─".repeat(40);
+const screen = (lines) => lines.join("\n");
+
+const permissionScreen = screen([
+  "⏺ Write(notes.txt)",
+  RULE,
+  " Do you want to create notes.txt?",
+  " ❯ 1. Yes",
+  "   2. Yes, and don't ask again",
+  "   3. No",
+  "",
+  " Esc to cancel · Tab to amend",
+]);
+
+test("permission prompt gives question, options and tool", () => {
+  assert.deepEqual(parseScreen(permissionScreen, "waiting", true), {
+    question: "Do you want to create notes.txt?",
+    options: ["Yes", "Yes, and don't ask again", "No"],
+    tool: "Write(notes.txt)",
+  });
+});
+
+test("trust prompt gives unnumbered options", () => {
+  const text = screen([
+    " Quick safety check: Is this a project you created or one you trust? (Like your own code)",
+    "",
+    " ❯ No, exit",
+    "   Yes, I trust this folder",
+    "",
+    " Enter to confirm · Esc to cancel",
+  ]);
+  assert.deepEqual(parseScreen(text, "waiting", true), {
+    question: "Is this a project you created or one you trust?",
+    options: ["No, exit", "Yes, I trust this folder"],
+  });
+});
+
+test("unknown blocked screen gives no question", () => {
+  const text = screen(["Something happened", "Nothing to answer here"]);
+  assert.deepEqual(parseScreen(text, "waiting", true), {});
+});
+
+test("options are capped at 4 and cut at 60", () => {
+  const long = "x".repeat(70);
+  const text = screen([
+    RULE,
+    "Pick one?",
+    "❯ 1. First",
+    "  2. Second",
+    "  3. Third",
+    "  4. Fourth",
+    `  5. ${long}`,
+    "Esc to cancel",
+  ]);
+  const parsed = parseScreen(text, "waiting", true);
+  assert.equal(parsed.options.length, 4);
+  assert.deepEqual(parsed.options, ["First", "Second", "Third", "Fourth"]);
+  const cut = parseScreen(text.replace("4. Fourth", "4. " + long), "waiting", true);
+  assert.equal(cut.options[3].length, 60);
+  assert.ok(cut.options[3].endsWith("…"));
+});
+
+test("working gives the running command", () => {
+  const text = screen(["⏺ Bash(npm test -- checkout)", "  Running npm test -- checkout… · 3s"]);
+  assert.deepEqual(parseScreen(text, "working", true), { action: "npm test -- checkout…" });
+});
+
+test("working falls back to the last tool line", () => {
+  const text = screen(["⏺ Read(a.txt)", "⏺ Bash(npm run build)", "  esc to interrupt"]);
+  assert.deepEqual(parseScreen(text, "working", true), { action: "Bash(npm run build)" });
+});
+
+test("finished prefers a wrapped recap", () => {
+  const text = screen([
+    "⏺ Updated the example file.",
+    "✻ Baked for 12s · done 4:18 PM",
+    "※ recap: Example summary that",
+    "  wraps to a second line.",
+    "",
+  ]);
+  const parsed = parseScreen(text, "finished", true);
+  assert.equal(parsed.recap, "Example summary that wraps to a second line.");
+});
+
+test("finished falls back to the last reply and skips compaction noise", () => {
+  const text = screen([
+    "⏺ Updated the example file.",
+    "✻ Baked for 12s · done 4:18 PM",
+    "⏺ Compacted while idle",
+  ]);
+  assert.deepEqual(parseScreen(text, "finished", true), { reply: ["Updated the example file."] });
+});
+
+test("failed gives the last 3 content lines above the input box", () => {
+  const text = screen([
+    "line one",
+    "line two",
+    "",
+    "line three",
+    "line four",
+    RULE,
+    "❯ ",
+    RULE,
+    "  footer text",
+  ]);
+  assert.deepEqual(parseScreen(text, "failed", true), { tail: ["line two", "line three", "line four"] });
+});
+
+test("other programs give nothing", () => {
+  assert.deepEqual(parseScreen(permissionScreen, "waiting", false), {});
+});

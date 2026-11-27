@@ -1,0 +1,158 @@
+// Turns the text of a Claude Code terminal into the detail lines of an agent card.
+// A field is present only when the screen shows it. An empty object means nothing was found.
+
+const RULE = /^─{10,}$/;
+const NUMBERED = /^\s*(❯\s*)?\d+\.\s+(.+)$/;
+const TOOL_LINE = /^⏺ ([A-Z][\w-]*\(.*\))$/;
+const TOOL_START = /^⏺ ([A-Z][\w-]*\(.*\))/;
+const FINISH_LINE = /^\S \S+ for .+ · done/;
+const RECAP = "※ recap: ";
+const MAX_OPTIONS = 4;
+const MAX_OPTION = 60;
+const MAX_ACTION = 80;
+const MAX_TAIL = 3;
+
+// A sentence starts at a line start or after ". ", ": ", "! " or "? ".
+// A sentence body stops at such a break, so "notes.txt?" stays whole.
+const SENTENCE = /(?:^|(?<=[.:!?]\s))\s*((?:(?![.:!?]\s)[^?])*\?)/gm;
+
+const cut = (text, max) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
+
+const lastIndex = (lines, test, end = lines.length) => {
+  for (let i = end - 1; i >= 0; i -= 1) {
+    if (test(lines[i])) return i;
+  }
+  return -1;
+};
+
+// Finds the input box: a "❯" line with a rule line above and below it.
+// Returns the lines above the upper rule, or all lines when there is no box.
+const contentLines = (lines) => {
+  for (let i = lines.length - 1; i >= 1; i -= 1) {
+    const boxed = lines[i].startsWith("❯") && RULE.test(lines[i - 1]) && RULE.test(lines[i + 1] ?? "");
+    if (boxed) return lines.slice(0, i - 1);
+  }
+  return lines;
+};
+
+// Reads the answer choices just above the footer, skipping blank lines.
+const readOptions = (lines, footer, blockStart) => {
+  const above = [];
+  for (let i = footer - 1; i > blockStart; i -= 1) above.unshift({ line: lines[i], at: i });
+
+  const numbered = [];
+  let first = above.length;
+  for (let i = above.length - 1; i >= 0; i -= 1) {
+    if (above[i].line.trim() === "") continue;
+    if (!NUMBERED.test(above[i].line)) break;
+    numbered.unshift(above[i].line.match(NUMBERED)[2].trim());
+    first = i;
+  }
+  if (numbered.length > 0) return { texts: numbered, first: above[first].at };
+
+  const plain = [];
+  let start = footer;
+  let i = above.length - 1;
+  while (i >= 0 && above[i].line.trim() === "") i -= 1;
+  for (; i >= 0 && above[i].line.trim() !== ""; i -= 1) {
+    plain.unshift(above[i].line.trim());
+    start = above[i].at;
+  }
+  const marked = plain.some((line) => line.startsWith("❯"));
+  if (!marked) return { texts: [], first: footer };
+  return { texts: plain.map((line) => line.replace(/^❯\s*/, "")), first: start };
+};
+
+const parseWaiting = (lines) => {
+  const footer = lastIndex(lines, (line) => line.includes("Esc to cancel") || line.includes("Enter to confirm"));
+  if (footer < 0) return {};
+
+  const rule = lastIndex(lines, (line) => RULE.test(line), footer);
+  const blockStart = rule < 0 ? -1 : rule;
+  const { texts, first } = readOptions(lines, footer, blockStart);
+
+  const questionText = lines.slice(blockStart + 1, first).join("\n");
+  const matches = [...questionText.matchAll(SENTENCE)];
+  if (matches.length === 0) return {};
+  const question = matches[matches.length - 1][1].replace(/\s+/g, " ").trim();
+  if (question === "") return {};
+
+  const result = { question };
+  const options = texts.slice(0, MAX_OPTIONS).map((text) => cut(text.trim(), MAX_OPTION));
+  if (options.length > 0) result.options = options;
+
+  const toolAt = lastIndex(lines, (line) => TOOL_LINE.test(line), blockStart < 0 ? 0 : blockStart);
+  if (toolAt >= 0) result.tool = lines[toolAt].match(TOOL_LINE)[1];
+  return result;
+};
+
+const parseWorking = (lines) => {
+  const running = lastIndex(lines, (line) => /^\s*Running (.+)$/.test(line));
+  if (running >= 0) {
+    const text = lines[running].match(/^\s*Running (.+)$/)[1];
+    const dot = text.lastIndexOf(" · ");
+    const action = dot >= 0 ? text.slice(0, dot) : text;
+    return { action: cut(action, MAX_ACTION) };
+  }
+  const tool = lastIndex(lines, (line) => TOOL_START.test(line));
+  if (tool >= 0) return { action: cut(lines[tool].match(TOOL_START)[1], MAX_ACTION) };
+  return {};
+};
+
+const isContinuation = (line) => line.startsWith("  ") && line.trim() !== "" && !line.trim().startsWith("⎿");
+
+const parseFinished = (lines) => {
+  const result = {};
+
+  const recapAt = lastIndex(lines, (line) => line.startsWith(RECAP));
+  if (recapAt >= 0) {
+    const parts = [lines[recapAt].slice(RECAP.length).trim()];
+    for (let i = recapAt + 1; i < lines.length && isContinuation(lines[i]); i += 1) parts.push(lines[i].trim());
+    result.recap = parts.join(" ");
+  }
+
+  const finish = lastIndex(lines, (line) => FINISH_LINE.test(line));
+  if (finish < 0) return result;
+  const replyAt = lastIndex(
+    lines,
+    (line) => line.startsWith("⏺ ") && !TOOL_LINE.test(line) && !line.startsWith("⏺ Compacted"),
+    finish,
+  );
+  if (replyAt >= 0) {
+    const reply = [lines[replyAt].slice(2).trim()];
+    const next = lines[replyAt + 1];
+    if (replyAt + 1 < finish && next !== undefined && isContinuation(next)) reply.push(next.trim());
+    result.reply = reply;
+  }
+  return result;
+};
+
+const parseFailed = (lines) => {
+  const tail = lines.filter((line) => line.trim() !== "" && !RULE.test(line)).slice(-MAX_TAIL);
+  return tail.length > 0 ? { tail } : {};
+};
+
+/**
+ * Reads the text of a terminal and returns the detail lines for a card.
+ * @param {string} text Screen text.
+ * @param {"waiting"|"failed"|"finished"|"working"} kind Card state.
+ * @param {boolean} claude True when the terminal runs Claude Code.
+ * @returns {{question?: string, options?: string[], tool?: string, action?: string, recap?: string, reply?: string[], tail?: string[]}}
+ */
+export function parseScreen(text, kind, claude) {
+  if (!claude || typeof text !== "string") return {};
+  const lines = text.split("\n").map((line) => line.trimEnd());
+  const content = contentLines(lines);
+  switch (kind) {
+    case "waiting":
+      return parseWaiting(content);
+    case "working":
+      return parseWorking(content);
+    case "finished":
+      return parseFinished(content);
+    case "failed":
+      return parseFailed(content);
+    default:
+      return {};
+  }
+}
