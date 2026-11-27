@@ -57,6 +57,19 @@ test("dueReads uses readAt for an unchanged screen", () => {
   assert.equal(dueReads(secs, screens, { w: NOW - 1000 }, NOW).length, 0);
 });
 
+test("dueReads waits READ_MS after a failed read with no entry", () => {
+  const secs = sections({ waiting: [row("r", "waiting", NOW - 60_000)] });
+  assert.deepEqual(dueReads(secs, {}, { r: NOW }, NOW), []);
+  assert.deepEqual(dueReads(secs, {}, { r: NOW - READ_MS + 1 }, NOW), []);
+  assert.equal(dueReads(secs, {}, { r: NOW - READ_MS }, NOW).length, 1);
+  assert.equal(dueReads(secs, {}, {}, NOW).length, 1);
+});
+
+test("dueReads skips agents that are not Claude Code", () => {
+  const secs = sections({ waiting: [row("o", "waiting", NOW - 1000, { claude: false })], working: [row("c", "working", NOW - 1000)] });
+  assert.deepEqual(dueReads(secs, {}, {}, NOW), [{ address: "c", kind: "working", claude: true }]);
+});
+
 test("screenEntry returns null on a failed read", () => {
   assert.equal(screenEntry(null, "working", true, NOW), null);
   assert.equal(screenEntry({ code: 1, stdout: "{}" }, "working", true, NOW), null);

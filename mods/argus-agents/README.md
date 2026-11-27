@@ -6,13 +6,13 @@ Herdr's own Agents list shows every agent with its status, pins and next agent. 
 
 - Open sections with counts: Needs you (the agent waits on you), Failed (the agent reported an error) and Finished (the agent finished its work). The header shows how many cards are in them. On the right it shows how many agents are working and how long agents waited on you in the last 2 hours, for example "2 working · waited on you 38m". Time in which several agents waited at once counts once.
 - Cards: each agent in these sections gets a card. The top line shows the agent's icon, its space and tab name, and a pill with the state and its time ("Waiting 4m", "Failed 2m", "18m ago"). Under it:
-  - Needs you: the question and its answers, for example "1. Yes  2. No", with the tool line above it for a permission prompt. Only Claude Code screens are read; another program shows "Waiting for you".
+  - Needs you: the question and its answers, for example "1. Yes  2. No", with the tool line above it for a permission prompt. Another program shows "Waiting for you".
   - Failed: the last 3 lines of the screen.
   - Finished: the recap, or else the start of the last reply.
   - The agent's sub-agents, one line each with a status dot and word.
   - A strip of the last 2 hours, with now on the right, colored by state.
   - Chips: the branch, the lines added and deleted in the folder (`git diff HEAD`), and the open pull request with its checks, from the Pull requests panel when it is installed. The Open button on the right shows the agent.
-- A card leaves out what it cannot read for sure. Text read before the agent's last change does not show.
+- Only Claude Code screens are read, so the question, the failed lines and the finished text show only for a Claude Code agent. A card leaves out what it cannot read for sure. Text read before the agent's last change does not show.
 - Working: an open section with one line per agent: icon, space and tab name, the last action of a Claude Code agent, a small strip and the time. Its sub-agents show under it.
 - Sub-agents: a sub-agent shows under its parent, never on its own. When a sub-agent waits on you or fails, its parent moves to Needs you or Failed, and the card shows the sub-agent's question. Click the bright sub-agent line to show the sub-agent; a click anywhere else on the card shows the parent. The card's strip shows the sub-agent's states.
 - Folded lists after them, closed at first, each with a count: Idle, Older and Snoozed. A click on the title opens or closes one.

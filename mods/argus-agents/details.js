@@ -39,7 +39,10 @@ export function normalizeScreens(value) {
 }
 
 /**
- * Lists the screens to read now.
+ * Lists the screens to read now. Only Claude Code screens are read, because
+ * the parser gives nothing for another program. With no stored entry, a row
+ * is due when this copy has not tried a read of it, or tried at least
+ * `READ_MS` ago, so a read that fails waits before it runs again.
  * @param {{waiting?: any[], working?: any[], failed?: any[], finished?: any[]}} sections
  * @param {Screens} screens
  * @param {Record<string, number>} readAt Last read time of this copy for each address.
@@ -50,10 +53,13 @@ export function dueReads(sections, screens, readAt, now) {
   const due = [];
   const rows = [...(sections.waiting ?? []), ...(sections.working ?? []), ...(sections.failed ?? []), ...(sections.finished ?? [])];
   for (const row of rows) {
+    if (row.claude !== true) continue;
     const entry = screens[row.read];
-    let isDue = !entry || entry.at < row.since || entry.kind !== row.kind;
-    if (!isDue && entry) {
-      const last = Math.max(entry.at, readAt[row.read] ?? 0);
+    const tried = readAt[row.read];
+    let isDue = true;
+    if (!entry) isDue = tried === undefined || now - tried >= READ_MS;
+    else if (entry.at >= row.since && entry.kind === row.kind) {
+      const last = Math.max(entry.at, tried ?? 0);
       switch (row.kind) {
         case "waiting":
         case "working":
@@ -66,7 +72,7 @@ export function dueReads(sections, screens, readAt, now) {
           break;
       }
     }
-    if (isDue) due.push({ address: row.read, kind: row.kind, claude: row.claude === true });
+    if (isDue) due.push({ address: row.read, kind: row.kind, claude: true });
   }
   return due;
 }
