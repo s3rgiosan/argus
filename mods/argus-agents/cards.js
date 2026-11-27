@@ -6,7 +6,7 @@
 import { div, image, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { run, settings } from "herdr";
-import { chip, iconButton, row } from "./ui.js";
+import { button, chip, iconButton, row } from "./ui.js";
 import { duration, holdTarget, stateLabel } from "./model.js";
 import { argusProgram } from "./agent-accounts-view.js";
 
@@ -247,32 +247,6 @@ function detailBlock(t, r, parsed) {
   }
 }
 
-/** A small text button as high as a chip. A click shows the agent. */
-function openButton(t, r) {
-  return div()
-    .id(`open-${r.address}`)
-    .flex_none()
-    .h(18)
-    .px(8)
-    .flex()
-    .items_center()
-    .rounded(5)
-    .border_1()
-    .border_color(t.input)
-    .bg(t.raised)
-    .text_size(10.5)
-    .font_semibold()
-    .text_color(t.foreground)
-    .cursor_pointer()
-    .hover((s) => s.bg(t.hover))
-    .on_mouse_down("left", stopPress)
-    .on_click((_e, cx) => {
-      cx.stop_propagation();
-      focusRow(r);
-    })
-    .child("Open");
-}
-
 /** The chips of a card: branch, diff and pull request, each only when known. */
 function chips(t, r, { branch, diff, pr }) {
   const out = [];
@@ -309,6 +283,16 @@ export function card(t, view, r, data) {
   const block = detailBlock(t, r, parsed);
   const kids = kidLines(t, r);
   const tags = chips(t, r, data);
+  const open = button(
+    t,
+    `open-${r.address}`,
+    "Open",
+    (_e, cx) => {
+      cx.stop_propagation();
+      focusRow(r);
+    },
+    { small: true },
+  );
   const head = h_flex()
     .h(26)
     .gap(8)
@@ -336,7 +320,7 @@ export function card(t, view, r, data) {
     .when(block !== null, (el) => el.child(block))
     .when(kids !== null, (el) => el.child(kids))
     .child(strip(t, spans, { height: 6 }))
-    .child(h_flex().min_w(0).gap(6).items_center().children(tags).child(div().flex_1()).child(openButton(t, r)));
+    .child(h_flex().min_w(0).gap(6).items_center().children(tags).child(div().flex_1()).child(open));
 }
 
 /**
