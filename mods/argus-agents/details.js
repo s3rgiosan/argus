@@ -1,4 +1,5 @@
-// Decides which agent screens and git folders the Overview mod reads, and turns the replies into entries. No Herdr imports, so Node can test it.
+// Decides which agent screens and git folders the Overview mod reads, and turns the replies into entries.
+// This file has no Herdr imports, so Node can test it.
 
 import { parseScreen } from "./screen.js";
 import { checksText } from "./checks.js";
@@ -162,6 +163,73 @@ export function parseNumstat(stdout) {
 export function diffEntry(reply, now) {
   if (!reply || reply.code !== 0) return { at: now, none: true };
   return { at: now, ...parseNumstat(reply.stdout) };
+}
+
+/**
+ * Keeps the stored diffs that have a time. Shared state can hold anything.
+ * @param {unknown} value
+ * @returns {Record<string, {at: number}>}
+ */
+export function normalizeDiffs(value) {
+  /** @type {Record<string, {at: number}>} */
+  const out = {};
+  if (!isObject(value)) return out;
+  for (const [folder, entry] of Object.entries(value)) {
+    if (isObject(entry) && isTime(entry.at)) out[folder] = /** @type {any} */ (entry);
+  }
+  return out;
+}
+
+/**
+ * Tells if two diff entries show the same numbers, or if both show none.
+ * @param {{none?: boolean, added?: number, deleted?: number, files?: number}} a
+ * @param {{none?: boolean, added?: number, deleted?: number, files?: number}} b
+ * @returns {boolean}
+ */
+export function sameDiff(a, b) {
+  if (a.none === true || b.none === true) return a.none === b.none;
+  return a.added === b.added && a.deleted === b.deleted && a.files === b.files;
+}
+
+/**
+ * Makes a lookup of the pane of a board row. The lookup gives the branch, the
+ * folder, and if the row's space is on this machine. A row without a known
+ * pane gives null for the branch and the folder.
+ * @param {{address: string, space: string}[]} list `agents()`
+ * @param {{id: string, machine?: string | null}[]} spaceList `spaces()`
+ * @param {{pane: string, cwd?: string, branch?: string}[]} paneList `panes()`
+ * @returns {(row: {address: string, pane: string | null}) => {branch: string | null, folder: string | null, local: boolean}}
+ */
+export function placeOf(list, spaceList, paneList) {
+  const machineOf = new Map(spaceList.map((space) => [space.id, space.machine]));
+  const spaceOf = new Map(list.map((agent) => [agent.address, agent.space]));
+  const paneOf = new Map(paneList.map((pane) => [pane.pane, pane]));
+  return (row) => {
+    const pane = paneOf.get(row.pane);
+    const folder = typeof pane?.cwd === "string" && pane.cwd !== "" ? pane.cwd : null;
+    const branch = typeof pane?.branch === "string" && pane.branch !== "" ? pane.branch : null;
+    return { branch, folder, local: !machineOf.get(spaceOf.get(row.address)) };
+  };
+}
+
+/**
+ * Lists the folders of the open cards with the newest change of each. A card
+ * whose space is on another machine is skipped, because its folder is not on
+ * this machine.
+ * @param {{waiting?: any[], failed?: any[], finished?: any[]}} sections
+ * @param {ReturnType<typeof placeOf>} place
+ * @returns {{folder: string, since: number}[]}
+ */
+export function diffFolders(sections, place) {
+  const newest = new Map();
+  for (const key of ["waiting", "failed", "finished"]) {
+    for (const row of sections[key] ?? []) {
+      const { folder, local } = place(row);
+      if (!local || folder === null) continue;
+      newest.set(folder, Math.max(newest.get(folder) ?? 0, row.since));
+    }
+  }
+  return [...newest].map(([folder, since]) => ({ folder, since }));
 }
 
 /**

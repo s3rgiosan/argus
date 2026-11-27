@@ -15,6 +15,10 @@ import {
   diffEntry,
   dueDiffs,
   prFor,
+  normalizeDiffs,
+  sameDiff,
+  placeOf,
+  diffFolders,
 } from "../mods/argus-agents/details.js";
 
 const NOW = 1_900_000_000_000;
@@ -156,4 +160,59 @@ test("prFor returns null for a malformed board", () => {
   for (const bad of [null, undefined, 3, "x", {}, { prs: 1, projects: 2 }, { prs: [null], projects: [null] }, { prs: [{ state: "open" }], projects: [{ localPath: "/a", folders: "x" }] }]) {
     assert.equal(prFor(bad, "feat/x", "/a"), null);
   }
+});
+
+test("normalizeDiffs keeps the entries that have a time", () => {
+  const good = { at: 1, added: 2, deleted: 0, files: 1 };
+  assert.deepEqual(normalizeDiffs({ "/home/test/a": good, "/home/test/b": { at: "x" }, "/home/test/c": null }), { "/home/test/a": good });
+  assert.deepEqual(normalizeDiffs(null), {});
+  assert.deepEqual(normalizeDiffs([good]), {});
+});
+
+test("sameDiff compares numbers and none", () => {
+  const numbers = { at: 1, added: 2, deleted: 1, files: 1 };
+  assert.equal(sameDiff(numbers, { ...numbers, at: 2 }), true);
+  assert.equal(sameDiff(numbers, { ...numbers, deleted: 3 }), false);
+  assert.equal(sameDiff(numbers, { ...numbers, files: 2 }), false);
+  assert.equal(sameDiff({ at: 1, none: true }, { at: 2, none: true }), true);
+  assert.equal(sameDiff({ at: 1, none: true }, numbers), false);
+  assert.equal(sameDiff(numbers, { at: 1, none: true }), false);
+});
+
+const agentList = [
+  { address: "a1", space: "s-local" },
+  { address: "a2", space: "s-remote" },
+];
+const spaceList = [
+  { id: "s-local", machine: null },
+  { id: "s-remote", machine: "example-host" },
+];
+const paneList = [
+  { pane: "p1", cwd: "/home/test/example-repo", branch: "feat/x" },
+  { pane: "p2", cwd: "/home/test/other", branch: "main" },
+  { pane: "p3", cwd: "", branch: "" },
+];
+
+test("placeOf gives branch and folder of the row's pane", () => {
+  const place = placeOf(agentList, spaceList, paneList);
+  assert.deepEqual(place({ address: "a1", pane: "p1" }), { branch: "feat/x", folder: "/home/test/example-repo", local: true });
+  assert.deepEqual(place({ address: "a2", pane: "p2" }), { branch: "main", folder: "/home/test/other", local: false });
+  assert.deepEqual(place({ address: "a1", pane: "p3" }), { branch: null, folder: null, local: true });
+  assert.deepEqual(place({ address: "k9", pane: null }), { branch: null, folder: null, local: true });
+});
+
+test("diffFolders dedupes and keeps the largest since", () => {
+  const place = placeOf([...agentList, { address: "a3", space: "s-local" }], spaceList, [...paneList, { pane: "p4", cwd: "/home/test/example-repo", branch: "feat/x" }]);
+  const secs = sections({
+    waiting: [row("a1", "waiting", 100, { pane: "p1" })],
+    finished: [row("a3", "finished", 300, { pane: "p4" })],
+    working: [row("a1", "working", 900, { pane: "p1" })],
+  });
+  assert.deepEqual(diffFolders(secs, place), [{ folder: "/home/test/example-repo", since: 300 }]);
+});
+
+test("diffFolders skips rows on another machine", () => {
+  const place = placeOf(agentList, spaceList, paneList);
+  const secs = sections({ failed: [row("a2", "failed", 100, { pane: "p2" })], finished: [row("a1", "finished", 50, { pane: "p3" })] });
+  assert.deepEqual(diffFolders(secs, place), []);
 });

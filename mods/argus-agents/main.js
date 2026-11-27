@@ -5,7 +5,6 @@
 // menu (a popup).
 
 import { View, div } from "gpui-kit";
-import { h_flex } from "gpui-base";
 import { agents, terminals, spaces, theme, shared, setShared, props, openOverlay, closeOverlay, checking, readTextFile, appHome, hc, exec, panes } from "herdr";
 import { randomUUID } from "crypto";
 import {
@@ -25,14 +24,28 @@ import {
   wakeLabel,
 } from "./model.js";
 import { normalizeHistory, recordHistory, stripSpans, waitedMs } from "./history.js";
-import { dueReads, dueDiffs, screenEntry, sameParsed, pruneScreens, normalizeScreens, diffEntry, shownParsed, prFor } from "./details.js";
+import {
+  dueReads,
+  dueDiffs,
+  screenEntry,
+  sameParsed,
+  pruneScreens,
+  normalizeScreens,
+  normalizeDiffs,
+  diffEntry,
+  sameDiff,
+  shownParsed,
+  placeOf,
+  diffFolders,
+  prFor,
+} from "./details.js";
 import { createGate } from "./gate.js";
 import { shouldFetch, takeLock, holdsLock, lockNeedsRenewal, releasedLock } from "./sync.js";
 import { frame, header, badge, row, scrollArea, sectionTitle, note, menuRow, menuPopup, foldTitle } from "./ui.js";
 import { probeIcons, iconResolver } from "./icons.js";
 import { menuKey, menuHeight } from "./menu.js";
 import { argusAccountsInit, argusProgram } from "./agent-accounts-view.js";
-import { card, colorOf, focusRow, line, programIcon, rowAction } from "./cards.js";
+import { card, colorOf, focusRow, line, nameParts, programIcon, rowAction, trackHover } from "./cards.js";
 
 const MOD = "argus-agents";
 const TRACK_KEY = "argus-agents.track";
@@ -160,7 +173,7 @@ export default class AgentsBoard extends View {
       const track = advance(readTrack(), items, now).track;
       const sections = buildSections(items, track, readHolds(), now);
       const screens = normalizeScreens(shared(SCREENS_KEY));
-      const diffs = readDiffs();
+      const diffs = normalizeDiffs(shared(DIFFS_KEY));
       const folders = diffFolders(sections, placeOf(list, spaces(), panes()));
       const reads = dueReads(sections, screens, this.readAt, now);
       const folderList = dueDiffs(folders, diffs, this.diffAt, now);
@@ -187,7 +200,8 @@ export default class AgentsBoard extends View {
         const entry = screenEntry(reply, due.kind, due.claude, readAt);
         if (entry === null) continue;
         const stored = screens[due.address];
-        const stale = !stored || stored.at < (since.get(due.address) ?? 0) || stored.kind !== due.kind;
+        const changedAt = since.get(due.address) ?? 0;
+        const stale = !stored || stored.at < changedAt || stored.kind !== due.kind;
         if (stale || !sameParsed(stored.parsed, entry.parsed)) screenUpdates[due.address] = entry;
       }
 
@@ -211,16 +225,18 @@ export default class AgentsBoard extends View {
       if (this.closed) return;
       const live = new Set(items.map((item) => item.address));
       const merged = pruneScreens({ ...normalizeScreens(shared(SCREENS_KEY)), ...screenUpdates }, live);
-      if (merged.changed || Object.keys(screenUpdates).length > 0) setShared(SCREENS_KEY, merged.screens);
+      const screenCount = Object.keys(screenUpdates).length;
+      if (merged.changed || screenCount > 0) setShared(SCREENS_KEY, merged.screens);
 
       const used = new Set(folders.map((item) => item.folder));
-      const currentDiffs = readDiffs();
+      const currentDiffs = normalizeDiffs(shared(DIFFS_KEY));
       const nextDiffs = {};
       for (const [folder, entry] of Object.entries({ ...currentDiffs, ...diffUpdates })) {
         if (used.has(folder)) nextDiffs[folder] = entry;
       }
       const dropped = Object.keys(currentDiffs).some((folder) => !used.has(folder));
-      if (dropped || Object.keys(diffUpdates).length > 0) setShared(DIFFS_KEY, nextDiffs);
+      const diffCount = Object.keys(diffUpdates).length;
+      if (dropped || diffCount > 0) setShared(DIFFS_KEY, nextDiffs);
     } finally {
       const again = this.gate.finish();
       if (again) this.startReads(cx);
@@ -261,7 +277,7 @@ export default class AgentsBoard extends View {
     // Shared state and live lists only: the read loop writes the screens and diffs.
     const history = normalizeHistory(shared(HISTORY_KEY));
     const screens = normalizeScreens(shared(SCREENS_KEY));
-    const diffs = readDiffs();
+    const diffs = normalizeDiffs(shared(DIFFS_KEY));
     const prBoard = shared(PR_BOARD_KEY);
     const place = placeOf(list, spaces(), panes());
 
@@ -330,32 +346,18 @@ export default class AgentsBoard extends View {
    * hover the time gives way to the snooze button, or Reopen on a snoozed row.
    */
   agentRow(t, r, now, color) {
-    const id = `${r.until !== undefined ? "snoozed" : r.kind}-${r.address}`;
     const snoozed = r.until !== undefined;
+    const id = `${snoozed ? "snoozed" : r.kind}-${r.address}`;
     const hovered = this.hovered === id;
     const pic = programIcon(argusProgram(this, r), 16, t.foreground);
     const when = snoozed ? untilLabel(r.until, now) : duration(now - r.since);
     const action = rowAction(t, this, r);
-    const name = r.space || r.detail;
-    const detail = r.space ? r.detail : "";
     return row(t, id, { selected: r.focused })
       .cursor_pointer()
-      .on_hover((on, cx) => {
-        if (on) this.hovered = id;
-        else if (this.hovered === id) this.hovered = null;
-        cx.notify();
-      })
+      .on_hover(trackHover(this, id))
       .on_click(() => focusRow(r))
       .when(Boolean(pic), (el) => el.child(pic))
-      .child(
-        h_flex()
-          .flex_1()
-          .min_w(0)
-          .gap(5)
-          .items_center()
-          .child(div().min_w(0).max_w(detail ? 120 : 240).truncate().text_color(snoozed ? t.muted : t.foreground).child(name))
-          .when(Boolean(detail), (el) => el.child(div().flex_1().min_w(0).truncate().text_color(t.dim).child(`· ${detail}`))),
-      )
+      .child(nameParts(t, r, { muted: snoozed }))
       .when(hovered && action !== null, (el) => el.child(div().id(`act-${id}`).on_mouse_down("left", (_e, cx) => cx.stop_propagation()).child(action)))
       .when(!hovered || action === null, (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child(when)))
       .child(div().size(7).mx(3).flex_none().rounded(4).bg(color));
@@ -416,56 +418,6 @@ function tick() {
   const pruned = pruneHolds(readHolds(), next.track, now);
   if (pruned.changed) setShared(HOLDS_KEY, pruned.holds);
   return next.track;
-}
-
-/** The stored diffs that have a time. Shared state can hold anything. */
-function readDiffs() {
-  const value = shared(DIFFS_KEY);
-  const out = {};
-  if (typeof value !== "object" || value === null || Array.isArray(value)) return out;
-  for (const [folder, entry] of Object.entries(value)) {
-    if (typeof entry === "object" && entry !== null && Number.isFinite(entry.at)) out[folder] = entry;
-  }
-  return out;
-}
-
-/** Whether two diff entries show the same numbers, or both show none. */
-function sameDiff(a, b) {
-  if (a.none === true || b.none === true) return a.none === b.none;
-  return a.added === b.added && a.deleted === b.deleted && a.files === b.files;
-}
-
-/**
- * A lookup of the pane of a board row: its branch, its folder, and whether
- * its space is on this machine. A row without a known pane gives null for
- * the branch and the folder.
- */
-function placeOf(list, spaceList, paneList) {
-  const machineOf = new Map(spaceList.map((space) => [space.id, space.machine]));
-  const spaceOf = new Map(list.map((agent) => [agent.address, agent.space]));
-  const paneOf = new Map(paneList.map((pane) => [pane.pane, pane]));
-  return (row) => {
-    const pane = paneOf.get(row.pane);
-    const folder = typeof pane?.cwd === "string" && pane.cwd !== "" ? pane.cwd : null;
-    const branch = typeof pane?.branch === "string" && pane.branch !== "" ? pane.branch : null;
-    return { branch, folder, local: !machineOf.get(spaceOf.get(row.address)) };
-  };
-}
-
-/**
- * The folders of the open cards with the newest change of each. This function skips a card whose
- * space lives on another machine: its folder is not on this one.
- */
-function diffFolders(sections, place) {
-  const newest = new Map();
-  for (const key of ["waiting", "failed", "finished"]) {
-    for (const row of sections[key]) {
-      const { folder, local } = place(row);
-      if (!local || folder === null) continue;
-      newest.set(folder, Math.max(newest.get(folder) ?? 0, row.since));
-    }
-  }
-  return [...newest].map(([folder, since]) => ({ folder, since }));
 }
 
 function openSnooze(address) {

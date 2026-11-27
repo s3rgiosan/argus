@@ -57,16 +57,14 @@ export function programIcon(program, size, color) {
   return program.tint ? svg(program.icon).size(size).flex_none().text_color(color) : image(program.icon).w(size).h(size).flex_none();
 }
 
-/** Shows the agent: its pane, or a peek for a terminal without one. */
+/**
+ * Shows the agent: its pane, or a peek for a terminal without one. It takes a
+ * row or the `urgent` sub-agent of a row, because both have `address`, `pane`
+ * and `peek`.
+ */
 export function focusRow(r) {
   if (r.peek) run("terminal.peek", { terminal: r.address });
   else run("pane.focus", { pane: r.pane });
-}
-
-/** Shows the urgent sub-agent: its pane, or a peek when it has none. */
-function focusKid(urgent) {
-  if (urgent.pane) run("pane.focus", { pane: urgent.pane });
-  else run("terminal.peek", { terminal: urgent.address });
 }
 
 /**
@@ -101,7 +99,7 @@ export function rowAction(t, view, r) {
 }
 
 /** Sets or clears the row under the pointer. */
-function trackHover(view, id) {
+export function trackHover(view, id) {
   return (on, cx) => {
     if (on) view.hovered = id;
     else if (view.hovered === id) view.hovered = null;
@@ -109,8 +107,12 @@ function trackHover(view, id) {
   };
 }
 
-/** The space name and "· detail", or the detail alone when the space has no name. */
-function nameParts(t, r, { weight = false, shortDetail = false } = {}) {
+/**
+ * The space name and "· detail", or the detail alone when the space has no
+ * name. `weight` makes the name medium, `shortDetail` caps the detail at 90 px,
+ * and `muted` draws the name in the muted color.
+ */
+export function nameParts(t, r, { weight = false, shortDetail = false, muted = false } = {}) {
   const name = r.space || r.detail;
   const detail = r.space ? r.detail : "";
   return h_flex()
@@ -124,7 +126,7 @@ function nameParts(t, r, { weight = false, shortDetail = false } = {}) {
         .max_w(detail ? 120 : 240)
         .truncate()
         .when(weight, (el) => el.font_medium())
-        .text_color(t.foreground)
+        .text_color(muted ? t.muted : t.foreground)
         .child(name),
     )
     .when(Boolean(detail), (el) =>
@@ -188,7 +190,7 @@ function kidLines(t, r) {
               .on_mouse_down("left", stopPress)
               .on_click((_e, cx) => {
                 cx.stop_propagation();
-                focusKid(r.urgent);
+                focusRow(r.urgent);
               }),
           );
       }),
