@@ -61,8 +61,10 @@ export function duration(ms) {
 
 /**
  * The board's rows from Herdr's live data: every agent, then each live
- * terminal whose raw status is "error" and that has no pane, when it belongs
- * to a Herdr space (through its parent agent or its `herdr.space` label).
+ * terminal without a pane that is a sub-agent of a listed agent, or whose raw
+ * status is "error" and that belongs to a Herdr space (through its
+ * `herdr.space` label). A sub-agent row, kept or paneless, has `nested` set to
+ * its parent's address. Nested rows follow the order of `terminals()`.
  *
  * @param {object[]} agents `agents()`
  * @param {object[]} terminals `terminals()`
@@ -70,8 +72,11 @@ export function duration(ms) {
  */
 export function boardItems(agents, terminals, spaces) {
   const raw = new Map();
+  const order = new Map();
   for (const terminal of terminals ?? []) {
-    if (typeof terminal?.address === "string") raw.set(terminal.address, terminal);
+    if (typeof terminal?.address !== "string") continue;
+    raw.set(terminal.address, terminal);
+    order.set(terminal.address, order.size);
   }
   const rows = [];
   const listed = new Map();
@@ -87,22 +92,45 @@ export function boardItems(agents, terminals, spaces) {
       space: a.space_name ?? "",
       detail,
       program: a.program ?? null,
+      app: typeof a.app === "string" ? a.app : null,
       pinned: Boolean(a.pinned),
       focused: Boolean(a.focused),
       status: a.status,
       raw: rawWord(terminal),
       turn: turnOf(terminal),
+      nested: null,
     };
     rows.push(row);
     listed.set(a.address, row);
   }
+  for (const row of rows) {
+    const parent = raw.get(row.address)?.parent;
+    if (parent !== row.address && listed.has(parent)) row.nested = parent;
+  }
   const spaceNames = new Map((spaces ?? []).map((s) => [s.id, s.name]));
   for (const terminal of terminals ?? []) {
-    if (terminal?.state !== "live" || terminal.status !== "error" || listed.has(terminal.address)) continue;
+    if (terminal?.state !== "live" || listed.has(terminal.address)) continue;
     const parent = listed.get(terminal.parent);
-    const spaceId = terminal.labels?.["herdr.space"];
-    const space = parent ? parent.space : spaceNames.get(spaceId);
-    if (typeof space !== "string") continue;
+    if (parent) {
+      rows.push({
+        address: terminal.address,
+        pane: null,
+        peek: true,
+        space: parent.space,
+        detail: terminal.name || terminal.pane_name || cleanTitle(terminal.title) || terminal.program?.name || terminal.address,
+        program: terminal.program ?? null,
+        app: null,
+        pinned: false,
+        focused: false,
+        status: subStatus(terminal.status),
+        raw: rawWord(terminal),
+        turn: turnOf(terminal),
+        nested: terminal.parent,
+      });
+      continue;
+    }
+    const space = spaceNames.get(terminal.labels?.["herdr.space"]);
+    if (terminal.status !== "error" || typeof space !== "string") continue;
     rows.push({
       address: terminal.address,
       pane: null,
@@ -110,14 +138,36 @@ export function boardItems(agents, terminals, spaces) {
       space,
       detail: terminal.name || terminal.template || terminal.program?.name || terminal.address,
       program: terminal.program ?? null,
+      app: null,
       pinned: false,
       focused: false,
       status: "idle",
       raw: "error",
       turn: turnOf(terminal),
+      nested: null,
     });
   }
-  return rows;
+  return nestedInOrder(rows, order);
+}
+
+/** The status of a paneless sub-agent from its raw word. */
+function subStatus(word) {
+  switch (word) {
+    case "blocked":
+      return "blocked";
+    case "working":
+      return "working";
+    default:
+      return "idle";
+  }
+}
+
+/** `rows` with the nested rows sorted by `order` and put back into the nested rows' places. */
+function nestedInOrder(rows, order) {
+  const rank = (row) => order.get(row.address) ?? Infinity;
+  const sorted = rows.filter((row) => row.nested !== null).sort((x, y) => rank(x) - rank(y));
+  let next = 0;
+  return rows.map((row) => (row.nested === null ? row : sorted[next++]));
 }
 
 function rawWord(terminal) {
@@ -292,27 +342,67 @@ export function pruneHolds(holds, track, now) {
   return changed ? { holds: next, changed } : { holds, changed };
 }
 
+const isClaude = (row) => row?.app === "claude-code" || row?.program?.key === "claude";
+
 /**
  * The board's sections. Each row gets `kind`, `since` (when its state
  * started) and, when snoozed, `until`. Sections list pinned rows first, then
  * the newest change first. `finished` holds the finished rows that are not
  * older than `OLDER_MS`; `older` holds the rest. A snoozed row goes to
  * `snoozed`, whatever its age. Working and idle rows take no snooze.
+ *
+ * A nested row has no row of its own. It is a kid of its parent: `kids` lists
+ * `{ address, name, word }`. A parent that is not waiting or failed takes its
+ * first waiting kid, else its first failed kid, unless the kid has a hold. The
+ * row then shows the kid's `kind` and `since`, and `urgent` names the kid.
+ * `read` is the address whose screen the card shows, and `claude` tells if
+ * that agent is Claude Code. Only the parent's own hold snoozes the row.
  */
 export function buildSections(rows, track, holds, now) {
   const sections = { waiting: [], failed: [], finished: [], working: [], idle: [], older: [], snoozed: [] };
+  const byAddress = new Map(rows.map((row) => [row.address, row]));
+  const kidsOf = new Map();
   for (const row of rows) {
+    if (row.nested === null || row.nested === undefined) continue;
+    if (!kidsOf.has(row.nested)) kidsOf.set(row.nested, []);
+    kidsOf.get(row.nested).push(row);
+  }
+  for (const row of rows) {
+    if (row.nested !== null && row.nested !== undefined) continue;
     const entry = track[row.address];
     if (!entry) continue;
-    const shown = { ...row, kind: entry.s, since: entry.at };
-    if (entry.s === "working" || entry.s === "idle") {
-      sections[entry.s].push(shown);
+    const kids = kidsOf.get(row.address) ?? [];
+    const words = kids.map((kid) => {
+      const kind = track[kid.address]?.s;
+      return { address: kid.address, name: kid.detail, word: kind === "finished" ? "done" : (kind ?? "idle") };
+    });
+    let kind = entry.s;
+    let since = entry.at;
+    let urgent = null;
+    if (kind !== "waiting" && kind !== "failed") {
+      const raised = (want) =>
+        kids.find((kid) => {
+          const kidEntry = track[kid.address];
+          return kidEntry?.s === want && !holdActive(holds[kid.address], kidEntry, now);
+        });
+      const kid = raised("waiting") ?? raised("failed");
+      if (kid) {
+        const kidEntry = track[kid.address];
+        kind = kidEntry.s;
+        since = kidEntry.at;
+        urgent = { address: kid.address, pane: kid.pane ?? null, peek: Boolean(kid.peek) };
+      }
+    }
+    const read = urgent?.address ?? row.address;
+    const shown = { ...row, kind, since, kids: words, urgent, read, claude: isClaude(byAddress.get(read)) };
+    if (kind === "working" || kind === "idle") {
+      sections[kind].push(shown);
       continue;
     }
     const hold = holds[row.address];
     if (holdActive(hold, entry, now)) sections.snoozed.push({ ...shown, until: hold.until });
-    else if (entry.s === "finished" && now - entry.at > OLDER_MS) sections.older.push(shown);
-    else sections[entry.s].push(shown);
+    else if (kind === "finished" && now - since > OLDER_MS) sections.older.push(shown);
+    else sections[kind].push(shown);
   }
   const order = (x, y) => Number(y.pinned) - Number(x.pinned) || y.since - x.since;
   for (const list of Object.values(sections)) list.sort(order);

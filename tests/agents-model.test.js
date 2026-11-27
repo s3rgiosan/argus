@@ -266,13 +266,138 @@ test("boardItems adds failed terminals that have no pane, in Herdr's spaces only
     [{ id: "s2", name: "other-repo" }],
   );
   assert.deepEqual(
-    rows.map((r) => [r.address, r.space, r.detail, r.peek, r.status, r.raw]),
+    rows.map((r) => [r.address, r.space, r.detail, r.peek, r.status, r.raw, r.nested]),
     [
-      ["t1", "example-repo", "Example title", false, "idle", null],
-      ["t5", "example-repo", "helper", true, "idle", "error"],
-      ["t6", "other-repo", "reviewer", true, "idle", "error"],
+      ["t1", "example-repo", "Example title", false, "idle", null, null],
+      ["t5", "example-repo", "helper", true, "idle", "error", "t1"],
+      ["t6", "other-repo", "reviewer", true, "idle", "error", null],
+      ["t9", "example-repo", "t9", true, "idle", "idle", "t1"],
     ],
   );
+});
+
+test("a paneless failed sub-agent of a listed agent is nested", () => {
+  const rows = boardItems(
+    [agent()],
+    [
+      { address: "t5", state: "live", status: "error", parent: "t1", name: "helper" },
+      { address: "t6", state: "live", status: "blocked", parent: "t1", name: "asker" },
+      { address: "t7", state: "live", status: "working", parent: "t1", name: "worker" },
+    ],
+    [],
+  );
+  assert.deepEqual(
+    rows.slice(1).map((r) => [r.address, r.status, r.raw, r.nested, r.pane]),
+    [
+      ["t5", "idle", "error", "t1", null],
+      ["t6", "blocked", "blocked", "t1", null],
+      ["t7", "working", "working", "t1", null],
+    ],
+  );
+});
+
+test("a paneless failed terminal with only a space label keeps its own row", () => {
+  const rows = boardItems([agent()], [{ address: "t6", state: "live", status: "error", labels: { "herdr.space": "s2" }, name: "solo" }], [{ id: "s2", name: "other-repo" }]);
+  assert.equal(rows[1].address, "t6");
+  assert.equal(rows[1].nested, null);
+});
+
+test("a kept sub-agent is nested and has no row of its own", () => {
+  const rows = boardItems(
+    [agent(), agent({ address: "t2", pane: "p2", title: "Helper work", app: "claude-code" })],
+    [{ address: "t2", state: "live", status: "working", parent: "t1" }],
+    [],
+  );
+  assert.equal(rows[0].nested, null);
+  assert.equal(rows[0].app, "example");
+  assert.equal(rows[1].nested, "t1");
+  const track = { t1: { s: "idle", at: NOW, gen: 0, turn: null }, t2: { s: "working", at: NOW, gen: 0, turn: null } };
+  const s = buildSections(rows, track, {}, NOW);
+  assert.deepEqual(s.idle.map((r) => r.address), ["t1"]);
+  assert.deepEqual(s.working, []);
+  assert.deepEqual(s.idle[0].kids, [{ address: "t2", name: "Helper work", word: "working" }]);
+});
+
+const family = () => {
+  const rows = boardItems(
+    [agent(), agent({ address: "t2", pane: "p2", title: "Helper work", app: "claude-code" })],
+    [
+      { address: "t3", state: "live", status: "blocked", parent: "t1", name: "asker" },
+      { address: "t2", state: "live", status: "blocked", parent: "t1" },
+    ],
+    [],
+  );
+  return rows;
+};
+
+test("a waiting kid raises a working parent to waiting with the kid's since", () => {
+  const rows = family();
+  const track = {
+    t1: { s: "working", at: NOW - HOUR, gen: 0, turn: null },
+    t2: { s: "waiting", at: NOW - 5 * MIN, gen: 0, turn: null },
+    t3: { s: "waiting", at: NOW - MIN, gen: 0, turn: null },
+  };
+  const s = buildSections(rows, track, {}, NOW);
+  assert.deepEqual(s.working, []);
+  assert.equal(s.waiting.length, 1);
+  const [row] = s.waiting;
+  assert.equal(row.address, "t1");
+  assert.equal(row.kind, "waiting");
+  assert.equal(row.since, NOW - MIN);
+  assert.deepEqual(row.urgent, { address: "t3", pane: null, peek: true });
+  assert.equal(row.read, "t3");
+  assert.equal(row.claude, false);
+});
+
+test("a failed kid raises a parent only when no kid waits", () => {
+  const rows = family();
+  const track = {
+    t1: { s: "idle", at: NOW, gen: 0, turn: null },
+    t2: { s: "failed", at: NOW - MIN, gen: 0, turn: null },
+    t3: { s: "waiting", at: NOW, gen: 0, turn: null },
+  };
+  assert.equal(buildSections(rows, track, {}, NOW).waiting[0].urgent.address, "t3");
+  track.t3 = { s: "working", at: NOW, gen: 0, turn: null };
+  const s = buildSections(rows, track, {}, NOW);
+  assert.equal(s.failed[0].urgent.address, "t2");
+  assert.equal(s.failed[0].claude, true);
+  track.t1 = { s: "waiting", at: NOW, gen: 0, turn: null };
+  assert.equal(buildSections(rows, track, {}, NOW).waiting[0].urgent, null);
+});
+
+test("a snoozed kid does not raise its parent", () => {
+  const rows = family();
+  const track = {
+    t1: { s: "working", at: NOW, gen: 0, turn: null },
+    t2: { s: "waiting", at: NOW - MIN, gen: 2, turn: null },
+    t3: { s: "working", at: NOW, gen: 0, turn: null },
+  };
+  const s = buildSections(rows, track, { t2: { until: null, gen: 2 } }, NOW);
+  assert.deepEqual(s.working.map((r) => [r.address, r.urgent, r.read]), [["t1", null, "t1"]]);
+  assert.deepEqual(s.snoozed, []);
+});
+
+test("kids carry status words", () => {
+  const rows = boardItems(
+    [agent()],
+    [1, 2, 3, 4, 5].map((n) => ({ address: `k${n}`, state: "live", status: "idle", parent: "t1", name: `kid${n}` })),
+    [],
+  );
+  const track = { t1: { s: "idle", at: NOW, gen: 0, turn: null } };
+  const kinds = ["waiting", "failed", "finished", "working", "idle"];
+  kinds.forEach((s, i) => { track[`k${i + 1}`] = { s, at: NOW, gen: 0, turn: null }; });
+  const [row] = buildSections(rows, track, {}, NOW).waiting;
+  assert.deepEqual(row.kids.map((k) => k.word), ["waiting", "failed", "done", "working", "idle"]);
+  assert.deepEqual(row.kids[0], { address: "k1", name: "kid1", word: "waiting" });
+});
+
+test("rows carry read and claude", () => {
+  const rows = boardItems([agent({ app: "claude-code" }), agent({ address: "t2", pane: "p2" })], [], []);
+  const track = { t1: { s: "idle", at: NOW, gen: 0, turn: null }, t2: { s: "idle", at: NOW, gen: 0, turn: null } };
+  const s = buildSections(rows, track, {}, NOW);
+  const byAddress = Object.fromEntries(s.idle.map((r) => [r.address, r]));
+  assert.deepEqual([byAddress.t1.read, byAddress.t1.claude, byAddress.t1.urgent, byAddress.t1.kids], ["t1", true, null, []]);
+  assert.deepEqual([byAddress.t2.read, byAddress.t2.claude], ["t2", false]);
 });
 
 test("buildSections groups, sorts newest first with pinned on top, and shelves snoozed rows", () => {
