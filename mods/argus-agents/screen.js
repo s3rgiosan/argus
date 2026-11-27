@@ -7,6 +7,8 @@ const PREVIEW_RULE = /^\s*╌{10,}$/;
 const NUMBERED = /^\s*(❯\s*)?\d+\.\s+(.+)$/;
 const TOOL_LINE = /^⏺ ([A-Z][\w-]*\(.*\))$/;
 const TOOL_START = /^⏺ ([A-Z][\w-]*\(.*\))/;
+// The start of a tool call, also when its line wraps before the closing ")".
+const TOOL_CALL = /^⏺ [A-Z][\w-]*\(/;
 const FINISH_LINE = /^\S \S+ for .+ · done/;
 const RECAP = "※ recap: ";
 const MAX_OPTIONS = 4;
@@ -113,23 +115,26 @@ const parseWorking = (lines) => {
 
 const isContinuation = (line) => line.startsWith("  ") && line.trim() !== "" && !line.trim().startsWith("⎿");
 
-const parseFinished = (lines) => {
-  const result = {};
+// A reply line of the agent. A tool call (also one that wraps) and the compaction note are not replies.
+const isReply = (line) => line.startsWith("⏺ ") && !TOOL_CALL.test(line) && !line.startsWith("⏺ Compacted");
 
+// Reads the reply and the recap of the last turn. A turn ends with a finish line.
+// A reply after the last finish line starts a turn that has not ended, so the result is empty.
+const parseFinished = (lines) => {
+  const finish = lastIndex(lines, (line) => FINISH_LINE.test(line));
+  if (finish < 0) return {};
+  const replyAfter = lastIndex(lines, isReply);
+  if (replyAfter > finish) return {};
+
+  const result = {};
   const recapAt = lastIndex(lines, (line) => line.startsWith(RECAP));
-  if (recapAt >= 0) {
+  if (recapAt > finish) {
     const parts = [lines[recapAt].slice(RECAP.length).trim()];
     for (let i = recapAt + 1; i < lines.length && isContinuation(lines[i]); i += 1) parts.push(lines[i].trim());
     result.recap = parts.join(" ");
   }
 
-  const finish = lastIndex(lines, (line) => FINISH_LINE.test(line));
-  if (finish < 0) return result;
-  const replyAt = lastIndex(
-    lines,
-    (line) => line.startsWith("⏺ ") && !TOOL_LINE.test(line) && !line.startsWith("⏺ Compacted"),
-    finish,
-  );
+  const replyAt = lastIndex(lines, isReply, finish);
   if (replyAt >= 0) {
     const reply = [lines[replyAt].slice(2).trim()];
     const next = lines[replyAt + 1];

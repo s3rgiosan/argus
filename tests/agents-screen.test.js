@@ -149,3 +149,38 @@ test("failed gives the last 3 content lines above the input box", () => {
 test("other programs give nothing", () => {
   assert.deepEqual(parseScreen(permissionScreen, "waiting", false), {});
 });
+
+test("finished ignores a recap from an earlier turn", () => {
+  const text = screen([
+    "⏺ First reply.",
+    "✻ Baked for 12s · done 4:18 PM",
+    "※ recap: Old recap of turn one.",
+    "",
+    "> next example prompt",
+    "⏺ Second reply.",
+    "✻ Baked for 8s · done 4:30 PM",
+  ]);
+  assert.deepEqual(parseScreen(text, "finished", true), { reply: ["Second reply."] });
+});
+
+test("finished gives nothing when a reply follows the last finish line", () => {
+  const text = screen([
+    "⏺ First reply.",
+    "✻ Baked for 12s · done 4:18 PM",
+    "※ recap: Old recap of turn one.",
+    "> next example prompt",
+    "⏺ Second reply without a finish line.",
+  ]);
+  assert.deepEqual(parseScreen(text, "finished", true), {});
+});
+
+test("a wrapped tool line is not a reply", () => {
+  const text = screen([
+    "⏺ Updated the example file.",
+    "⏺ Bash(npm run example -- --with-a-very-long-flag-that",
+    "      wraps-to-the-next-line)",
+    "  ⎿  done",
+    "✻ Baked for 12s · done 4:18 PM",
+  ]);
+  assert.deepEqual(parseScreen(text, "finished", true), { reply: ["Updated the example file."] });
+});
