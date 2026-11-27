@@ -426,3 +426,39 @@ export function untilLabel(until, now) {
   const wake = wakeLabel(until, now);
   return wake === null ? "Until it changes" : `Until ${wake}`;
 }
+
+/**
+ * The state pill of a card: "Waiting 4m", "Failed 2m" or "18m ago". A
+ * snoozed row shows the end of its snooze, and another kind shows the time.
+ *
+ * @param {{ kind: string, since: number, until?: number | null }} row
+ * @param {number} now
+ */
+export function stateLabel(row, now) {
+  if (row.until !== undefined) return untilLabel(row.until, now);
+  const time = duration(now - row.since);
+  switch (row.kind) {
+    case "waiting":
+      return `Waiting ${time}`;
+    case "failed":
+      return `Failed ${time}`;
+    case "finished":
+      return `${time} ago`;
+    default:
+      return time;
+  }
+}
+
+/**
+ * The text on the right of the header: "2 working · waited on you 38m",
+ * with only the parts that apply. It is empty when no part applies.
+ *
+ * @param {number} working The number of working rows.
+ * @param {number} waited The wait total in ms.
+ */
+export function boardSummary(working, waited) {
+  const parts = [];
+  if (working > 0) parts.push(`${working} working`);
+  if (waited > 0) parts.push(`waited on you ${duration(waited)}`);
+  return parts.join(" · ");
+}

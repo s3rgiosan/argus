@@ -1,19 +1,29 @@
 # Overview
 
-A board of the agents that need you: waiting on you, failed or finished, with folded lists of the rest. Panel on the right.
+A board of the agents that need you: waiting on you, failed or finished, as cards with what each agent asks or did. Working agents show as one line each, and the rest go in folded lists. Panel on the right.
 
 Herdr's own Agents list shows every agent with its status, pins and next agent. This board puts the agents to act on first, keeps a finished agent until you deal with it, and lets you snooze one.
 
-- Open sections with counts: Needs you (the agent waits on you), Failed (the agent reported an error) and Finished (the agent finished its work). The header shows how many rows are in them, and how many agents are working.
-- Folded lists after them, closed at first, each with a count: Working, Idle, Older and Snoozed. A click on the title opens or closes one.
+- Open sections with counts: Needs you (the agent waits on you), Failed (the agent reported an error) and Finished (the agent finished its work). The header shows how many cards are in them. On the right it shows how many agents are working and how long agents waited on you in the last 2 hours, for example "2 working · waited on you 38m". Time in which several agents waited at once counts once.
+- Cards: each agent in these sections gets a card. The top line shows the agent's icon, its space and tab name, and a pill with the state and its time ("Waiting 4m", "Failed 2m", "18m ago"). Under it:
+  - Needs you: the question and its answers, for example "1. Yes  2. No", with the tool line above it for a permission prompt. Only Claude Code screens are read; another program shows "Waiting for you".
+  - Failed: the last 3 lines of the screen.
+  - Finished: the recap, or else the start of the last reply.
+  - The agent's sub-agents, one line each with a status dot and word.
+  - A strip of the last 2 hours, with now on the right, colored by state.
+  - Chips: the branch, the lines added and deleted in the folder (`git diff HEAD`), and the open pull request with its checks, from the Pull requests panel when it is installed.
+- A card leaves out what it cannot read for sure. Text read before the agent's last change does not show.
+- Working: an open section with one line per agent: icon, space and tab name, the last action of a Claude Code agent, a small strip and the time. Its sub-agents show under it.
+- Sub-agents: a sub-agent shows under its parent, never on its own. When a sub-agent waits on you or fails, its parent moves to Needs you or Failed, and the card shows the sub-agent's question. Click the bright sub-agent line to show the sub-agent; a click anywhere else on the card shows the parent.
+- Folded lists after them, closed at first, each with a count: Idle, Older and Snoozed. A click on the title opens or closes one.
 - A finished agent stays under Finished after you look at it, until it works again or you snooze it. Herdr's "done" turns "idle" once you look, so Finished also counts an idle agent that was working before.
 - An agent that finishes while its pane is the focused pane and Herdr is in front (you were watching it) goes to Idle, not Finished. Herdr's "done" means you were not looking, so a done agent goes to Finished. An agent that finished while you looked elsewhere stays Finished, also after you focus it.
 - A finished row older than 1 hour moves from Finished to Older. Snooze and Reopen work on it as before.
-- Rows: the agent's icon (the account's icon for a Claude Code account that `agents.accounts` in `argus.json` maps), its space and its tab name (or its title, when the tab has no name), and how long it has been in that state. Pinned agents come first, then the newest change. The focused agent's row is highlighted.
-- Click a row: Herdr shows the agent's pane. A failed helper without a pane opens in a peek.
-- Snooze: the clock button on a row (shown on hover) opens a menu: 1 hour, 3 hours, Tomorrow morning (09:00 today before 09:00, else the next day) or Until it changes. Up and Down move, Enter picks, Esc closes. A snooze ends at its time, or sooner when the agent's state changes (for example, a waiting agent gets an answer and works again).
-- Snoozed: snoozed rows go to the Snoozed list at the bottom. Each row shows when its snooze ends. The Reopen button (on hover) puts the row back in its section. Working and Idle rows have no snooze.
-- Live: the board looks at Herdr's agents every second. Snoozes and the remembered states are kept in Herdr's shared state, so they survive a restart and every open copy shows the same.
+- Rows in the folds: the agent's icon (the account's icon for a Claude Code account that `agents.accounts` in `argus.json` maps), its space and its tab name (or its title, when the tab has no name), and how long it has been in that state. Cards and lines show the same icon and names. Pinned agents come first, then the newest change. The focused agent's card or row is highlighted.
+- Click a card, a line or a row: Herdr shows the agent's pane. A failed helper without a pane opens in a peek.
+- Snooze: the clock button on a card or a row (shown on hover) opens a menu: 1 hour, 3 hours, Tomorrow morning (09:00 today before 09:00, else the next day) or Until it changes. Up and Down move, Enter picks, Esc closes. A snooze ends at its time, or sooner when the agent's state changes (for example, a waiting agent gets an answer and works again). On a card that a sub-agent moved, the snooze is for the sub-agent.
+- Snoozed: snoozed rows go to the Snoozed list at the bottom. Each row shows when its snooze ends. The Reopen button (on hover) puts the row back in its section. Working lines and Idle rows have no snooze.
+- Live: the board looks at Herdr's agents every second. It reads the screens of waiting and working agents every 5 seconds, and the git changes of each card's folder on this computer every 30 seconds. Snoozes, the remembered states, the 2-hour history and the read screens are kept in Herdr's shared state, so they survive a restart and every open copy shows the same.
 
 Failed shows only agents whose program reports an error status to Herdr. An agent that exits does not show, because Herdr closes its pane.
 

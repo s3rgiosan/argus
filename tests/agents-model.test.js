@@ -4,6 +4,7 @@ import {
   SNOOZES,
   advance,
   boardItems,
+  boardSummary,
   buildSections,
   cleanTitle,
   duration,
@@ -15,6 +16,7 @@ import {
   reopenHold,
   snoozeHold,
   snoozeUntil,
+  stateLabel,
   untilLabel,
   wakeLabel,
 } from "../mods/argus-agents/model.js";
@@ -463,6 +465,21 @@ test("wakeLabel gives the menu's wake time, or null", () => {
   assert.equal(wakeLabel(snoozeUntil("hour", NOW), NOW), "11:00");
   assert.equal(wakeLabel(snoozeUntil("tomorrow", NOW), NOW), "Thu 09:00");
   assert.equal(wakeLabel(snoozeUntil("change", NOW), NOW), null);
+});
+
+test("stateLabel names the state and its time", () => {
+  assert.equal(stateLabel({ kind: "waiting", since: NOW - 4 * MIN }, NOW), "Waiting 4m");
+  assert.equal(stateLabel({ kind: "failed", since: NOW - 2 * MIN }, NOW), "Failed 2m");
+  assert.equal(stateLabel({ kind: "finished", since: NOW - 18 * MIN }, NOW), "18m ago");
+  assert.equal(stateLabel({ kind: "working", since: NOW - 3 * MIN }, NOW), "3m");
+  assert.equal(stateLabel({ kind: "finished", since: NOW - 18 * MIN, until: null }, NOW), "Until it changes");
+});
+
+test("boardSummary joins the parts that apply", () => {
+  assert.equal(boardSummary(2, 38 * MIN), "2 working · waited on you 38m");
+  assert.equal(boardSummary(0, 38 * MIN), "waited on you 38m");
+  assert.equal(boardSummary(3, 0), "3 working");
+  assert.equal(boardSummary(0, 0), "");
 });
 
 test("duration uses the largest unit", () => {
