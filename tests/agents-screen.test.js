@@ -24,6 +24,29 @@ test("permission prompt gives question, options and tool", () => {
   });
 });
 
+test("permission prompt with a file preview gives only the question", () => {
+  const DASHES = "╌".repeat(40);
+  const text = screen([
+    "⏺ Write(notes.txt)",
+    RULE,
+    " Create file",
+    " notes.txt",
+    DASHES,
+    "  1 hi",
+    DASHES,
+    " Do you want to create notes.txt?",
+    " ❯ 1. Yes",
+    "   2. No",
+    "",
+    " Esc to cancel · Tab to amend",
+  ]);
+  assert.deepEqual(parseScreen(text, "waiting", true), {
+    question: "Do you want to create notes.txt?",
+    options: ["Yes", "No"],
+    tool: "Write(notes.txt)",
+  });
+});
+
 test("trust prompt gives unnumbered options", () => {
   const text = screen([
     RULE,

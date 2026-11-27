@@ -2,6 +2,8 @@
 // A field is present only when the screen shows it. An empty object means nothing was found.
 
 const RULE = /^─{10,}$/;
+// The dashed line above and below a file preview in a permission prompt.
+const PREVIEW_RULE = /^\s*╌{10,}$/;
 const NUMBERED = /^\s*(❯\s*)?\d+\.\s+(.+)$/;
 const TOOL_LINE = /^⏺ ([A-Z][\w-]*\(.*\))$/;
 const TOOL_START = /^⏺ ([A-Z][\w-]*\(.*\))/;
@@ -71,9 +73,12 @@ const parseWaiting = (lines) => {
   if (rule < 0) return {};
   const blockStart = rule;
   const { texts, first } = readOptions(lines, footer, blockStart);
+  // The question comes after a file preview, so the text above its last dashed line is left out.
+  const preview = lastIndex(lines, (line) => PREVIEW_RULE.test(line), first);
+  const questionStart = Math.max(blockStart, preview) + 1;
 
   const questionText = lines
-    .slice(blockStart + 1, first)
+    .slice(questionStart, first)
     .filter((line) => {
       const trimmed = line.trimStart();
       return !trimmed.startsWith("⏺");
