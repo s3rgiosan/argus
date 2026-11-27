@@ -71,8 +71,10 @@ export default class AgentsBoard extends View {
     // The snooze menu's highlighted row; null until a key moves it.
     this.at = null;
     this.handle = cx.focus_handle();
-    // This copy's name in the read lock, the gate that runs one read at a time,
-    // and when this copy last read each screen (by address) and diff (by folder).
+    // The name of this copy in the read lock, and the gate for one read at a time.
+    // The two maps hold the last read time of each screen (by address) and diff (by folder).
+    // `closed` is true after close() runs, and then this copy starts no read.
+    this.closed = false;
     this.owner = randomUUID();
     this.gate = createGate();
     this.readAt = {};
@@ -95,6 +97,7 @@ export default class AgentsBoard extends View {
       this.startReads(cx);
     });
     cx.timer.every(TICK, (cx) => {
+      if (this.closed) return;
       tick();
       this.startReads(cx);
     });
@@ -103,12 +106,14 @@ export default class AgentsBoard extends View {
 
   /** Gives the read lock back when this copy goes, so another copy can read at once. */
   async close() {
+    this.closed = true;
     if (!holdsLock(shared(LOCK_KEY), this.owner, Date.now())) return;
     setShared(LOCK_KEY, releasedLock(this.owner));
   }
 
   /** Starts a read in a task. */
   startReads(cx) {
+    if (this.closed) return;
     cx.spawn(async (cx) => {
       await cx.sleep(0);
       await this.reads(cx);
@@ -117,10 +122,11 @@ export default class AgentsBoard extends View {
 
   /**
    * Keeps the read lock for this copy. Returns false when another copy holds
-   * it. The lock stays with this copy between runs; it is written again only
-   * when it is about to end.
+   * it, or when this copy is closed. The lock stays with this copy between
+   * runs. This copy writes it again only when it is about to end.
    */
   keepLock() {
+    if (this.closed) return false;
     const now = Date.now();
     const lock = shared(LOCK_KEY);
     if (!holdsLock(lock, this.owner, now)) {
@@ -193,7 +199,8 @@ export default class AgentsBoard extends View {
         if (!stored || !sameDiff(stored, entry)) diffUpdates[folder] = entry;
       }
 
-      // Another copy may have written while the reads ran, so merge into the current values.
+      // Another copy can write while the reads run, so merge into the current values.
+      if (this.closed) return;
       const live = new Set(items.map((item) => item.address));
       const merged = pruneScreens({ ...normalizeScreens(shared(SCREENS_KEY)), ...screenUpdates }, live);
       if (merged.changed || Object.keys(screenUpdates).length > 0) setShared(SCREENS_KEY, merged.screens);
@@ -404,8 +411,8 @@ function sameDiff(a, b) {
 }
 
 /**
- * The folders of the open cards with the newest change of each. A card whose
- * space lives on another machine is left out: its folder is not on this one.
+ * The folders of the open cards with the newest change of each. This function skips a card whose
+ * space lives on another machine: its folder is not on this one.
  */
 function diffFolders(sections, list, spaceList, paneList) {
   const machineOf = new Map(spaceList.map((space) => [space.id, space.machine]));
