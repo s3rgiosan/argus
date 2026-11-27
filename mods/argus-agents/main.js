@@ -41,6 +41,8 @@ const HISTORY_KEY = "argus-agents.history";
 const SCREENS_KEY = "argus-agents.screens";
 const DIFFS_KEY = "argus-agents.diffs";
 const LOCK_KEY = "argus-agents.readLock";
+// How long the read lock lasts. A copy that ends without close() blocks the reads of the other copies for at most this time.
+const READ_LOCK_MS = 20_000;
 // The board of the pull requests mod, for the PR chip of a card.
 const PR_BOARD_KEY = "argus-pull-requests.board";
 // How long one git diff may run.
@@ -129,7 +131,7 @@ export default class AgentsBoard extends View {
   /**
    * Keeps the read lock for this copy. Returns false when another copy holds
    * it, or when this copy is closed. The lock stays with this copy between
-   * runs. This copy writes it again only when it is about to end.
+   * runs. This copy writes it again only when less than half of its time is left.
    */
   keepLock() {
     if (this.closed) return false;
@@ -137,10 +139,10 @@ export default class AgentsBoard extends View {
     const lock = shared(LOCK_KEY);
     if (!holdsLock(lock, this.owner, now)) {
       if (!shouldFetch({ now, lock, intervalMs: 0, owner: this.owner, force: true })) return false;
-      setShared(LOCK_KEY, takeLock(this.owner, now));
+      setShared(LOCK_KEY, takeLock(this.owner, now, READ_LOCK_MS));
       return holdsLock(shared(LOCK_KEY), this.owner, Date.now());
     }
-    if (lockNeedsRenewal(lock, this.owner, now)) setShared(LOCK_KEY, takeLock(this.owner, now));
+    if (lockNeedsRenewal(lock, this.owner, now, READ_LOCK_MS)) setShared(LOCK_KEY, takeLock(this.owner, now, READ_LOCK_MS));
     return true;
   }
 
