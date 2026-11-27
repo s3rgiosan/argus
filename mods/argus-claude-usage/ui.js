@@ -196,29 +196,23 @@ export function textBox(t, id, state, focused) {
 
 /**
  * A 32 px button: `primary` is the solid main action; the other is Herdr's
- * raised button with an `input` border and a hover.
+ * raised button with an `input` border and a hover. `small` makes it as high
+ * as a `chip` (18 px, 10.5 px semibold text), for a row of chips.
  */
-export function button(t, id, label, onClick, { primary = false, enabled = true } = {}) {
+export function button(t, id, label, onClick, { primary = false, enabled = true, small = false } = {}) {
   const base = div().id(id).flex().flex_none().items_center();
+  const sized = small ? base.h(18).px(8).rounded(5).text_size(10.5).font_semibold() : base.h(32).px(14).rounded(8).text_size(12);
   if (primary) {
-    return base
-      .h(32)
-      .px(14)
-      .rounded(8)
-      .text_size(12)
+    return sized
       .bg(enabled ? t.solid : t.raised)
       .text_color(enabled ? t.solid_foreground : t.dim)
       .when(enabled, (el) => el.cursor_pointer().on_mouse_down("left", stopPress).on_click(onClick))
       .child(label);
   }
-  return base
-    .h(32)
-    .px(14)
-    .rounded(8)
+  return sized
     .border_1()
     .border_color(t.input)
     .bg(t.raised)
-    .text_size(12)
     .text_color(enabled ? t.foreground : t.dim)
     .when(enabled, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover)).on_mouse_down("left", stopPress).on_click(onClick))
     .child(label);
