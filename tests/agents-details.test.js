@@ -1,0 +1,146 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  READ_MS,
+  FINISH_READ_MS,
+  FINISH_WINDOW_MS,
+  DIFF_MS,
+  normalizeScreens,
+  dueReads,
+  screenEntry,
+  sameParsed,
+  pruneScreens,
+  shownParsed,
+  parseNumstat,
+  diffEntry,
+  dueDiffs,
+  prFor,
+} from "../mods/argus-agents/details.js";
+
+const NOW = 1_900_000_000_000;
+const row = (address, kind, since, extra = {}) => ({ address, pane: "p", kind, since, read: address, claude: true, ...extra });
+const sections = (o) => ({ waiting: [], failed: [], finished: [], working: [], ...o });
+const entry = (at, kind, parsed = {}) => ({ at, kind, parsed });
+
+test("dueReads reads a waiting agent once, then every 5 s", () => {
+  const secs = sections({ waiting: [row("a", "waiting", NOW - 1000)] });
+  assert.equal(dueReads(secs, {}, {}, NOW).length, 1);
+  const fresh = { a: entry(NOW - 1000, "waiting") };
+  assert.equal(dueReads(secs, fresh, {}, NOW).length, 0);
+  const old = { a: entry(NOW - READ_MS, "waiting") };
+  assert.deepEqual(dueReads(secs, old, {}, NOW), [{ address: "a", kind: "waiting", claude: true }]);
+});
+
+test("dueReads skips idle, older and snoozed rows", () => {
+  const secs = { ...sections({}), idle: [row("i", "idle", 0)], older: [row("o", "idle", 0)], snoozed: [row("s", "idle", 0)] };
+  assert.deepEqual(dueReads(secs, {}, {}, NOW), []);
+});
+
+test("dueReads re-reads a finished agent for 10 minutes only", () => {
+  const recent = sections({ finished: [row("f", "finished", NOW - 60_000)] });
+  assert.equal(dueReads(recent, { f: entry(NOW - FINISH_READ_MS, "finished") }, {}, NOW).length, 1);
+  assert.equal(dueReads(recent, { f: entry(NOW - 1000, "finished") }, {}, NOW).length, 0);
+  const stale = sections({ finished: [row("f", "finished", NOW - FINISH_WINDOW_MS - 1)] });
+  assert.equal(dueReads(stale, { f: entry(NOW - FINISH_READ_MS * 2, "finished") }, {}, NOW).length, 0);
+});
+
+test("dueReads reads again when the kind changes or the agent moved on", () => {
+  const secs = sections({ working: [row("w", "working", NOW - 1000)] });
+  assert.equal(dueReads(secs, { w: entry(NOW - 500, "waiting") }, {}, NOW).length, 1);
+  assert.equal(dueReads(secs, { w: entry(NOW - 2000, "working") }, {}, NOW).length, 1);
+});
+
+test("dueReads uses readAt for an unchanged screen", () => {
+  const secs = sections({ working: [row("w", "working", NOW - 60_000)] });
+  const screens = { w: entry(NOW - 20_000, "working") };
+  assert.equal(dueReads(secs, screens, {}, NOW).length, 1);
+  assert.equal(dueReads(secs, screens, { w: NOW - 1000 }, NOW).length, 0);
+});
+
+test("screenEntry returns null on a failed read", () => {
+  assert.equal(screenEntry(null, "working", true, NOW), null);
+  assert.equal(screenEntry({ code: 1, stdout: "{}" }, "working", true, NOW), null);
+  assert.equal(screenEntry({ code: 0, stdout: "not json" }, "working", true, NOW), null);
+  assert.equal(screenEntry({ code: 0, stdout: '{"text":5}' }, "working", true, NOW), null);
+});
+
+test("screenEntry parses the screen text", () => {
+  const got = screenEntry({ code: 0, stdout: JSON.stringify({ text: "hello", how: "x", complete: true }) }, "working", false, NOW);
+  assert.equal(got.at, NOW);
+  assert.equal(got.kind, "working");
+  assert.equal(typeof got.parsed, "object");
+});
+
+test("normalizeScreens drops malformed entries", () => {
+  const got = normalizeScreens({ a: entry(5, "waiting", { question: "Q?" }), b: { at: "x" }, c: null, d: { at: 1, kind: "w", parsed: 3 } });
+  assert.deepEqual(Object.keys(got), ["a"]);
+  assert.deepEqual(normalizeScreens(null), {});
+  assert.deepEqual(normalizeScreens([1]), {});
+});
+
+test("sameParsed compares by value", () => {
+  assert.equal(sameParsed({ question: "a", options: ["x"] }, { question: "a", options: ["x"] }), true);
+  assert.equal(sameParsed({ question: "a" }, { question: "b" }), false);
+});
+
+test("pruneScreens drops addresses that are not live", () => {
+  const screens = { a: entry(1, "w"), b: entry(1, "w") };
+  const got = pruneScreens(screens, new Set(["a"]));
+  assert.deepEqual(Object.keys(got.screens), ["a"]);
+  assert.equal(got.changed, true);
+  assert.equal(pruneScreens(screens, new Set(["a", "b"])).changed, false);
+});
+
+test("shownParsed hides text read before the change", () => {
+  const parsed = { question: "Q?" };
+  const screens = { a: entry(100, "waiting", parsed) };
+  assert.deepEqual(shownParsed(row("a", "waiting", 100), screens), parsed);
+  assert.deepEqual(shownParsed(row("a", "waiting", 101), screens), {});
+  assert.deepEqual(shownParsed(row("a", "working", 50), screens), {});
+  assert.deepEqual(shownParsed(row("z", "waiting", 50), screens), {});
+});
+
+test("parseNumstat sums lines and counts binary files", () => {
+  assert.deepEqual(parseNumstat("3\t1\ta.txt\n-\t-\tb.png\n"), { added: 3, deleted: 1, files: 2 });
+  assert.deepEqual(parseNumstat(""), { added: 0, deleted: 0, files: 0 });
+});
+
+test("diffEntry marks a failed diff as none", () => {
+  assert.deepEqual(diffEntry(null, NOW), { at: NOW, none: true });
+  assert.deepEqual(diffEntry({ code: 128, stdout: "" }, NOW), { at: NOW, none: true });
+  assert.deepEqual(diffEntry({ code: 0, stdout: "2\t0\ta.txt\n" }, NOW), { at: NOW, added: 2, deleted: 0, files: 1 });
+});
+
+test("dueDiffs waits 30 s unless an agent changed", () => {
+  const diffs = { "/home/test/x": { at: NOW - 1000, none: true } };
+  assert.deepEqual(dueDiffs([{ folder: "/home/test/x", since: NOW - 5000 }], diffs, {}, NOW), []);
+  assert.deepEqual(dueDiffs([{ folder: "/home/test/x", since: NOW }], diffs, {}, NOW), ["/home/test/x"]);
+  const old = { "/home/test/x": { at: NOW - DIFF_MS, none: true } };
+  assert.deepEqual(dueDiffs([{ folder: "/home/test/x", since: 0 }], old, {}, NOW), ["/home/test/x"]);
+  assert.deepEqual(dueDiffs([{ folder: "/home/test/x", since: 0 }], old, { "/home/test/x": NOW - 1 }, NOW), []);
+  assert.deepEqual(dueDiffs([{ folder: "/home/test/y", since: 0 }], {}, {}, NOW), ["/home/test/y"]);
+});
+
+const board = {
+  projects: [{ key: "k", provider: "github", host: "github.com", repo: "example-org/example-repo", localPath: "/home/test/example-repo", folders: ["/home/test/example-repo", "/home/test/example-repo-wt"] }],
+  prs: [
+    { provider: "github", host: "github.com", repo: "example-org/example-repo", number: 7, headRef: "feat/x", state: "closed", checks: { passed: 1, failed: 0, running: 0, total: 1 } },
+    { provider: "github", host: "github.com", repo: "example-org/example-repo", number: 8, headRef: "feat/x", state: "open", checks: { passed: 3, failed: 0, running: 0, total: 3 } },
+    { provider: "github", host: "github.com", repo: "example-org/other", number: 9, headRef: "feat/x", state: "open", checks: { passed: 0, failed: 0, running: 0, total: 0 } },
+  ],
+};
+
+test("prFor matches a worktree folder and branch", () => {
+  assert.deepEqual(prFor(board, "feat/x", "/home/test/example-repo-wt"), { number: 8, checks: "✓ 3/3" });
+  assert.deepEqual(prFor(board, "feat/x", "/home/test/example-repo"), { number: 8, checks: "✓ 3/3" });
+  assert.equal(prFor(board, "feat/none", "/home/test/example-repo"), null);
+  assert.equal(prFor(board, "feat/x", "/home/test/elsewhere"), null);
+  assert.equal(prFor(board, null, "/home/test/example-repo"), null);
+  assert.equal(prFor(board, "feat/x", null), null);
+});
+
+test("prFor returns null for a malformed board", () => {
+  for (const bad of [null, undefined, 3, "x", {}, { prs: 1, projects: 2 }, { prs: [null], projects: [null] }, { prs: [{ state: "open" }], projects: [{ localPath: "/a", folders: "x" }] }]) {
+    assert.equal(prFor(bad, "feat/x", "/a"), null);
+  }
+});
