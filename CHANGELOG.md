@@ -9,10 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- The Overview panel shows each agent in Needs you, Failed and Finished as a card. A card shows the question and answers of a waiting Claude Code agent, the last screen lines of a failed agent, or the recap or last reply of a finished agent.
+- The Overview panel shows each agent in Needs you, Failed and Finished as a card. A card shows the question and answers of a waiting Claude Code agent, the last screen lines of a failed Claude Code agent, or the recap or last reply of the last turn of a finished Claude Code agent. The panel reads only the screens of Claude Code agents.
 - Each card has a strip of the agent's states in the last 2 hours, and chips for the branch, the lines added and deleted in its folder, and its open pull request with its checks. An Open button shows the agent.
 - The Overview header shows how long agents waited on you in the last 2 hours, next to the number of working agents.
-- Sub-agents show under their parent in the Overview panel. A parent whose sub-agent waits on you or fails moves to Needs you or Failed, and its card shows the sub-agent's question.
+- Sub-agents show under their parent in the Overview panel. A parent whose sub-agent waits on you moves to Needs you, also from Failed or Snoozed, and its card shows the sub-agent's question. A parent whose sub-agent fails moves to Failed, also from Snoozed, when the parent does not wait or fail.
+- Only one open copy of the Overview panel reads the agent screens and git folders. Its read lock lasts 20 seconds, so a new copy reads within 20 seconds after Herdr restarts.
 
 ### Changed
 
