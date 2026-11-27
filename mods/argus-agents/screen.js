@@ -22,6 +22,9 @@ const SENTENCE = /(?:^|(?<=[.:!?]\s))\s*((?:(?![.:!?]\s)[^?])*\?)/gm;
 
 const cut = (text, max) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
 
+// A line that has only white space.
+const isBlank = (line) => line.trim() === "";
+
 const lastIndex = (lines, test, end = lines.length) => {
   for (let i = end - 1; i >= 0; i -= 1) {
     if (test(lines[i])) return i;
@@ -47,7 +50,7 @@ const readOptions = (lines, footer, blockStart) => {
   const numbered = [];
   let first = above.length;
   for (let i = above.length - 1; i >= 0; i -= 1) {
-    if (above[i].line.trim() === "") continue;
+    if (isBlank(above[i].line)) continue;
     if (!NUMBERED.test(above[i].line)) break;
     numbered.unshift(above[i].line.match(NUMBERED)[2].trim());
     first = i;
@@ -57,8 +60,8 @@ const readOptions = (lines, footer, blockStart) => {
   const plain = [];
   let start = footer;
   let i = above.length - 1;
-  while (i >= 0 && above[i].line.trim() === "") i -= 1;
-  for (; i >= 0 && above[i].line.trim() !== ""; i -= 1) {
+  while (i >= 0 && isBlank(above[i].line)) i -= 1;
+  for (; i >= 0 && !isBlank(above[i].line); i -= 1) {
     plain.unshift(above[i].line.trim());
     start = above[i].at;
   }
@@ -113,7 +116,7 @@ const parseWorking = (lines) => {
   return {};
 };
 
-const isContinuation = (line) => line.startsWith("  ") && line.trim() !== "" && !line.trim().startsWith("⎿");
+const isContinuation = (line) => line.startsWith("  ") && !isBlank(line) && !line.trim().startsWith("⎿");
 
 // A reply line of the agent. A tool call (also one that wraps) and the compaction note are not replies.
 const isReply = (line) => line.startsWith("⏺ ") && !TOOL_CALL.test(line) && !line.startsWith("⏺ Compacted");
@@ -145,16 +148,21 @@ const parseFinished = (lines) => {
 };
 
 const parseFailed = (lines) => {
-  const tail = lines.filter((line) => line.trim() !== "" && !RULE.test(line)).slice(-MAX_TAIL);
+  const tail = lines.filter((line) => !isBlank(line) && !RULE.test(line)).slice(-MAX_TAIL);
   return tail.length > 0 ? { tail } : {};
 };
+
+/**
+ * The detail lines that `parseScreen` found. A field is present only when the screen shows it.
+ * @typedef {{question?: string, options?: string[], tool?: string, action?: string, recap?: string, reply?: string[], tail?: string[]}} Parsed
+ */
 
 /**
  * Reads the text of a terminal and returns the detail lines for a card.
  * @param {string} text Screen text.
  * @param {"waiting"|"failed"|"finished"|"working"} kind Card state.
  * @param {boolean} claude True when the terminal runs Claude Code.
- * @returns {{question?: string, options?: string[], tool?: string, action?: string, recap?: string, reply?: string[], tail?: string[]}}
+ * @returns {Parsed}
  */
 export function parseScreen(text, kind, claude) {
   if (!claude || typeof text !== "string") return {};

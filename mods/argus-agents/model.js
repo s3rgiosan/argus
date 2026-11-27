@@ -60,11 +60,12 @@ export function duration(ms) {
 }
 
 /**
- * The board's rows from Herdr's live data: every agent, then each live
- * terminal without a pane that is a sub-agent of a listed agent, or whose raw
- * status is "error" and that belongs to a Herdr space (through its
- * `herdr.space` label). A sub-agent row, kept or paneless, has `nested` set to
- * its parent's address. Nested rows follow the order of `terminals()`.
+ * The board's rows from Herdr's live data. Every agent gets a row first. Then
+ * a live terminal without a pane gets a row when it is a sub-agent of a listed
+ * agent. It also gets a row when its raw status is "error" and its
+ * `herdr.space` label names a Herdr space. A sub-agent row, kept or paneless,
+ * has `nested` set to its parent's address. Nested rows follow the order of
+ * `terminals()`.
  *
  * @param {object[]} agents `agents()`
  * @param {object[]} terminals `terminals()`
