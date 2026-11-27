@@ -2,6 +2,7 @@
 // row text. Pull requests are the objects built by model.js.
 
 import { prKey } from "./model.js";
+import { checksText } from "./checks.js";
 import { localPathFor, projectKey } from "./remote.js";
 import { KEEP_RUNS_MS } from "./review.js";
 import { isObject, isStringArray } from "./forge-cli.js";
@@ -10,7 +11,6 @@ import { emptyMessage as emptyText, itemsByKeys, keptLists as keptItems, normali
 
 /**
  * @typedef {import("./model.js").Pr} Pr
- * @typedef {import("./model.js").Checks} Checks
  * @typedef {import("./remote.js").Project} Project
  * @typedef {"needsReview" | "mine" | "all"} Show
  * @typedef {{show: Show, where: "all" | "follow"} | {show: Show, where: "project", key: string}} Scope
@@ -303,16 +303,7 @@ export function matchesFilter(pr, text) {
   return digits !== "" && String(pr.number).startsWith(digits);
 }
 
-/**
- * @param {Checks} checks
- * @returns {string}
- */
-export function checksText(checks) {
-  if (checks.total === 0) return "";
-  if (checks.failed > 0) return `✗ ${checks.failed}/${checks.total}`;
-  if (checks.running > 0) return "● running";
-  return `✓ ${checks.passed}/${checks.total}`;
-}
+export { checksText };
 
 /**
  * @param {Pr["reviewDecision"]} decision
