@@ -12,7 +12,8 @@ const own = (value) => Boolean(value) && typeof value === "object" && !Array.isA
 
 /**
  * The history from shared state, with bad points left out. A point is
- * `[time, kind]`. An address with no good point is left out.
+ * `[time, kind]`. The points of an address are sorted by time. An address
+ * with no good point is left out.
  *
  * @param {unknown} value
  * @returns {Record<string, [number, string][]>}
@@ -25,14 +26,16 @@ export function normalizeHistory(value) {
     const good = points.filter(
       (point) => Array.isArray(point) && point.length === 2 && Number.isFinite(point[0]) && KINDS.has(point[1]),
     );
-    if (good.length > 0) history[address] = good.map(([at, kind]) => [at, kind]);
+    if (good.length > 0) history[address] = good.map(([at, kind]) => [at, kind]).sort((a, b) => a[0] - b[0]);
   }
   return history;
 }
 
 /**
  * The history after one look at the tracker. A live address gets a point
- * when its kind changed. An address that is not live gets one "gone" point.
+ * when its kind changed. The point is never earlier than the last point, so
+ * an agent that comes back after a "gone" point keeps its points in order.
+ * An address that is not live gets one "gone" point.
  * Points older than the window go, except the newest one of them, which
  * tells the kind at the window start. An address whose last point is an old
  * "gone" is dropped. The same object returns when nothing changed.
@@ -54,7 +57,7 @@ export function recordHistory(history, track, live, now) {
     const last = points[points.length - 1];
     const entry = track[address];
     if (live.has(address) && entry && last?.[1] !== entry.s) {
-      points = [...points, [entry.at, entry.s]];
+      points = [...points, [Math.max(entry.at, last?.[0] ?? -Infinity), entry.s]];
     } else if (!live.has(address) && last && last[1] !== "gone") {
       points = [...points, [now, "gone"]];
     }

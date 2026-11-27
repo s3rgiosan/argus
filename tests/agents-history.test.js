@@ -93,3 +93,18 @@ test("normalizeHistory drops bad points", () => {
   assert.deepEqual(out, { a: [[1, "working"], [4, "gone"]] });
   assert.deepEqual(normalizeHistory(null), {});
 });
+
+test("recordHistory keeps points in order when a gone agent returns", () => {
+  const history = { a: [[NOW - HOUR, "working"], [NOW - 30 * MIN, "gone"]] };
+  const out = recordHistory(history, { a: entry("working", NOW - HOUR) }, new Set(["a"]), NOW);
+  const times = out.history.a.map(([at]) => at);
+  assert.deepEqual(times, [...times].sort((x, y) => x - y));
+  assert.deepEqual(out.history.a.at(-1), [NOW - 30 * MIN, "working"]);
+  const total = stripSpans(out.history.a, NOW).reduce((sum, span) => sum + span.ms, 0);
+  assert.ok(total <= WINDOW_MS);
+});
+
+test("normalizeHistory sorts points by time", () => {
+  const out = normalizeHistory({ a: [[3, "working"], [1, "idle"], [2, "gone"]] });
+  assert.deepEqual(out, { a: [[1, "idle"], [2, "gone"], [3, "working"]] });
+});
