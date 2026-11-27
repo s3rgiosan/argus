@@ -380,6 +380,39 @@ test("a snoozed kid does not raise its parent", () => {
   assert.deepEqual(s.snoozed, []);
 });
 
+test("a parent hold does not hide a waiting kid", () => {
+  const rows = family();
+  const track = {
+    t1: { s: "finished", at: NOW - 10 * MIN, gen: 1, turn: null },
+    t2: { s: "working", at: NOW, gen: 0, turn: null },
+    t3: { s: "waiting", at: NOW - MIN, gen: 0, turn: null },
+  };
+  const holds = { t1: { until: null, gen: 1 } };
+  const s = buildSections(rows, track, holds, NOW);
+  assert.deepEqual(s.snoozed, []);
+  assert.deepEqual(s.waiting.map((r) => [r.address, r.urgent?.address, r.until]), [["t1", "t3", undefined]]);
+  assert.equal(holdTarget(s.waiting[0]), "t3");
+  track.t3 = { s: "working", at: NOW, gen: 1, turn: null };
+  const lowered = buildSections(rows, track, holds, NOW);
+  assert.deepEqual(lowered.snoozed.map((r) => [r.address, r.kind, r.urgent]), [["t1", "finished", null]]);
+  assert.equal(holdTarget(lowered.snoozed[0]), "t1");
+});
+
+test("a waiting kid raises a failed parent", () => {
+  const rows = family();
+  const track = {
+    t1: { s: "failed", at: NOW - 10 * MIN, gen: 0, turn: null },
+    t2: { s: "working", at: NOW, gen: 0, turn: null },
+    t3: { s: "waiting", at: NOW - MIN, gen: 0, turn: null },
+  };
+  const s = buildSections(rows, track, {}, NOW);
+  assert.deepEqual(s.failed, []);
+  assert.deepEqual(s.waiting.map((r) => [r.address, r.kind, r.since, r.urgent?.address]), [["t1", "waiting", NOW - MIN, "t3"]]);
+  track.t3 = { s: "failed", at: NOW - MIN, gen: 0, turn: null };
+  const own = buildSections(rows, track, {}, NOW);
+  assert.deepEqual(own.failed.map((r) => [r.address, r.since, r.urgent]), [["t1", NOW - 10 * MIN, null]]);
+});
+
 test("kids carry status words", () => {
   const rows = boardItems(
     [agent()],
@@ -481,7 +514,6 @@ test("holdTarget gives the address a snooze or a reopen acts on", () => {
   assert.equal(holdTarget({ address: "a", urgent: null }), "a");
   assert.equal(holdTarget({ address: "a", urgent }), "kid");
   assert.equal(holdTarget({ address: "a", urgent: null, until: null }), "a");
-  assert.equal(holdTarget({ address: "a", urgent, until: null }), "a");
 });
 
 test("boardSummary joins the parts that apply", () => {

@@ -352,11 +352,12 @@ const isClaude = (row) => row?.app === "claude-code" || row?.program?.key === "c
  * `snoozed`, whatever its age. Working and idle rows take no snooze.
  *
  * A nested row has no row of its own. It is a kid of its parent: `kids` lists
- * `{ address, name, word }`. A parent that is not waiting or failed takes its
- * first waiting kid, else its first failed kid, unless the kid has a hold. The
- * row then shows the kid's `kind` and `since`, and `urgent` names the kid.
- * `read` is the address whose screen the card shows, and `claude` tells if
- * that agent is Claude Code. Only the parent's own hold snoozes the row.
+ * `{ address, name, word }`. A kid with a hold raises no parent. A parent that
+ * is not waiting takes its first waiting kid. A parent that is not waiting or
+ * failed then takes its first failed kid. The row then shows the kid's `kind`
+ * and `since`, and `urgent` names the kid. `read` is the address whose screen
+ * the card shows, and `claude` tells if that agent is Claude Code. The
+ * parent's own hold snoozes the row only when no kid raised it.
  */
 export function buildSections(rows, track, holds, now) {
   const sections = { waiting: [], failed: [], finished: [], working: [], idle: [], older: [], snoozed: [] };
@@ -379,13 +380,13 @@ export function buildSections(rows, track, holds, now) {
     let kind = entry.s;
     let since = entry.at;
     let urgent = null;
-    if (kind !== "waiting" && kind !== "failed") {
+    if (kind !== "waiting") {
       const raised = (want) =>
         kids.find((kid) => {
           const kidEntry = track[kid.address];
           return kidEntry?.s === want && !holdActive(holds[kid.address], kidEntry, now);
         });
-      const kid = raised("waiting") ?? raised("failed");
+      const kid = raised("waiting") ?? (kind === "failed" ? undefined : raised("failed"));
       if (kid) {
         const kidEntry = track[kid.address];
         kind = kidEntry.s;
@@ -400,7 +401,7 @@ export function buildSections(rows, track, holds, now) {
       continue;
     }
     const hold = holds[row.address];
-    if (holdActive(hold, entry, now)) sections.snoozed.push({ ...shown, until: hold.until });
+    if (urgent === null && holdActive(hold, entry, now)) sections.snoozed.push({ ...shown, until: hold.until });
     else if (kind === "finished" && now - since > OLDER_MS) sections.older.push(shown);
     else sections[kind].push(shown);
   }
@@ -464,14 +465,13 @@ export function boardSummary(working, waited) {
 }
 
 /**
- * The address that the snooze or reopen button of a row acts on. A snoozed
- * row gives its own address, because its own hold put it in Snoozed. A
- * raised row gives the address of its urgent sub-agent, so the snooze lowers
- * the parent to its own kind. Another row gives its own address.
+ * The address that the snooze or reopen button of a row acts on. A raised
+ * row gives the address of its urgent sub-agent, so the snooze lowers the
+ * parent to its own kind. Another row gives its own address. A snoozed row
+ * is never raised, so Reopen acts on the row's own hold.
  *
- * @param {{ address: string, urgent?: { address: string } | null, until?: number | null }} row
+ * @param {{ address: string, urgent?: { address: string } | null }} row
  */
 export function holdTarget(row) {
-  if (row.until !== undefined) return row.address;
   return row.urgent?.address ?? row.address;
 }
