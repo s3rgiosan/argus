@@ -4,7 +4,8 @@
 
 import { View, div, image, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { agents, terminals, spaces, theme, shared, setShared, props, run, openOverlay, closeOverlay, checking, readTextFile, appHome } from "herdr";
+import { agents, terminals, spaces, theme, shared, setShared, props, run, openOverlay, closeOverlay, checking, readTextFile, appHome, hc, exec, panes } from "herdr";
+import { randomUUID } from "crypto";
 import {
   SNOOZES,
   advance,
@@ -20,6 +21,10 @@ import {
   untilLabel,
   wakeLabel,
 } from "./model.js";
+import { normalizeHistory, recordHistory } from "./history.js";
+import { dueReads, dueDiffs, screenEntry, sameParsed, pruneScreens, normalizeScreens, diffEntry } from "./details.js";
+import { createGate } from "./gate.js";
+import { shouldFetch, takeLock, holdsLock, lockNeedsRenewal, releasedLock } from "./sync.js";
 import { frame, header, badge, iconButton, row, scrollArea, sectionTitle, note, menuRow, menuPopup, foldTitle } from "./ui.js";
 import { probeIcons, iconResolver } from "./icons.js";
 import { menuKey, menuHeight } from "./menu.js";
@@ -28,6 +33,12 @@ import { argusAccountsInit, argusProgram } from "./agent-accounts-view.js";
 const MOD = "argus-agents";
 const TRACK_KEY = "argus-agents.track";
 const HOLDS_KEY = "argus-agents.holds";
+const HISTORY_KEY = "argus-agents.history";
+const SCREENS_KEY = "argus-agents.screens";
+const DIFFS_KEY = "argus-agents.diffs";
+const LOCK_KEY = "argus-agents.readLock";
+// How long one git diff may run.
+const DIFF_TIMEOUT = 10_000;
 // How often the tracker looks at the agents, and how often the times redraw.
 const TICK = 1_000;
 const CLOCK = 30_000;
@@ -60,6 +71,12 @@ export default class AgentsBoard extends View {
     // The snooze menu's highlighted row; null until a key moves it.
     this.at = null;
     this.handle = cx.focus_handle();
+    // This copy's name in the read lock, the gate that runs one read at a time,
+    // and when this copy last read each screen (by address) and diff (by folder).
+    this.owner = randomUUID();
+    this.gate = createGate();
+    this.readAt = {};
+    this.diffAt = {};
 
     if (checking()) return;
     cx.spawn(async (cx) => {
@@ -75,9 +92,124 @@ export default class AgentsBoard extends View {
     cx.spawn(async (cx) => {
       await cx.sleep(0);
       tick();
+      this.startReads(cx);
     });
-    cx.timer.every(TICK, () => tick());
+    cx.timer.every(TICK, (cx) => {
+      tick();
+      this.startReads(cx);
+    });
     cx.timer.every(CLOCK, (cx) => cx.notify());
+  }
+
+  /** Gives the read lock back when this copy goes, so another copy can read at once. */
+  async close() {
+    if (!holdsLock(shared(LOCK_KEY), this.owner, Date.now())) return;
+    setShared(LOCK_KEY, releasedLock(this.owner));
+  }
+
+  /** Starts a read in a task. */
+  startReads(cx) {
+    cx.spawn(async (cx) => {
+      await cx.sleep(0);
+      await this.reads(cx);
+    });
+  }
+
+  /**
+   * Keeps the read lock for this copy. Returns false when another copy holds
+   * it. The lock stays with this copy between runs; it is written again only
+   * when it is about to end.
+   */
+  keepLock() {
+    const now = Date.now();
+    const lock = shared(LOCK_KEY);
+    if (!holdsLock(lock, this.owner, now)) {
+      if (!shouldFetch({ now, lock, intervalMs: 0, owner: this.owner, force: true })) return false;
+      setShared(LOCK_KEY, takeLock(this.owner, now));
+      return holdsLock(shared(LOCK_KEY), this.owner, Date.now());
+    }
+    if (lockNeedsRenewal(lock, this.owner, now)) setShared(LOCK_KEY, takeLock(this.owner, now));
+    return true;
+  }
+
+  /**
+   * Reads the screens and git diffs that are due and writes them to `shared`.
+   * Only the copy that holds the read lock reads; the other copies draw what
+   * it wrote.
+   */
+  async reads(cx) {
+    if (checking() || !this.gate.start()) return;
+    try {
+      const now = Date.now();
+      const list = agents();
+      const items = boardItems(list, terminals(), spaces());
+      const track = advance(readTrack(), items, now).track;
+      const sections = buildSections(items, track, readHolds(), now);
+      const screens = normalizeScreens(shared(SCREENS_KEY));
+      const diffs = readDiffs();
+      const folders = diffFolders(sections, list, spaces(), panes());
+      const reads = dueReads(sections, screens, this.readAt, now);
+      const folderList = dueDiffs(folders, diffs, this.diffAt, now);
+      if (reads.length === 0 && folderList.length === 0) return;
+      if (!this.keepLock()) return;
+
+      // The newest change of each shown address, to tell a stored read that is too old.
+      const since = new Map();
+      for (const key of ["waiting", "working", "failed", "finished"]) {
+        for (const row of sections[key]) since.set(row.read, Math.max(since.get(row.read) ?? 0, row.since));
+      }
+
+      const screenUpdates = {};
+      for (const due of reads) {
+        if (!this.keepLock()) return;
+        let reply = null;
+        try {
+          reply = await hc(["read", "--json", "--lines", "60", due.address]);
+        } catch {
+          reply = null;
+        }
+        const readAt = Date.now();
+        this.readAt[due.address] = readAt;
+        const entry = screenEntry(reply, due.kind, due.claude, readAt);
+        if (entry === null) continue;
+        const stored = screens[due.address];
+        const stale = !stored || stored.at < (since.get(due.address) ?? 0) || stored.kind !== due.kind;
+        if (stale || !sameParsed(stored.parsed, entry.parsed)) screenUpdates[due.address] = entry;
+      }
+
+      const diffUpdates = {};
+      for (const folder of folderList) {
+        if (!this.keepLock()) return;
+        let reply = null;
+        try {
+          reply = await exec("git", ["diff", "HEAD", "--numstat", "--no-renames"], { cwd: folder, timeout: DIFF_TIMEOUT });
+        } catch {
+          reply = null;
+        }
+        const readAt = Date.now();
+        this.diffAt[folder] = readAt;
+        const entry = diffEntry(reply, readAt);
+        const stored = diffs[folder];
+        if (!stored || !sameDiff(stored, entry)) diffUpdates[folder] = entry;
+      }
+
+      // Another copy may have written while the reads ran, so merge into the current values.
+      const live = new Set(items.map((item) => item.address));
+      const merged = pruneScreens({ ...normalizeScreens(shared(SCREENS_KEY)), ...screenUpdates }, live);
+      if (merged.changed || Object.keys(screenUpdates).length > 0) setShared(SCREENS_KEY, merged.screens);
+
+      const used = new Set(folders.map((item) => item.folder));
+      const currentDiffs = readDiffs();
+      const nextDiffs = {};
+      for (const [folder, entry] of Object.entries({ ...currentDiffs, ...diffUpdates })) {
+        if (used.has(folder)) nextDiffs[folder] = entry;
+      }
+      const dropped = Object.keys(currentDiffs).some((folder) => !used.has(folder));
+      if (dropped || Object.keys(diffUpdates).length > 0) setShared(DIFFS_KEY, nextDiffs);
+    } finally {
+      const again = this.gate.finish();
+      if (again) this.startReads(cx);
+    }
   }
 
   /** The path to load for icon `name`: Herdr's file when it has one, else this mod's copy. */
@@ -244,11 +376,51 @@ function readHolds() {
  */
 function tick() {
   const now = Date.now();
-  const next = advance(readTrack(), boardItems(agents(), terminals(), spaces()), now);
+  const items = boardItems(agents(), terminals(), spaces());
+  const next = advance(readTrack(), items, now);
   if (next.changed) setShared(TRACK_KEY, next.track);
+  const history = recordHistory(normalizeHistory(shared(HISTORY_KEY)), next.track, new Set(items.map((item) => item.address)), now);
+  if (history.changed) setShared(HISTORY_KEY, history.history);
   const pruned = pruneHolds(readHolds(), next.track, now);
   if (pruned.changed) setShared(HOLDS_KEY, pruned.holds);
   return next.track;
+}
+
+/** The stored diffs that have a time. Shared state can hold anything. */
+function readDiffs() {
+  const value = shared(DIFFS_KEY);
+  const out = {};
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return out;
+  for (const [folder, entry] of Object.entries(value)) {
+    if (typeof entry === "object" && entry !== null && Number.isFinite(entry.at)) out[folder] = entry;
+  }
+  return out;
+}
+
+/** Whether two diff entries show the same numbers, or both show none. */
+function sameDiff(a, b) {
+  if (a.none === true || b.none === true) return a.none === b.none;
+  return a.added === b.added && a.deleted === b.deleted && a.files === b.files;
+}
+
+/**
+ * The folders of the open cards with the newest change of each. A card whose
+ * space lives on another machine is left out: its folder is not on this one.
+ */
+function diffFolders(sections, list, spaceList, paneList) {
+  const machineOf = new Map(spaceList.map((space) => [space.id, space.machine]));
+  const spaceOf = new Map(list.map((agent) => [agent.address, agent.space]));
+  const cwdOf = new Map(paneList.map((pane) => [pane.pane, pane.cwd]));
+  const newest = new Map();
+  for (const key of ["waiting", "failed", "finished"]) {
+    for (const row of sections[key]) {
+      if (machineOf.get(spaceOf.get(row.address))) continue;
+      const folder = cwdOf.get(row.pane);
+      if (typeof folder !== "string" || folder === "") continue;
+      newest.set(folder, Math.max(newest.get(folder) ?? 0, row.since));
+    }
+  }
+  return [...newest].map(([folder, since]) => ({ folder, since }));
 }
 
 function colorOf(t, kind) {
