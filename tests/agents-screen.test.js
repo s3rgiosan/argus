@@ -53,6 +53,8 @@ test("waiting without a rule above the footer gives nothing", () => {
 test("a ⏺ line inside the prompt block is not the question", () => {
   const text = screen([RULE, "⏺ Should I continue?", "❯ 1. Yes", "  2. No", "Esc to cancel"]);
   assert.deepEqual(parseScreen(text, "waiting", true), {});
+  const indented = screen([RULE, "  ⏺ Should I continue?", "❯ 1. Yes", "  2. No", "Esc to cancel"]);
+  assert.deepEqual(parseScreen(indented, "waiting", true), {});
 });
 
 test("options are capped at 4 and cut at 60", () => {

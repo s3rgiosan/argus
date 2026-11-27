@@ -74,7 +74,10 @@ const parseWaiting = (lines) => {
 
   const questionText = lines
     .slice(blockStart + 1, first)
-    .filter((line) => !line.startsWith("⏺"))
+    .filter((line) => {
+      const trimmed = line.trimStart();
+      return !trimmed.startsWith("⏺");
+    })
     .join("\n");
   const matches = [...questionText.matchAll(SENTENCE)];
   if (matches.length === 0) return {};
