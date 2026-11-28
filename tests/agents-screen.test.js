@@ -24,6 +24,35 @@ test("permission prompt gives question, options and tool", () => {
   });
 });
 
+test("a wrapped numbered option joins its indented lines", () => {
+  const text = screen([
+    "⏺ Write(notes.txt)",
+    RULE,
+    " Do you want to create notes.txt?",
+    " ❯ 1. Yes",
+    "   2. Yes, allow all edits during this",
+    "      session (shift+tab)",
+    "   3. No",
+    "",
+    " Esc to cancel · Tab to amend",
+  ]);
+  assert.deepEqual(parseScreen(text, "waiting", true).options, ["Yes", "Yes, allow all edits during this session (shift+tab)", "No"]);
+});
+
+test("options that do not count up from 1 give no options", () => {
+  const text = screen([
+    RULE,
+    " Do you want to create notes.txt?",
+    "   2. Yes, allow all edits",
+    "   3. No",
+    "",
+    " Esc to cancel · Tab to amend",
+  ]);
+  const parsed = parseScreen(text, "waiting", true);
+  assert.equal(parsed.question, "Do you want to create notes.txt?");
+  assert.equal(parsed.options, undefined);
+});
+
 test("permission prompt with a file preview gives only the question", () => {
   const DASHES = "╌".repeat(40);
   const text = screen([

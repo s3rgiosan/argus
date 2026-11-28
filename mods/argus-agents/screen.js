@@ -4,7 +4,9 @@
 const RULE = /^─{10,}$/;
 // The dashed line above and below a file preview in a permission prompt.
 const PREVIEW_RULE = /^\s*╌{10,}$/;
-const NUMBERED = /^\s*(❯\s*)?\d+\.\s+(.+)$/;
+const NUMBERED = /^\s*(?:❯\s*)?(\d+)\.\s+(.+)$/;
+// The most lines that one wrapped option can add below its numbered line.
+const MAX_WRAP = 3;
 const TOOL_LINE = /^⏺ ([A-Z][\w-]*\(.*\))$/;
 const TOOL_START = /^⏺ ([A-Z][\w-]*\(.*\))/;
 // The start of a tool call, also when its line wraps before the closing ")".
@@ -24,6 +26,9 @@ const cut = (text, max) => (text.length > max ? `${text.slice(0, max - 1)}…` :
 
 // A line that has only white space.
 const isBlank = (line) => line.trim() === "";
+
+// The number of spaces before the first other character of a line.
+const indentOf = (line) => line.length - line.trimStart().length;
 
 const lastIndex = (lines, test, end = lines.length) => {
   for (let i = end - 1; i >= 0; i -= 1) {
@@ -49,13 +54,35 @@ const readOptions = (lines, footer, blockStart) => {
 
   const numbered = [];
   let first = above.length;
+  // Lines below a numbered line that are not numbered: the wrapped rest of its text.
+  let wrapped = [];
   for (let i = above.length - 1; i >= 0; i -= 1) {
-    if (isBlank(above[i].line)) continue;
-    if (!NUMBERED.test(above[i].line)) break;
-    numbered.unshift(above[i].line.match(NUMBERED)[2].trim());
+    const line = above[i].line;
+    if (isBlank(line)) {
+      if (wrapped.length > 0) break;
+      continue;
+    }
+    const match = line.match(NUMBERED);
+    if (match === null) {
+      if (wrapped.length === MAX_WRAP) break;
+      wrapped.unshift(line);
+      continue;
+    }
+    // A wrapped line starts at or after the column where the option text starts.
+    const textColumn = line.length - match[2].length;
+    const joins = wrapped.every((rest) => indentOf(rest) >= textColumn);
+    if (!joins) break;
+    const text = [match[2], ...wrapped].map((part) => part.trim()).join(" ");
+    numbered.unshift({ number: Number(match[1]), text });
+    wrapped = [];
     first = i;
   }
-  if (numbered.length > 0) return { texts: numbered, first: above[first].at };
+  if (numbered.length > 0) {
+    // Cards number the options 1, 2, 3, so a list that does not count up from 1 gives no options.
+    const counted = numbered.every((option, index) => option.number === index + 1);
+    const texts = counted ? numbered.map((option) => option.text) : [];
+    return { texts, first: above[first].at };
+  }
 
   const plain = [];
   let start = footer;
