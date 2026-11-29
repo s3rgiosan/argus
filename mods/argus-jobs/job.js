@@ -1,0 +1,279 @@
+// The model of a job: its steps, when each step can start, how a step ends, and the
+// actions of the person. No Herdr imports, so Node can test it.
+
+import { titleSlug } from "./worktree.js";
+
+/** @typedef {import("./argus-file.js").JobStep} JobStep */
+/** @typedef {import("./argus-file.js").JobTemplate} JobTemplate */
+/**
+ * @typedef {"pending"|"starting"|"running"|"waiting"|"done"|"needs-you"|"failed"|"stopped"} StepState
+ * @typedef {{state: StepState, terminal: string|null, tab: string, folder: string|null, branch: string|null, startedAt: number|null, endedAt: number|null, checkedTurn: number, note: string|null}} StepRun
+ * @typedef {{id: string, name: string, template: JobTemplate, text: string, folder: string, base: string|null, space: string, createdAt: number, paused: boolean, stopped: boolean, steps: Record<string, StepRun>}} Job
+ * @typedef {{present: boolean, status: string|null, turn: number}} Seen
+ */
+
+const STATES = ["pending", "starting", "running", "waiting", "done", "needs-you", "failed", "stopped"];
+/** The folder in a step folder that holds the results and inputs of each job. */
+export const JOB_DIR = ".argus-job";
+const MAX_NAME = 60;
+const NO_RESULT = "Stopped without a result";
+
+const cut = (text, max) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
+
+/**
+ * A new job from a template. The job keeps a copy of the template, so a later change in `argus.json` does not change it.
+ * @param {{id: string, template: JobTemplate, text: string, folder: string, base: string|null, now: number, ids: (prefix: "sp"|"tb") => string}} options
+ * @returns {Job}
+ */
+export function newJob({ id, template, text, folder, base, now, ids }) {
+  const copy = structuredClone(template);
+  const space = ids("sp");
+  const steps = {};
+  for (const step of copy.steps) {
+    steps[step.id] = { state: "pending", terminal: null, tab: ids("tb"), folder: null, branch: null, startedAt: null, endedAt: null, checkedTurn: 0, note: null };
+  }
+  const first = text.trim().split("\n")[0].trim();
+  return { id, name: cut(first, MAX_NAME), template: copy, text, folder, base, space, createdAt: now, paused: false, stopped: false, steps };
+}
+
+/**
+ * The state of the whole job, for the board.
+ * @param {Job} job
+ * @returns {"running"|"paused"|"waiting"|"needs-you"|"done"|"stopped"}
+ */
+export function jobState(job) {
+  if (job.stopped) return "stopped";
+  const states = Object.values(job.steps).map((run) => run.state);
+  if (states.every((state) => state === "done")) return "done";
+  // A stopped step of a job that runs again needs a retry or Mark done.
+  if (states.some((state) => state === "needs-you" || state === "failed" || state === "stopped")) return "needs-you";
+  if (states.includes("waiting")) return "waiting";
+  return job.paused ? "paused" : "running";
+}
+
+/**
+ * A short name of the job for its branches: the slug of its name and the start of its id.
+ * @param {{id: string, name: string}} job
+ * @returns {string}
+ */
+export function jobSlug(job) {
+  const slug = titleSlug(job.name);
+  const short = job.id.slice(0, 6);
+  return slug === "" ? short : `${slug}-${short}`;
+}
+
+/**
+ * The branch of a worktree step.
+ * @param {{id: string, name: string}} job
+ * @param {string} stepId
+ * @returns {string}
+ */
+export function branchFor(job, stepId) {
+  return `argus-job/${jobSlug(job)}/${stepId}`;
+}
+
+/** The folder of a job in a step folder. */
+export function jobFolderPath(folder, jobId) {
+  return `${folder}/${JOB_DIR}/${jobId}`;
+}
+
+/** The result file of a step in its folder. */
+export function resultPath(folder, jobId, stepId) {
+  return `${jobFolderPath(folder, jobId)}/${stepId}.md`;
+}
+
+/** The copy of an earlier step's result in the folder of a later step. */
+export function inputPath(folder, jobId, stepId) {
+  return `${jobFolderPath(folder, jobId)}/inputs/${stepId}.md`;
+}
+
+/** The last line of a finished result file. */
+export function doneMarker(jobId, stepId) {
+  return `DONE::${jobId}/${stepId}`;
+}
+
+/**
+ * True when the last non-empty line of a result is the done marker of this job and step.
+ * @param {string|null} text
+ * @param {string} jobId
+ * @param {string} stepId
+ * @returns {boolean}
+ */
+export function isDoneText(text, jobId, stepId) {
+  if (typeof text !== "string") return false;
+  const lines = text.split("\n").map((line) => line.trim()).filter((line) => line !== "");
+  return lines.length > 0 && lines[lines.length - 1] === doneMarker(jobId, stepId);
+}
+
+/**
+ * The first message of a step's agent.
+ * @param {Job} job
+ * @param {JobStep} step
+ * @param {{inputs: string[], branch: string|null}} options `inputs`: the ids of the earlier steps whose results the step gets.
+ * @returns {string}
+ */
+export function stepMessage(job, step, { inputs, branch }) {
+  const parts = [`Job: ${job.text.trim()}`, `Your step (${step.id}): ${step.instruction}`];
+  if (inputs.length > 0) {
+    const list = inputs.map((id) => `- ${JOB_DIR}/${job.id}/inputs/${id}.md`).join("\n");
+    parts.push(`Read these files first, the results of the steps before yours:\n${list}`);
+  }
+  if (branch !== null) parts.push(`Work on branch ${branch}. Commit your work on this branch before you write your result.`);
+  parts.push(`When you finish, write your result to ${JOB_DIR}/${job.id}/${step.id}.md. End the file with the line ${doneMarker(job.id, step.id)}.`);
+  return parts.join("\n\n");
+}
+
+/**
+ * The steps that can start now, in template order: pending, with every `after` step done.
+ * @param {Job} job
+ * @returns {string[]}
+ */
+export function startable(job) {
+  if (job.paused || job.stopped) return [];
+  return job.template.steps
+    .filter((step) => job.steps[step.id].state === "pending" && step.after.every((id) => job.steps[id].state === "done"))
+    .map((step) => step.id);
+}
+
+const withRun = (job, stepId, change) => ({ ...job, steps: { ...job.steps, [stepId]: { ...job.steps[stepId], ...change } } });
+
+// A step that stopped without its result: it is read again after the agent's next turn.
+const awaitsAnswer = (run) => run.state === "needs-you" && run.note === NO_RESULT && run.terminal !== null;
+
+/**
+ * Compares the running steps with their terminals. Returns the steps whose result file must be read:
+ * a step whose agent finished a new turn, and a step whose terminal is gone, because an agent can write its result and exit.
+ * A step that stopped without its result is read again after its next turn. Starting steps belong to the runner.
+ * @param {Job} job
+ * @param {Record<string, Seen>} seen The terminal of each step, by step id.
+ * @param {number} now
+ * @returns {{job: Job, reads: {step: string, gone: boolean}[]}}
+ */
+export function observe(job, seen, now) {
+  const reads = [];
+  let next = job;
+  for (const step of job.template.steps) {
+    const run = job.steps[step.id];
+    if (run.state !== "running" && !awaitsAnswer(run)) continue;
+    const terminal = seen[step.id];
+    if (terminal === undefined || !terminal.present) {
+      if (run.state === "running") reads.push({ step: step.id, gone: true });
+      continue;
+    }
+    const stopped = terminal.status === "done" || terminal.status === "idle";
+    if (stopped && terminal.turn >= 1 && terminal.turn > run.checkedTurn) {
+      reads.push({ step: step.id, gone: false });
+      next = withRun(next, step.id, { checkedTurn: terminal.turn });
+    }
+  }
+  return { job: next, reads };
+}
+
+/**
+ * Ends a step that `observe` asked to read, from its result file.
+ * @param {Job} job
+ * @param {string} stepId
+ * @param {string|null} resultText
+ * @param {boolean} gone True when the step's terminal is gone.
+ * @param {number} now
+ * @returns {Job}
+ */
+export function settle(job, stepId, resultText, gone, now) {
+  const step = job.template.steps.find((entry) => entry.id === stepId);
+  if (isDoneText(resultText, job.id, stepId)) return withRun(job, stepId, { state: step.wait ? "waiting" : "done", endedAt: now, note: null });
+  if (job.steps[stepId].state !== "running") return job;
+  if (gone) return withRun(job, stepId, { state: "failed", endedAt: now, note: "The agent is gone" });
+  return withRun(job, stepId, { state: "needs-you", endedAt: now, note: NO_RESULT });
+}
+
+/** Sends a waiting step on: the steps after it can start. */
+export function send(job, stepId, now) {
+  return job.steps[stepId]?.state === "waiting" ? withRun(job, stepId, { state: "done" }) : job;
+}
+
+/** Stops new starts and hand-offs. Running agents keep running. */
+export function pause(job, now) {
+  return job.stopped || job.paused ? job : { ...job, paused: true };
+}
+
+/** Allows new starts and hand-offs again. */
+export function resume(job, now) {
+  return job.paused ? { ...job, paused: false } : job;
+}
+
+/** Ends the job. Its running and starting steps are stopped; the runner ends their terminals. */
+export function stop(job, now) {
+  if (job.stopped) return job;
+  let next = { ...job, stopped: true };
+  for (const [id, run] of Object.entries(job.steps)) {
+    if (run.state === "running" || run.state === "starting") next = withRun(next, id, { state: "stopped", endedAt: now });
+  }
+  return next;
+}
+
+/** Starts a step again. A worktree step keeps its folder and branch. */
+export function retry(job, stepId, now) {
+  const state = job.steps[stepId]?.state;
+  if (state !== "needs-you" && state !== "failed" && state !== "stopped") return job;
+  return { ...withRun(job, stepId, { state: "pending", terminal: null, startedAt: null, endedAt: null, checkedTurn: 0, note: null }), stopped: false };
+}
+
+/** Accepts a step as it is. It writes no result, so the next steps get no input from it. */
+export function markDone(job, stepId, now) {
+  const state = job.steps[stepId]?.state;
+  if (state !== "needs-you" && state !== "failed") return job;
+  return withRun(job, stepId, { state: "done", endedAt: now, note: "Marked done" });
+}
+
+const isText = (value) => typeof value === "string";
+const isTextOrNull = (value) => value === null || typeof value === "string";
+const isNumberOrNull = (value) => value === null || Number.isFinite(value);
+
+function normalizeStep(raw) {
+  if (!isObject(raw) || !isText(raw.id) || !isText(raw.instruction) || !isText(raw.agent) || !isTextOrNull(raw.account)) return null;
+  if (!Array.isArray(raw.after) || !raw.after.every(isText) || typeof raw.wait !== "boolean" || typeof raw.worktree !== "boolean") return null;
+  return { id: raw.id, instruction: raw.instruction, agent: raw.agent, account: raw.account, after: [...raw.after], wait: raw.wait, worktree: raw.worktree };
+}
+
+function normalizeRun(raw) {
+  if (!isObject(raw) || !STATES.includes(raw.state) || !isText(raw.tab)) return null;
+  if (!isTextOrNull(raw.terminal) || !isTextOrNull(raw.folder) || !isTextOrNull(raw.branch) || !isTextOrNull(raw.note)) return null;
+  if (!isNumberOrNull(raw.startedAt) || !isNumberOrNull(raw.endedAt) || !Number.isFinite(raw.checkedTurn)) return null;
+  const { state, terminal, tab, folder, branch, startedAt, endedAt, checkedTurn, note } = raw;
+  return { state, terminal, tab, folder, branch, startedAt, endedAt, checkedTurn, note };
+}
+
+function normalizeJob(id, raw) {
+  if (!isObject(raw) || raw.id !== id || !isText(raw.name) || !isText(raw.text) || !isText(raw.folder) || !isText(raw.space)) return null;
+  if (!isTextOrNull(raw.base) || !Number.isFinite(raw.createdAt) || typeof raw.paused !== "boolean" || typeof raw.stopped !== "boolean") return null;
+  if (!isObject(raw.template) || !isText(raw.template.name) || !Array.isArray(raw.template.steps) || !isObject(raw.steps)) return null;
+  const steps = raw.template.steps.map(normalizeStep);
+  if (steps.length === 0 || steps.includes(null)) return null;
+  const runs = {};
+  for (const step of steps) {
+    const run = normalizeRun(raw.steps[step.id]);
+    if (run === null) return null;
+    runs[step.id] = run;
+  }
+  const { name, text, folder, base, space, createdAt, paused, stopped } = raw;
+  return { id, name, template: { name: raw.template.name, steps }, text, folder, base, space, createdAt, paused, stopped, steps: runs };
+}
+
+/**
+ * The jobs in shared state. A job with a bad field or a bad step is dropped; step runs that the template does not name are dropped.
+ * @param {unknown} value
+ * @returns {Record<string, Job>}
+ */
+export function normalizeJobs(value) {
+  if (!isObject(value)) return {};
+  const jobs = {};
+  for (const [id, raw] of Object.entries(value)) {
+    const job = normalizeJob(id, raw);
+    if (job !== null) jobs[id] = job;
+  }
+  return jobs;
+}
+
+function isObject(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}

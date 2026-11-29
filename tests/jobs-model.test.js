@@ -1,0 +1,255 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  newJob,
+  normalizeJobs,
+  jobState,
+  jobSlug,
+  branchFor,
+  resultPath,
+  inputPath,
+  jobFolderPath,
+  doneMarker,
+  isDoneText,
+  stepMessage,
+  startable,
+  observe,
+  settle,
+  send,
+  pause,
+  resume,
+  stop,
+  retry,
+  markDone,
+} from "../mods/argus-jobs/job.js";
+
+const NOW = 1_000_000;
+const template = {
+  name: "Plan, build, review",
+  steps: [
+    { id: "plan", instruction: "Write a plan.", agent: "claude", account: null, after: [], wait: true, worktree: false },
+    { id: "api", instruction: "Build the API part.", agent: "claude", account: null, after: ["plan"], wait: false, worktree: true },
+    { id: "ui", instruction: "Build the UI part.", agent: "claude", account: null, after: ["plan"], wait: false, worktree: true },
+    { id: "review", instruction: "Review both branches.", agent: "claude", account: null, after: ["api", "ui"], wait: false, worktree: false },
+  ],
+};
+
+const counter = () => {
+  let n = 0;
+  return (prefix) => `${prefix}${String((n += 1)).padStart(32, "0")}`;
+};
+const make = (text = "Example job\nMore detail.") => newJob({ id: "j1", template, text, folder: "/home/test/example-repo", base: "abc123", now: NOW, ids: counter() });
+// Sets the given steps to a state, with a terminal for running ones.
+const withSteps = (job, states) => {
+  const steps = { ...job.steps };
+  for (const [id, state] of Object.entries(states)) steps[id] = { ...steps[id], state, terminal: state === "running" ? `t-${id}` : steps[id].terminal };
+  return { ...job, steps };
+};
+const seenOf = (status, turn, present = true) => ({ present, status, turn });
+
+test("newJob makes pending steps with their own tab ids and a space id", () => {
+  const job = make();
+  assert.equal(job.id, "j1");
+  assert.equal(job.name, "Example job");
+  assert.equal(job.space, `sp${"1".padStart(32, "0")}`);
+  assert.deepEqual(Object.keys(job.steps), ["plan", "api", "ui", "review"]);
+  const tabs = Object.values(job.steps).map((run) => run.tab);
+  assert.equal(new Set(tabs).size, 4);
+  assert.ok(tabs.every((tab) => /^tb\d{32}$/.test(tab)));
+  assert.deepEqual(job.steps.plan, { state: "pending", terminal: null, tab: tabs[0], folder: null, branch: null, startedAt: null, endedAt: null, checkedTurn: 0, note: null });
+  assert.equal(job.createdAt, NOW);
+  assert.equal(job.paused, false);
+  assert.equal(job.stopped, false);
+  assert.notEqual(job.template, template);
+  assert.deepEqual(job.template, template);
+  assert.equal(make("x".repeat(80)).name.length, 60);
+});
+
+test("startable gives the steps with no after first, then the ones whose after steps are done", () => {
+  const job = make();
+  assert.deepEqual(startable(job), ["plan"]);
+  assert.deepEqual(startable(withSteps(job, { plan: "done" })), ["api", "ui"]);
+  assert.deepEqual(startable(withSteps(job, { plan: "done", api: "done", ui: "running" })), []);
+  assert.deepEqual(startable(withSteps(job, { plan: "done", api: "done", ui: "done" })), ["review"]);
+  assert.deepEqual(startable(withSteps(job, { plan: "waiting" })), []);
+});
+
+test("startable gives nothing for a paused or stopped job", () => {
+  assert.deepEqual(startable(pause(make(), NOW)), []);
+  assert.deepEqual(startable({ ...make(), stopped: true }), []);
+});
+
+test("isDoneText takes only the exact marker as the last non-empty line", () => {
+  assert.equal(isDoneText("x\nDONE::j1/plan\n\n", "j1", "plan"), true);
+  assert.equal(isDoneText("x\r\nDONE::j1/plan  \r\n", "j1", "plan"), true);
+  assert.equal(isDoneText(null, "j1", "plan"), false);
+  assert.equal(isDoneText("DONE::j1/plan\nmore", "j1", "plan"), false);
+  assert.equal(isDoneText("DONE::j2/plan", "j1", "plan"), false);
+  assert.equal(isDoneText("DONE::j1/plan2", "j1", "plan"), false);
+  assert.equal(isDoneText("End with DONE::j1/plan", "j1", "plan"), false);
+});
+
+test("paths and the marker hold the job id", () => {
+  assert.equal(resultPath("/home/test/r", "j1", "plan"), "/home/test/r/.argus-job/j1/plan.md");
+  assert.equal(inputPath("/home/test/r", "j1", "plan"), "/home/test/r/.argus-job/j1/inputs/plan.md");
+  assert.equal(jobFolderPath("/home/test/r", "j1"), "/home/test/r/.argus-job/j1");
+  assert.equal(doneMarker("j1", "plan"), "DONE::j1/plan");
+});
+
+test("jobSlug and branchFor name the branch of a worktree step", () => {
+  assert.equal(jobSlug({ id: "abcdef1234", name: "Add Example Search!" }), "add-example-search-abcdef");
+  assert.equal(jobSlug({ id: "abcdef1234", name: "???" }), "abcdef");
+  assert.equal(branchFor({ id: "abcdef1234", name: "Add search" }, "api"), "argus-job/add-search-abcdef/api");
+});
+
+test("observe asks for a read once per finished turn", () => {
+  const job = withSteps(make(), { plan: "running" });
+  const first = observe(job, { plan: seenOf("done", 1) }, NOW);
+  assert.deepEqual(first.reads, [{ step: "plan", gone: false }]);
+  assert.equal(first.job.steps.plan.checkedTurn, 1);
+  assert.deepEqual(observe(first.job, { plan: seenOf("idle", 1) }, NOW).reads, []);
+  assert.deepEqual(observe(first.job, { plan: seenOf("idle", 2) }, NOW).reads, [{ step: "plan", gone: false }]);
+  assert.deepEqual(observe(job, { plan: seenOf("idle", 0) }, NOW).reads, []);
+});
+
+test("observe asks for a read of a step whose terminal is gone", () => {
+  const job = withSteps(make(), { plan: "running" });
+  assert.deepEqual(observe(job, { plan: seenOf(null, 0, false) }, NOW).reads, [{ step: "plan", gone: true }]);
+  assert.deepEqual(observe(job, {}, NOW).reads, [{ step: "plan", gone: true }]);
+});
+
+test("observe leaves working, blocked and starting steps alone", () => {
+  const job = withSteps(make(), { plan: "running" });
+  for (const status of ["working", "blocked"]) {
+    const seen = observe(job, { plan: seenOf(status, 3) }, NOW);
+    assert.deepEqual(seen.reads, []);
+    assert.deepEqual(seen.job, job);
+  }
+  const starting = withSteps(make(), { plan: "starting" });
+  assert.deepEqual(observe(starting, {}, NOW), { job: starting, reads: [] });
+});
+
+test("observe reads a needs-you step again after its next finished turn, and leaves it when its terminal is gone", () => {
+  const job = withSteps(make(), { plan: "running" });
+  const stopped = settle(observe(job, { plan: seenOf("done", 1) }, NOW).job, "plan", "no marker", false, NOW);
+  assert.equal(stopped.steps.plan.state, "needs-you");
+  assert.deepEqual(observe(stopped, { plan: seenOf("done", 2) }, NOW).reads, [{ step: "plan", gone: false }]);
+  assert.deepEqual(observe(stopped, {}, NOW).reads, []);
+});
+
+test("settle makes a waiting step for wait: true, done otherwise, needs-you without the marker", () => {
+  const job = withSteps(make(), { plan: "running", api: "running" });
+  const waiting = settle(job, "plan", "Plan.\nDONE::j1/plan", false, NOW + 5);
+  assert.equal(waiting.steps.plan.state, "waiting");
+  assert.equal(waiting.steps.plan.endedAt, NOW + 5);
+  assert.equal(settle(job, "api", "API.\nDONE::j1/api", false, NOW).steps.api.state, "done");
+  const none = settle(job, "api", null, false, NOW);
+  assert.equal(none.steps.api.state, "needs-you");
+  assert.equal(none.steps.api.note, "Stopped without a result");
+  const done = settle(none, "api", "API.\nDONE::j1/api", false, NOW);
+  assert.equal(done.steps.api.state, "done");
+  assert.equal(done.steps.api.note, null);
+});
+
+test("settle fails a gone step without its marker, and finishes a gone step with it", () => {
+  const job = withSteps(make(), { api: "running" });
+  const failed = settle(job, "api", "half a result", true, NOW);
+  assert.equal(failed.steps.api.state, "failed");
+  assert.equal(failed.steps.api.note, "The agent is gone");
+  assert.equal(settle(job, "api", "API.\nDONE::j1/api", true, NOW).steps.api.state, "done");
+});
+
+test("a failed step stops only the steps that depend on it", () => {
+  const job = withSteps(make(), { plan: "done", api: "failed", ui: "running" });
+  const later = withSteps(job, { ui: "done" });
+  assert.deepEqual(startable(later), []);
+  assert.equal(jobState(later), "needs-you");
+});
+
+test("send opens a waiting step, and dependents become startable", () => {
+  const job = withSteps(make(), { plan: "waiting" });
+  assert.deepEqual(startable(job), []);
+  const sent = send(job, "plan", NOW);
+  assert.equal(sent.steps.plan.state, "done");
+  assert.deepEqual(startable(sent), ["api", "ui"]);
+  const pending = make();
+  assert.equal(send(pending, "plan", NOW), pending);
+});
+
+test("stop marks running steps stopped and the job stopped; retry brings a step back to pending", () => {
+  const job = withSteps(make(), { plan: "done", api: "running", ui: "starting" });
+  const stopped = stop(job, NOW);
+  assert.equal(stopped.stopped, true);
+  assert.equal(stopped.steps.api.state, "stopped");
+  assert.equal(stopped.steps.ui.state, "stopped");
+  assert.equal(stopped.steps.plan.state, "done");
+  assert.equal(stopped.steps.review.state, "pending");
+  assert.equal(jobState(stopped), "stopped");
+  const withTree = { ...stopped, steps: { ...stopped.steps, api: { ...stopped.steps.api, folder: "/home/test/wt/api", branch: "argus-job/x/api", checkedTurn: 4, note: "x" } } };
+  const again = retry(withTree, "api", NOW);
+  assert.equal(again.stopped, false);
+  assert.deepEqual(again.steps.api, { ...withTree.steps.api, state: "pending", terminal: null, startedAt: null, endedAt: null, checkedTurn: 0, note: null });
+  assert.equal(retry(job, "plan", NOW), job);
+});
+
+test("a stopped step of a job that runs again needs the person", () => {
+  const job = withSteps(make(), { plan: "done", api: "running", ui: "running" });
+  const again = retry(stop(job, NOW), "api", NOW);
+  assert.equal(jobState(again), "needs-you");
+});
+
+test("markDone works only on needs-you and failed steps", () => {
+  const job = withSteps(make(), { plan: "needs-you", api: "failed", ui: "running" });
+  const marked = markDone(markDone(job, "plan", NOW), "api", NOW);
+  assert.equal(marked.steps.plan.state, "done");
+  assert.equal(marked.steps.plan.note, "Marked done");
+  assert.equal(marked.steps.api.state, "done");
+  assert.equal(markDone(job, "ui", NOW), job);
+});
+
+test("pause and resume stop and allow new starts", () => {
+  const paused = pause(make(), NOW);
+  assert.equal(paused.paused, true);
+  assert.equal(jobState(paused), "paused");
+  assert.deepEqual(startable(resume(paused, NOW)), ["plan"]);
+});
+
+test("jobState", () => {
+  const job = make();
+  assert.equal(jobState(job), "running");
+  assert.equal(jobState(withSteps(job, { plan: "done", api: "done", ui: "done", review: "done" })), "done");
+  assert.equal(jobState(withSteps(job, { plan: "waiting" })), "waiting");
+  assert.equal(jobState(withSteps(job, { plan: "done", api: "waiting", ui: "needs-you" })), "needs-you");
+  assert.equal(jobState(withSteps(job, { plan: "done", api: "failed" })), "needs-you");
+  assert.equal(jobState({ ...withSteps(job, { plan: "waiting" }), paused: true }), "waiting");
+  assert.equal(jobState({ ...job, paused: true }), "paused");
+  assert.equal(jobState({ ...job, stopped: true }), "stopped");
+});
+
+test("stepMessage holds the job text, the instruction, the inputs, the branch line for a worktree step, and ends with the result line", () => {
+  const job = make();
+  const [, api, , review] = template.steps;
+  const message = stepMessage(job, api, { inputs: ["plan"], branch: "argus-job/example-job-j1/api" });
+  assert.ok(message.startsWith("Job: Example job\nMore detail.\n\n"));
+  assert.ok(message.includes("Your step (api): Build the API part."));
+  assert.ok(message.includes("Read these files first, the results of the steps before yours:\n- .argus-job/j1/inputs/plan.md"));
+  assert.ok(message.includes("Work on branch argus-job/example-job-j1/api. Commit your work on this branch before you write your result."));
+  assert.ok(message.endsWith("When you finish, write your result to .argus-job/j1/api.md. End the file with the line DONE::j1/api."));
+  const plain = stepMessage(job, review, { inputs: [], branch: null });
+  assert.ok(!plain.includes("Read these files first"));
+  assert.ok(!plain.includes("Work on branch"));
+  assert.equal(plain, "Job: Example job\nMore detail.\n\nYour step (review): Review both branches.\n\nWhen you finish, write your result to .argus-job/j1/review.md. End the file with the line DONE::j1/review.");
+});
+
+test("normalizeJobs drops bad jobs and bad steps", () => {
+  const job = make();
+  const extra = { ...job, steps: { ...job.steps, gone: { ...job.steps.plan } } };
+  const badState = { ...job, id: "j2", steps: { ...job.steps, plan: { ...job.steps.plan, state: "lost" } } };
+  const missingRun = { ...job, id: "j3", steps: { plan: job.steps.plan } };
+  const read = normalizeJobs({ j1: extra, j2: badState, j3: missingRun, j4: "x", j5: { ...job, id: "other" } });
+  assert.deepEqual(Object.keys(read), ["j1"]);
+  assert.deepEqual(Object.keys(read.j1.steps), ["plan", "api", "ui", "review"]);
+  assert.deepEqual(read.j1, job);
+  assert.deepEqual(normalizeJobs(null), {});
+  assert.deepEqual(normalizeJobs([job]), {});
+});
