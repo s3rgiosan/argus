@@ -27,7 +27,7 @@ const TICK = 1_000;
 const CHOICES_MS = 60_000;
 
 export default class Jobs extends View {
-  init(cx) {
+  init(_props, cx) {
     this.view = props()?.view === "engine" ? "engine" : "board";
     this.closed = false;
     if (this.view !== "engine" || checking()) return;
