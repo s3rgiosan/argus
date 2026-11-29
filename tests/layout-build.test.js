@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildLayout, panelsFromManifests, STAY_AWAKE_WIDTH } from "../scripts/layout-build.mjs";
+import { buildLayout, panelsFromManifests, STAY_AWAKE_WIDTH, JOBS_ENGINE_ID, ArgusBlocksError } from "../scripts/layout-build.mjs";
 import { toolbarWidthFor } from "../scripts/toolbar-seed.mjs";
 
 const main = () => ({
@@ -212,4 +212,18 @@ test("panelsFromManifests sorts by id ignoring case", () => {
   const entry = (name) => ({ name, manifest: { panel: { label: name } } });
   const out = panelsFromManifests([entry("Zeta"), entry("alpha"), entry("Beta"), entry("beta")]);
   assert.deepEqual(out.map((p) => p.id), ["alpha", "Beta", "beta", "Zeta"]);
+});
+
+test("buildLayout adds the jobs engine block only when jobs is true", () => {
+  assert.equal(find(buildLayout(main(), panels), JOBS_ENGINE_ID), null);
+  const out = buildLayout(main(), panels, { jobs: true });
+  assert.deepEqual(find(out, "argus-tabs-row").children.map((c) => c.id), ["tabs", "argus-toolbar", "argus-stay-awake", "argus-jobs-engine"]);
+  assert.deepEqual(find(out, JOBS_ENGINE_ID), { id: "argus-jobs-engine", type: "block", size: { px: 0 }, window_drag: true, content: { mod: "argus-jobs", props: { view: "engine" } } });
+  assert.deepEqual(find(buildLayout(main(), panels, { stayAwake: false, jobs: true }), "argus-tabs-row").children.map((c) => c.id), ["tabs", "argus-toolbar", "argus-jobs-engine"]);
+});
+
+test("buildLayout refuses a main layout that already has argus-jobs-engine", () => {
+  const input = main();
+  input.children.push({ id: JOBS_ENGINE_ID, type: "block", content: { mod: "argus-jobs" } });
+  assert.throws(() => buildLayout(input, panels), ArgusBlocksError);
 });
