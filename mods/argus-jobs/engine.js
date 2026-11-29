@@ -1,0 +1,216 @@
+// The Jobs engine: one tick applies the person's actions, ends the steps whose agents stopped,
+// names the new tabs and starts the steps that can start. Every Herdr call comes in through `io`,
+// so Node can test the order of the work.
+
+import { normalizeJobs, observe, readFailed, settle, startable } from "./job.js";
+import { newId, pendingNames, seenFor } from "./launch.js";
+import { applyAction, readActions } from "./board.js";
+import { holdsLock, lockNeedsRenewal, releasedLock, shouldFetch, takeLock } from "./sync.js";
+
+/** @typedef {import("./job.js").Job} Job */
+/**
+ * @typedef {{
+ *   owner: string,
+ *   runner: ReturnType<typeof import("./runner.js").createRunner>,
+ *   getShared: (key: string) => unknown,
+ *   setShared: (key: string, value: unknown) => void,
+ *   terminals: () => any[],
+ *   panes: () => {tab: string}[],
+ *   run: (name: string, args: Record<string, unknown>) => unknown,
+ *   now: () => number,
+ *   loadChoices: () => Promise<object[]|null>,
+ *   report: (text: string) => void,
+ *   random: () => string,
+ * }} EngineIO `loadChoices` gives null when Herdr's agent list cannot be read.
+ */
+
+export const JOBS_KEY = "argus-jobs.jobs";
+export const LOCK_KEY = "argus-jobs.engineLock";
+export const ACTIONS_KEY = "argus-jobs.actions";
+// Longer than the slowest step start, which also renews it between its calls, so a second copy never takes over a step that starts now.
+export const ENGINE_LOCK_MS = 120_000;
+/** After it starts, the engine waits this many ticks for Herdr's terminal list before it starts steps or calls a terminal gone. */
+export const WARM_TICKS = 10;
+/** A step's terminal counts as gone after it is missing on this many ticks in a row. */
+export const GONE_TICKS = 3;
+// How long the list of agents and accounts is kept. `knownAgents()` asks the shell at most once a minute.
+const CHOICES_MS = 60_000;
+
+const message = (error) => (error instanceof Error ? error.message : String(error));
+
+/**
+ * @param {EngineIO} io
+ */
+export function createEngine(io) {
+  const engine = {
+    io,
+    runner: io.runner,
+    ticking: false,
+    ticks: 0,
+    ready: false,
+    // How many ticks in a row each step terminal was missing, by address.
+    missing: new Map(),
+    choices: { list: null, at: 0 },
+
+    /**
+     * Keeps the engine lock for this copy. Returns false when another copy holds it.
+     * The lock is written again only when less than half of its time is left.
+     */
+    keepLock() {
+      const now = io.now();
+      const lock = io.getShared(LOCK_KEY);
+      if (!holdsLock(lock, io.owner, now)) {
+        if (!shouldFetch({ now, lock, intervalMs: 0, owner: io.owner, force: true })) return false;
+        io.setShared(LOCK_KEY, takeLock(io.owner, now, ENGINE_LOCK_MS));
+        return holdsLock(io.getShared(LOCK_KEY), io.owner, io.now());
+      }
+      if (lockNeedsRenewal(lock, io.owner, now, ENGINE_LOCK_MS)) io.setShared(LOCK_KEY, takeLock(io.owner, now, ENGINE_LOCK_MS));
+      return true;
+    },
+
+    /** Gives the lock back, unless a tick runs now: then the lock runs out by itself, so no copy takes over a step that starts. */
+    close() {
+      if (engine.ticking || !holdsLock(io.getShared(LOCK_KEY), io.owner, io.now())) return;
+      io.setShared(LOCK_KEY, releasedLock(io.owner));
+    },
+
+    /** Writes the jobs when they changed. */
+    save(jobs) {
+      if (JSON.stringify(jobs) === JSON.stringify(normalizeJobs(io.getShared(JOBS_KEY)))) return;
+      io.setShared(JOBS_KEY, jobs);
+    },
+
+    /** The agents a step can run, kept for a minute. Null while the list cannot be read; that is not kept. */
+    async agentList() {
+      if (engine.choices.list !== null && io.now() - engine.choices.at < CHOICES_MS) return engine.choices.list;
+      const list = await io.loadChoices();
+      if (list !== null) engine.choices = { list, at: io.now() };
+      return list;
+    },
+
+    /**
+     * Applies the queued actions. The queue is read and emptied with no wait between, so an action that
+     * the panel adds during the tick stays for the next one.
+     */
+    async applyActions(jobs) {
+      const actions = readActions(io.getShared(ACTIONS_KEY));
+      if (actions.length === 0) return jobs;
+      io.setShared(ACTIONS_KEY, []);
+      let next = jobs;
+      for (const action of actions) {
+        const fresh = action.type === "new" ? { jobId: io.random().replace(/-/g, "").slice(0, 8), ids: (prefix) => newId(prefix, io.random) } : null;
+        const before = next;
+        let result;
+        try {
+          result = applyAction(next, action, io.now(), fresh);
+        } catch (error) {
+          // A bad action is dropped, and the other actions still run.
+          io.report(message(error));
+          continue;
+        }
+        next = result.jobs;
+        for (const kill of result.kill) engine.runner.killStep(before[kill.job], kill.step);
+        if (result.cleanUp === null) continue;
+        const job = next[result.cleanUp];
+        try {
+          const outcome = await engine.runner.cleanUp(job);
+          if (outcome.kept.length === 0) {
+            const { [job.id]: _removed, ...rest } = next;
+            next = rest;
+          } else {
+            next = { ...next, [job.id]: { ...job, kept: outcome.kept } };
+          }
+        } catch (error) {
+          next = { ...next, [job.id]: { ...job, kept: [{ folder: job.folder, note: `Could not clean up (${message(error)})` }] } };
+        }
+      }
+      return next;
+    },
+
+    /**
+     * How each step's terminal looks. A missing terminal is left out until it is missing on GONE_TICKS ticks in a row,
+     * so a list that Herdr has not filled yet never ends a step.
+     */
+    seenOf(job, list) {
+      const seen = {};
+      for (const [stepId, run] of Object.entries(job.steps)) {
+        if (run.terminal === null) continue;
+        const found = seenFor(list, run.terminal);
+        if (found.present) {
+          engine.missing.delete(run.terminal);
+          seen[stepId] = found;
+          continue;
+        }
+        const count = (engine.missing.get(run.terminal) ?? 0) + 1;
+        engine.missing.set(run.terminal, count);
+        if (count >= GONE_TICKS) seen[stepId] = found;
+      }
+      return seen;
+    },
+
+    /** Ends the steps whose agents stopped. A result that cannot be read sets only its own step to needs-you. */
+    async settleJobs(jobs, list) {
+      for (const id of Object.keys(jobs)) {
+        let job = jobs[id];
+        if (job.stopped) continue;
+        const observed = observe(job, engine.seenOf(job, list), io.now());
+        job = observed.job;
+        for (const read of observed.reads) {
+          try {
+            const text = await engine.runner.readResult(job, read.step);
+            job = settle(job, read.step, text, read.gone, io.now());
+          } catch (error) {
+            job = readFailed(job, read.step, `Could not read the result (${message(error)})`, io.now());
+          }
+        }
+        jobs[id] = job;
+      }
+    },
+
+    /** Starts each step left `starting` by a restart and each step that can start. Each is saved `starting` first. */
+    async startSteps(jobs) {
+      for (const id of Object.keys(jobs)) {
+        const job = jobs[id];
+        if (job.stopped) continue;
+        const restarted = job.template.steps.filter((step) => job.steps[step.id].state === "starting").map((step) => step.id);
+        const ids = [...restarted, ...startable(job)];
+        if (ids.length === 0) continue;
+        const choices = await engine.agentList();
+        if (choices === null) return;
+        for (const stepId of ids) {
+          if (!engine.keepLock()) return;
+          jobs[id] = { ...jobs[id], steps: { ...jobs[id].steps, [stepId]: { ...jobs[id].steps[stepId], state: "starting" } } };
+          engine.save(jobs);
+          jobs[id] = await engine.runner.startStep(jobs[id], stepId, choices);
+          if (!engine.keepLock()) return;
+          engine.save(jobs);
+        }
+      }
+    },
+
+    async tick() {
+      engine.ticking = true;
+      try {
+        if (!engine.keepLock()) return;
+        engine.ticks += 1;
+        let jobs = await engine.applyActions(normalizeJobs(io.getShared(JOBS_KEY)));
+        engine.save(jobs);
+        const list = io.terminals();
+        if (!engine.ready) {
+          if (list.length === 0 && engine.ticks < WARM_TICKS) return;
+          engine.ready = true;
+        }
+        await engine.settleJobs(jobs, list);
+        if (!engine.keepLock()) return;
+        const named = pendingNames(jobs, new Set(io.panes().map((pane) => pane.tab)));
+        for (const [command, args] of named.commands) io.run(command, args);
+        jobs = named.jobs;
+        engine.save(jobs);
+        await engine.startSteps(jobs);
+      } finally {
+        engine.ticking = false;
+      }
+    },
+  };
+  return engine;
+}

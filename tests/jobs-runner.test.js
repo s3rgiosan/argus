@@ -22,15 +22,15 @@ const makeJob = () => {
 };
 const afterPlan = (job) => ({ ...job, steps: { ...job.steps, plan: { ...job.steps.plan, state: "done", folder: REPO, terminal: "t1", startedAt: NOW } } });
 
-// Fake Herdr functions that record every call. `replies` maps "git <first arg>" or "hc" to a reply.
+// Fake Herdr functions that record every call. `replies` maps "git <arg> <arg>", "git <arg>" or "hc" to a reply.
 const fakes = ({ files = {}, replies = {}, live = [] } = {}) => {
-  const calls = { exec: [], hc: [], run: [], writes: [] };
+  const calls = { exec: [], hc: [], run: [], writes: [], beats: 0 };
   const store = { ...files };
   const ok = { code: 0, stdout: "", stderr: "" };
   const io = {
     exec: async (command, args, options) => {
       calls.exec.push([command, ...args, options?.cwd ?? null]);
-      return replies[`${command} ${args[0]}`] ?? ok;
+      return replies[`${command} ${args.slice(0, 2).join(" ")}`] ?? replies[`${command} ${args[0]}`] ?? ok;
     },
     hc: async (args) => {
       calls.hc.push(args);
@@ -51,6 +51,9 @@ const fakes = ({ files = {}, replies = {}, live = [] } = {}) => {
     home: HOME,
     appHome: "/home/test/.config/herdr-app",
     now: () => NOW + 10,
+    beat: () => {
+      calls.beats += 1;
+    },
   };
   return { io, calls, store };
 };
@@ -66,18 +69,21 @@ test("startStep for a worktree step makes the worktree, the exclude line and the
   const next = await createRunner(io).startStep(job, "api", choices);
   const folder = "/home/test/wt/example-repo/argus-job-example-job-j1-api";
   assert.deepEqual(git(calls), [
+    ["worktree", "list", "--porcelain", REPO],
     ["worktree", "add", "-b", "argus-job/example-job-j1/api", folder, "abc123", REPO],
     ["rev-parse", "--git-common-dir", folder],
   ]);
+  assert.ok(calls.beats >= 3);
+  assert.ok(calls.exec.some((call) => JSON.stringify(call) === JSON.stringify(["rm", "-f", "--", `${folder}/.argus-job/j1/api.md`, null])));
   assert.equal(store["/home/test/example-repo/.git/info/exclude"], ".argus-job/\n");
   assert.equal(store[`${folder}/.argus-job/j1/inputs/plan.md`], "The plan.\nDONE::j1/plan\n");
   assert.equal(calls.hc.length, 1);
   const args = calls.hc[0];
-  assert.deepEqual(args.slice(0, 16), ["run", "--bg", "--json", "--keep", "--no-parent", "--no-notify", "--label", `herdr.space=${job.space}`, "--label", `herdr.tab=${job.steps.api.tab}`, "--label", "argus.job=j1", "--label", "argus.step=api", "--cwd", folder]);
-  assert.equal(args[16], "--");
-  assert.equal(args[17], "claude");
-  assert.ok(args[18].includes("- .argus-job/j1/inputs/plan.md"));
-  assert.ok(args[18].includes("Work on branch argus-job/example-job-j1/api."));
+  assert.deepEqual(args.slice(0, 18), ["run", "--bg", "--json", "--keep", "--no-parent", "--no-notify", "--label", `herdr.space=${job.space}`, "--label", `herdr.tab=${job.steps.api.tab}`, "--label", "argus.job=j1", "--label", "argus.step=api", "--label", "argus.try=0", "--cwd", folder]);
+  assert.equal(args[18], "--");
+  assert.equal(args[19], "claude");
+  assert.ok(args[20].includes("- .argus-job/j1/inputs/plan.md"));
+  assert.ok(args[20].includes("Work on branch argus-job/example-job-j1/api."));
   assert.deepEqual(next.steps.api, { ...job.steps.api, state: "running", terminal: "t9", folder, branch: "argus-job/example-job-j1/api", startedAt: NOW + 10 });
   // The engine names the tab once Herdr shows it.
   assert.deepEqual(calls.run, []);
@@ -96,7 +102,7 @@ test("startStep of the first step runs in the job folder", async () => {
 });
 
 test("startStep adopts a labeled terminal and runs no hc run", async () => {
-  const live = [{ address: "t5", state: "live", labels: { "argus.job": "j1", "argus.step": "plan" } }];
+  const live = [{ address: "t5", state: "live", labels: { "argus.job": "j1", "argus.step": "plan", "argus.try": "0" }, program: { shell: false } }];
   const { io, calls } = fakes({ live });
   const job = makeJob();
   const next = await createRunner(io).startStep(job, "plan", choices);
@@ -108,7 +114,7 @@ test("startStep adopts a labeled terminal and runs no hc run", async () => {
 });
 
 test("startStep fails with the git message when the worktree cannot be made, and runs no hc run", async () => {
-  const { io, calls } = fakes({ replies: { "git worktree": { code: 128, stdout: "", stderr: "fatal: a branch named 'argus-job/example-job-j1/api' already exists" } } });
+  const { io, calls } = fakes({ replies: { "git worktree add": { code: 128, stdout: "", stderr: "fatal: a branch named 'argus-job/example-job-j1/api' already exists" } } });
   const next = await createRunner(io).startStep(afterPlan(makeJob()), "api", choices);
   assert.equal(calls.hc.length, 0);
   assert.equal(next.steps.api.state, "failed");
@@ -163,14 +169,14 @@ test("killStep ends the step's terminal", () => {
 
 test("cleanUp keeps a dirty worktree with the note, never forces, and removes only the job's own folders", async () => {
   const dirty = { code: 128, stdout: "", stderr: "fatal: '/home/test/wt/x' contains modified or untracked files, use --force to delete it" };
-  const { io, calls } = fakes({ replies: { "git worktree": dirty } });
+  const { io, calls } = fakes({ replies: { "git worktree remove": dirty } });
   const job = afterPlan(makeJob());
   const ran = { ...job, steps: { ...job.steps, api: { ...job.steps.api, state: "done", folder: "/home/test/wt/x", branch: "argus-job/x/api" } } };
   const result = await createRunner(io).cleanUp(ran);
   assert.deepEqual(result, { removed: [], kept: [{ folder: "/home/test/wt/x", note: "Has uncommitted changes, kept" }] });
   assert.ok(calls.exec.every((call) => !call.includes("--force")));
   const removes = calls.exec.filter((call) => call[0] === "rm");
-  assert.deepEqual(removes, [["rm", "-rf", `${REPO}/.argus-job/j1`, null]]);
+  assert.deepEqual(removes, [["rm", "-rf", "--", `${REPO}/.argus-job/j1`, null]]);
 });
 
 test("cleanUp removes a clean worktree and its job folder", async () => {
@@ -180,7 +186,7 @@ test("cleanUp removes a clean worktree and its job folder", async () => {
   const result = await createRunner(io).cleanUp(ran);
   assert.deepEqual(result, { removed: ["/home/test/wt/x"], kept: [] });
   assert.deepEqual(git(calls), [["worktree", "remove", "/home/test/wt/x", REPO]]);
-  const removes = calls.exec.filter((call) => call[0] === "rm").map((call) => call[2]);
+  const removes = calls.exec.filter((call) => call[0] === "rm").map((call) => call[3]);
   assert.deepEqual(removes, [`${REPO}/.argus-job/j1`, "/home/test/wt/x/.argus-job/j1"]);
   assert.ok(removes.every((path) => path.endsWith("/.argus-job/j1")));
 });
@@ -189,5 +195,39 @@ test("cleanUp refuses a job id that is not a plain name", async () => {
   const { io, calls } = fakes();
   const job = { ...makeJob(), id: "../j1" };
   await assert.rejects(createRunner(io).cleanUp(job), /not a plain job id/);
+  assert.deepEqual(calls.exec, []);
+});
+
+const WT = "/home/test/.herdr/worktrees/example-repo/argus-job-example-job-j1-api";
+
+test("startStep keeps the worktree's folder and branch when a later part fails, so Retry and Clean up find it", async () => {
+  const { io } = fakes({ replies: { "git rev-parse": { code: 0, stdout: ".git\n", stderr: "" }, hc: { code: 1, stdout: '{ "error": "no such program" }', stderr: "" } } });
+  const next = await createRunner(io).startStep(afterPlan(makeJob()), "api", choices);
+  assert.equal(next.steps.api.state, "failed");
+  assert.equal(next.steps.api.folder, WT);
+  assert.equal(next.steps.api.branch, "argus-job/example-job-j1/api");
+});
+
+test("startStep reuses a worktree that is there on the step's branch, after a restart lost its folder", async () => {
+  const porcelain = `worktree ${REPO}\nHEAD abc\nbranch refs/heads/main\n\nworktree ${WT}\nHEAD def\nbranch refs/heads/argus-job/example-job-j1/api\n`;
+  const { io, calls } = fakes({ replies: { "git worktree list": { code: 0, stdout: porcelain, stderr: "" } } });
+  const next = await createRunner(io).startStep(afterPlan(makeJob()), "api", choices);
+  assert.ok(!git(calls).some((call) => call[1] === "add"));
+  assert.equal(next.steps.api.state, "running");
+  assert.equal(next.steps.api.folder, WT);
+});
+
+test("startStep tells a step the branches of the worktree steps before it", async () => {
+  const { io, calls } = fakes();
+  const job = afterPlan(makeJob());
+  const built = { ...job, steps: { ...job.steps, api: { ...job.steps.api, state: "done", folder: WT, branch: "argus-job/example-job-j1/api" } } };
+  const later = { ...built, template: { ...built.template, steps: [...built.template.steps, { id: "review", instruction: "Review.", agent: "claude", account: null, after: ["api"], wait: false, worktree: false }] }, steps: { ...built.steps, review: { ...built.steps.plan, state: "pending", terminal: null, folder: null, tab: "tb9" } } };
+  await createRunner(io).startStep(later, "review", choices);
+  assert.ok(calls.hc[0].at(-1).includes("- api: argus-job/example-job-j1/api"));
+});
+
+test("cleanUp refuses a job folder that is not absolute", async () => {
+  const { io, calls } = fakes();
+  await assert.rejects(createRunner(io).cleanUp({ ...makeJob(), folder: "relative/repo" }), /not an absolute folder/);
   assert.deepEqual(calls.exec, []);
 });

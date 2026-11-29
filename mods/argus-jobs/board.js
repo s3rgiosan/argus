@@ -12,7 +12,7 @@ import { duration } from "./duration.js";
  */
 
 const STEP_ACTIONS = ["send", "retry", "markDone"];
-const JOB_ACTIONS = ["pause", "resume", "stop", "cleanUp"];
+const JOB_ACTIONS = ["pause", "resume", "stop", "cleanUp", "remove"];
 
 /**
  * The jobs of each section, newest first: Needs you (a step waits for the person or needs them), Running (also paused), Done (also stopped).
@@ -86,13 +86,14 @@ export function actionsFor(job, stepId) {
 }
 
 /**
- * The buttons of a job: Pause or Resume and Stop job while it runs; Clean up when it is done or stopped.
+ * The buttons of a job: Pause or Resume and Stop job while it runs; Clean up when it is done or stopped,
+ * and Remove from board when Clean up kept a worktree.
  * @param {Job} job
- * @returns {("pause"|"resume"|"stop"|"cleanUp")[]}
+ * @returns {("pause"|"resume"|"stop"|"cleanUp"|"remove")[]}
  */
 export function jobActions(job) {
   const state = jobState(job);
-  if (state === "done" || state === "stopped") return ["cleanUp"];
+  if (state === "done" || state === "stopped") return job.kept.length > 0 ? ["cleanUp", "remove"] : ["cleanUp"];
   return [job.paused ? "resume" : "pause", "stop"];
 }
 
@@ -128,11 +129,15 @@ export function queueAction(value, action) {
   return [...readActions(value), action];
 }
 
-const ACTIONS = { send, pause, resume, retry, markDone };
+const ACTIONS = { send, pause, resume, markDone };
+
+// The agents of a job's steps that are still listed, to end them.
+const terminalsOf = (job, ids) =>
+  ids.filter((step) => job.steps[step].terminal !== null).map((step) => ({ job: job.id, step, terminal: job.steps[step].terminal }));
 
 /**
- * Applies one action of the person to the jobs. Returns the terminals that Stop job ends and the job that Clean up removes;
- * the engine runs both.
+ * Applies one action of the person to the jobs. Returns the terminals to end (Stop job ends every agent of the job;
+ * Retry step ends the step's old agent) and the job that Clean up removes; the engine runs both.
  * @param {Record<string, Job>} jobs
  * @param {Action} action
  * @param {number} now
@@ -150,10 +155,19 @@ export function applyAction(jobs, action, now, fresh) {
   if (job === undefined) return none;
   switch (action.type) {
     case "stop": {
-      const kill = Object.entries(job.steps)
-        .filter(([, run]) => (run.state === "running" || run.state === "starting") && run.terminal !== null)
-        .map(([step, run]) => ({ job: job.id, step, terminal: run.terminal }));
-      return { ...none, jobs: { ...jobs, [job.id]: stop(job, now) }, kill };
+      if (job.stopped) return none;
+      return { ...none, jobs: { ...jobs, [job.id]: stop(job, now) }, kill: terminalsOf(job, Object.keys(job.steps)) };
+    }
+    case "retry": {
+      const next = retry(job, action.step, now);
+      if (next === job) return none;
+      return { ...none, jobs: { ...jobs, [job.id]: next }, kill: terminalsOf(job, [action.step]) };
+    }
+    case "remove": {
+      const state = jobState(job);
+      if (state !== "done" && state !== "stopped") return none;
+      const { [job.id]: _removed, ...rest } = jobs;
+      return { ...none, jobs: rest };
     }
     case "cleanUp": {
       const state = jobState(job);

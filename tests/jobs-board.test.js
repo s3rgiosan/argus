@@ -77,6 +77,7 @@ test("jobActions: Pause or Resume and Stop while it runs, Clean up only when don
   assert.deepEqual(jobActions(withSteps(job, { plan: "needs-you" })), ["pause", "stop"]);
   assert.deepEqual(jobActions({ ...job, stopped: true }), ["cleanUp"]);
   assert.deepEqual(jobActions(withSteps(job, { plan: "done", api: "done", ui: "done", review: "done" })), ["cleanUp"]);
+  assert.deepEqual(jobActions({ ...job, stopped: true, kept: [{ folder: "/home/test/wt/api", note: "Has uncommitted changes, kept" }] }), ["cleanUp", "remove"]);
 });
 
 test("queueAction adds an action, and readActions keeps only good ones", () => {
@@ -115,11 +116,34 @@ test("applyAction runs the step and job actions, and leaves unknown jobs alone",
   assert.deepEqual(applyAction(jobs, { id: "a3", type: "send", job: "j9", step: "plan" }, NOW, null).jobs, jobs);
 });
 
-test("applyAction stop ends the terminals of the running and starting steps", () => {
-  const job = withSteps(make("j1"), { plan: { state: "done", terminal: "t1" }, api: { state: "running", terminal: "t2" }, ui: { state: "starting", terminal: null } });
+test("applyAction stop ends every agent of the job, so Clean up never removes a folder under an open agent", () => {
+  const job = withSteps(make("j1"), { plan: { state: "done", terminal: "t1" }, api: { state: "running", terminal: "t2" }, ui: { state: "starting", terminal: null }, review: { state: "needs-you", terminal: "t4" } });
   const result = applyAction({ j1: job }, { id: "a1", type: "stop", job: "j1" }, NOW, null);
   assert.equal(result.jobs.j1.stopped, true);
-  assert.deepEqual(result.kill, [{ job: "j1", step: "api", terminal: "t2" }]);
+  assert.deepEqual(result.kill, [
+    { job: "j1", step: "plan", terminal: "t1" },
+    { job: "j1", step: "api", terminal: "t2" },
+    { job: "j1", step: "review", terminal: "t4" },
+  ]);
+});
+
+test("applyAction retry ends the step's old agent, and the new attempt starts fresh", () => {
+  const job = withSteps(make("j1"), { plan: { state: "needs-you", terminal: "t1" } });
+  const result = applyAction({ j1: job }, { id: "a1", type: "retry", job: "j1", step: "plan" }, NOW, null);
+  assert.deepEqual(result.kill, [{ job: "j1", step: "plan", terminal: "t1" }]);
+  assert.equal(result.jobs.j1.steps.plan.state, "pending");
+  assert.equal(result.jobs.j1.steps.plan.attempt, 1);
+  const running = withSteps(make("j1"), { plan: { state: "running", terminal: "t1" } });
+  assert.deepEqual(applyAction({ j1: running }, { id: "a2", type: "retry", job: "j1", step: "plan" }, NOW, null).kill, []);
+});
+
+test("applyAction remove drops a done or stopped job and keeps its folders", () => {
+  const stopped = { ...make("j1"), stopped: true, kept: [{ folder: "/home/test/wt/api", note: "Has uncommitted changes, kept" }] };
+  const result = applyAction({ j1: stopped }, { id: "a1", type: "remove", job: "j1" }, NOW, null);
+  assert.deepEqual(result.jobs, {});
+  assert.equal(result.cleanUp, null);
+  const running = make("j2");
+  assert.deepEqual(applyAction({ j2: running }, { id: "a2", type: "remove", job: "j2" }, NOW, null).jobs, { j2: running });
 });
 
 test("applyAction cleanUp asks for a clean up only of a done or stopped job", () => {

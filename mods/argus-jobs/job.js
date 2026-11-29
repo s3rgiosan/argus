@@ -7,9 +7,10 @@ import { titleSlug } from "./worktree.js";
 /** @typedef {import("./argus-file.js").JobTemplate} JobTemplate */
 /**
  * @typedef {"pending"|"starting"|"running"|"waiting"|"done"|"needs-you"|"failed"|"stopped"} StepState
- * @typedef {{state: StepState, terminal: string|null, tab: string, folder: string|null, branch: string|null, startedAt: number|null, endedAt: number|null, checkedTurn: number, note: string|null}} StepRun
+ * @typedef {{state: StepState, terminal: string|null, tab: string, folder: string|null, branch: string|null, startedAt: number|null, endedAt: number|null, checkedTurn: number, note: string|null, attempt: number, named: boolean}} StepRun
+ *   `attempt` counts the retries; the terminal of an attempt carries it as a label. `named`: the engine named the step's tab.
  * @typedef {{folder: string, note: string}} Kept A worktree that clean up kept, with the reason.
- * @typedef {{id: string, name: string, template: JobTemplate, text: string, folder: string, base: string|null, space: string, createdAt: number, paused: boolean, stopped: boolean, steps: Record<string, StepRun>, kept: Kept[]}} Job
+ * @typedef {{id: string, name: string, template: JobTemplate, text: string, folder: string, base: string|null, space: string, createdAt: number, paused: boolean, stopped: boolean, steps: Record<string, StepRun>, kept: Kept[], named: boolean}} Job
  * @typedef {{present: boolean, status: string|null, turn: number}} Seen
  */
 
@@ -33,10 +34,10 @@ export function newJob({ id, template, text, folder, base, now, ids }) {
   const space = ids("sp");
   const steps = {};
   for (const step of copy.steps) {
-    steps[step.id] = { state: "pending", terminal: null, tab: ids("tb"), folder: null, branch: null, startedAt: null, endedAt: null, checkedTurn: 0, note: null };
+    steps[step.id] = { state: "pending", terminal: null, tab: ids("tb"), folder: null, branch: null, startedAt: null, endedAt: null, checkedTurn: 0, note: null, attempt: 0, named: false };
   }
   const first = text.trim().split("\n")[0].trim();
-  return { id, name: cut(first, MAX_NAME), template: copy, text, folder, base, space, createdAt: now, paused: false, stopped: false, steps, kept: [] };
+  return { id, name: cut(first, MAX_NAME), template: copy, text, folder, base, space, createdAt: now, paused: false, stopped: false, steps, kept: [], named: false };
 }
 
 /**
@@ -112,14 +113,19 @@ export function isDoneText(text, jobId, stepId) {
  * The first message of a step's agent.
  * @param {Job} job
  * @param {JobStep} step
- * @param {{inputs: string[], branch: string|null}} options `inputs`: the ids of the earlier steps whose results the step gets.
+ * @param {{inputs: string[], branch: string|null, branches: {step: string, branch: string}[]}} options `inputs`: the ids of the earlier steps whose results the step gets.
+ *   `branch`: the step's own branch. `branches`: the branches of the earlier worktree steps.
  * @returns {string}
  */
-export function stepMessage(job, step, { inputs, branch }) {
+export function stepMessage(job, step, { inputs, branch, branches }) {
   const parts = [`Job: ${job.text.trim()}`, `Your step (${step.id}): ${step.instruction}`];
   if (inputs.length > 0) {
     const list = inputs.map((id) => `- ${JOB_DIR}/${job.id}/inputs/${id}.md`).join("\n");
     parts.push(`Read these files first, the results of the steps before yours:\n${list}`);
+  }
+  if (branches.length > 0) {
+    const list = branches.map((entry) => `- ${entry.step}: ${entry.branch}`).join("\n");
+    parts.push(`The work of the steps before yours is on these branches:\n${list}`);
   }
   if (branch !== null) parts.push(`Work on branch ${branch}. Commit your work on this branch before you write your result.`);
   parts.push(`When you finish, write your result to ${JOB_DIR}/${job.id}/${step.id}.md. End the file with the line ${doneMarker(job.id, step.id)}.`);
@@ -147,6 +153,7 @@ const awaitsAnswer = (run) => run.state === "needs-you" && run.note === NO_RESUL
  * Compares the running steps with their terminals. Returns the steps whose result file must be read:
  * a step whose agent finished a new turn, and a step whose terminal is gone, because an agent can write its result and exit.
  * A step that stopped without its result is read again after its next turn. Starting steps belong to the runner.
+ * A step with no entry in `seen` is skipped: the engine adds `present: false` only after the terminal was missing on several ticks.
  * @param {Job} job
  * @param {Record<string, Seen>} seen The terminal of each step, by step id.
  * @param {number} now
@@ -159,7 +166,8 @@ export function observe(job, seen, now) {
     const run = job.steps[step.id];
     if (run.state !== "running" && !awaitsAnswer(run)) continue;
     const terminal = seen[step.id];
-    if (terminal === undefined || !terminal.present) {
+    if (terminal === undefined) continue;
+    if (!terminal.present) {
       const fresh = run.startedAt !== null && now - run.startedAt < GONE_GRACE_MS;
       if (run.state === "running" && !fresh) reads.push({ step: step.id, gone: true });
       continue;
@@ -190,6 +198,18 @@ export function settle(job, stepId, resultText, gone, now) {
   return withRun(job, stepId, { state: "needs-you", endedAt: now, note: NO_RESULT });
 }
 
+/**
+ * Sets a running step to needs-you when its result file could not be read.
+ * @param {Job} job
+ * @param {string} stepId
+ * @param {string} note
+ * @param {number} now
+ * @returns {Job}
+ */
+export function readFailed(job, stepId, note, now) {
+  return job.steps[stepId]?.state === "running" ? withRun(job, stepId, { state: "needs-you", endedAt: now, note }) : job;
+}
+
 /** Sends a waiting step on: the steps after it can start. */
 export function send(job, stepId, now) {
   return job.steps[stepId]?.state === "waiting" ? withRun(job, stepId, { state: "done" }) : job;
@@ -215,11 +235,12 @@ export function stop(job, now) {
   return next;
 }
 
-/** Starts a step again. A worktree step keeps its folder and branch. */
+/** Starts a step again with a new agent. A worktree step keeps its folder and branch. */
 export function retry(job, stepId, now) {
   const state = job.steps[stepId]?.state;
   if (state !== "needs-you" && state !== "failed" && state !== "stopped") return job;
-  return { ...withRun(job, stepId, { state: "pending", terminal: null, startedAt: null, endedAt: null, checkedTurn: 0, note: null }), stopped: false };
+  const attempt = job.steps[stepId].attempt + 1;
+  return { ...withRun(job, stepId, { state: "pending", terminal: null, startedAt: null, endedAt: null, checkedTurn: 0, note: null, attempt }), stopped: false };
 }
 
 /** Accepts a step as it is. It writes no result, so the next steps get no input from it. */
@@ -244,11 +265,13 @@ function normalizeRun(raw) {
   if (!isTextOrNull(raw.terminal) || !isTextOrNull(raw.folder) || !isTextOrNull(raw.branch) || !isTextOrNull(raw.note)) return null;
   if (!isNumberOrNull(raw.startedAt) || !isNumberOrNull(raw.endedAt) || !Number.isFinite(raw.checkedTurn)) return null;
   const { state, terminal, tab, folder, branch, startedAt, endedAt, checkedTurn, note } = raw;
-  return { state, terminal, tab, folder, branch, startedAt, endedAt, checkedTurn, note };
+  // Jobs saved before these fields existed get their first values.
+  const attempt = Number.isInteger(raw.attempt) && raw.attempt >= 0 ? raw.attempt : 0;
+  return { state, terminal, tab, folder, branch, startedAt, endedAt, checkedTurn, note, attempt, named: raw.named === true };
 }
 
 function normalizeJob(id, raw) {
-  if (!isObject(raw) || raw.id !== id || !isText(raw.name) || !isText(raw.text) || !isText(raw.folder) || !isText(raw.space)) return null;
+  if (!isObject(raw) || raw.id !== id || !isText(raw.name) || !isText(raw.text) || !isText(raw.folder) || !raw.folder.startsWith("/") || !isText(raw.space)) return null;
   if (!isTextOrNull(raw.base) || !Number.isFinite(raw.createdAt) || typeof raw.paused !== "boolean" || typeof raw.stopped !== "boolean") return null;
   if (!isObject(raw.template) || !isText(raw.template.name) || !Array.isArray(raw.template.steps) || !isObject(raw.steps)) return null;
   const steps = raw.template.steps.map(normalizeStep);
@@ -261,7 +284,7 @@ function normalizeJob(id, raw) {
   }
   const { name, text, folder, base, space, createdAt, paused, stopped } = raw;
   const kept = Array.isArray(raw.kept) ? raw.kept.filter((entry) => isObject(entry) && isText(entry.folder) && isText(entry.note)).map(({ folder: at, note }) => ({ folder: at, note })) : [];
-  return { id, name, template: { name: raw.template.name, steps }, text, folder, base, space, createdAt, paused, stopped, steps: runs, kept };
+  return { id, name, template: { name: raw.template.name, steps }, text, folder, base, space, createdAt, paused, stopped, steps: runs, kept, named: raw.named === true };
 }
 
 /**

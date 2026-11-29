@@ -3,7 +3,7 @@
 
 import { branchFor, inputPath, jobFolderPath, resultPath, stepMessage } from "./job.js";
 import { adopt, argvFor, commonDirArgs, excludeText, parseRun, removeRefused, runArgs, worktreeAddArgs, worktreeRemoveArgs } from "./launch.js";
-import { gitError, worktreePath, worktreeRoot } from "./worktree.js";
+import { gitError, parseWorktrees, worktreeListArgs, worktreePath, worktreeRoot } from "./worktree.js";
 
 /** @typedef {import("./job.js").Job} Job */
 /** @typedef {import("./agent-choices.js").Choice} Choice */
@@ -19,7 +19,9 @@ import { gitError, worktreePath, worktreeRoot } from "./worktree.js";
  *   home: string,
  *   appHome: string,
  *   now: () => number,
+ *   beat?: () => void,
  * }} RunnerIO
+ * `beat` runs between the slow calls of a start, so the engine can renew its lock.
  */
 
 const GIT_TIMEOUT = 30_000;
@@ -31,7 +33,12 @@ const withRun = (job, stepId, change) => ({ ...job, steps: { ...job.steps, [step
  * @param {RunnerIO} io
  */
 export function createRunner(io) {
-  const git = (args, cwd) => io.exec("git", args, { cwd, timeout: GIT_TIMEOUT });
+  const beat = () => io.beat?.();
+  const git = async (args, cwd) => {
+    const reply = await io.exec("git", args, { cwd, timeout: GIT_TIMEOUT });
+    beat();
+    return reply;
+  };
   const mkdir = (path) => io.exec("mkdir", ["-p", path], { timeout: GIT_TIMEOUT });
 
   // Writes a file over what it holds now.
@@ -48,7 +55,11 @@ export function createRunner(io) {
     if (run.folder !== null) return { folder: run.folder, branch, fresh: false };
     const root = worktreeRoot(await io.readTextFile(`${io.appHome}/settings.json`), io.home);
     if ("error" in root) return { error: root.error };
-    return { folder: worktreePath(root.root, job.folder, branch), branch, fresh: true };
+    const folder = worktreePath(root.root, job.folder, branch);
+    // A worktree that a start made before Herdr closed is used again.
+    const list = await git(worktreeListArgs(), job.folder);
+    const made = list.code === 0 && parseWorktrees(list.stdout).some((entry) => entry.path === folder && entry.branch === branch);
+    return { folder, branch, fresh: !made };
   };
 
   // Puts `.argus-job/` in git's shared exclude file, so no worktree shows the job files as changes.
@@ -65,6 +76,10 @@ export function createRunner(io) {
     await mkdir(`${common}/info`);
     await io.writeTextFile(path, text, current);
   };
+
+  // The branches of the earlier worktree steps.
+  const branchesBefore = (job, step) =>
+    step.after.filter((id) => job.steps[id].branch !== null).map((id) => ({ step: id, branch: job.steps[id].branch }));
 
   // Copies the results of the earlier steps into the step's inputs. A step with no result file gives no input.
   const writeInputs = async (job, step, folder) => {
@@ -91,27 +106,39 @@ export function createRunner(io) {
      */
     async startStep(job, stepId, choices) {
       const step = job.template.steps.find((entry) => entry.id === stepId);
-      const failed = (note) => withRun(job, stepId, { state: "failed", endedAt: io.now(), note });
-      const place = await placeOf(job, stepId, step.worktree);
-      if ("error" in place) return failed(place.error);
-      const { folder, branch } = place;
-      const running = (terminal) => withRun(job, stepId, { state: "running", terminal, folder, branch, startedAt: job.steps[stepId].startedAt ?? io.now(), endedAt: null, note: null });
+      const attempt = job.steps[stepId].attempt;
+      // The job as known so far: once the worktree exists, a failure keeps its folder and branch.
+      let known = job;
+      const failed = (note) => withRun(known, stepId, { state: "failed", endedAt: io.now(), note });
 
-      const found = adopt(io.terminals(), job.id, stepId);
-      if (found !== null) return running(found);
+      const found = adopt(io.terminals(), job.id, stepId, attempt);
+      const run = job.steps[stepId];
+      if (found !== null && (!step.worktree || run.folder !== null)) {
+        return withRun(job, stepId, { state: "running", terminal: found, folder: run.folder ?? job.folder, startedAt: run.startedAt ?? io.now(), endedAt: null, note: null });
+      }
 
-      const argv = argvFor(step, choices, io.home);
-      if (argv === null) return failed(`No installed agent ${step.agent}`);
       try {
+        const place = await placeOf(job, stepId, step.worktree);
+        if ("error" in place) return failed(place.error);
+        const { folder, branch } = place;
+        const running = (terminal) => withRun(known, stepId, { state: "running", terminal, folder, branch, startedAt: run.startedAt ?? io.now(), endedAt: null, note: null });
+        if (found !== null) return running(found);
+
+        const argv = argvFor(step, choices, io.home);
+        if (argv === null) return failed(`No installed agent ${step.agent}`);
         if (place.fresh) {
           if (job.base === null) return failed("The job folder is not a git repository");
           const added = await git(worktreeAddArgs(folder, branch, job.base), job.folder);
           if (added.code !== 0) return failed(gitError(added));
         }
+        known = withRun(job, stepId, { folder, branch });
         await excludeJobFiles(folder);
+        // A retried step starts with no result file, so the old one cannot finish the new attempt.
+        await io.exec("rm", ["-f", "--", resultPath(folder, job.id, stepId)], { timeout: GIT_TIMEOUT });
         const inputs = await writeInputs(job, step, folder);
-        const message = stepMessage(job, step, { inputs, branch });
-        const reply = await io.hc(runArgs({ job, stepId, tab: job.steps[stepId].tab, folder, argv, message }));
+        beat();
+        const message = stepMessage(job, step, { inputs, branch, branches: branchesBefore(job, step) });
+        const reply = await io.hc(runArgs({ job, stepId, tab: run.tab, folder, argv, message, attempt }));
         const started = parseRun(reply);
         if ("error" in started) return failed(started.error);
         return withRun(running(started.address), stepId, { startedAt: io.now(), checkedTurn: 0 });
@@ -148,6 +175,7 @@ export function createRunner(io) {
      */
     async cleanUp(job) {
       if (!PLAIN_ID.test(job.id)) throw new Error(`${job.id} is not a plain job id`);
+      if (!job.folder.startsWith("/")) throw new Error(`${job.folder} is not an absolute folder`);
       const removed = [];
       const kept = [];
       for (const step of job.template.steps) {
@@ -159,7 +187,7 @@ export function createRunner(io) {
       }
       for (const folder of [job.folder, ...removed]) {
         const path = jobFolderPath(folder, job.id);
-        if (path.endsWith(`/.argus-job/${job.id}`)) await io.exec("rm", ["-rf", path]);
+        await io.exec("rm", ["-rf", "--", path]);
       }
       return { removed, kept };
     },

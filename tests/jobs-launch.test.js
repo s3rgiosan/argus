@@ -11,7 +11,6 @@ import {
   worktreeRemoveArgs,
   commonDirArgs,
   headArgs,
-  aheadArgs,
   removeRefused,
   seenFor,
   pendingNames,
@@ -32,12 +31,13 @@ test("newId gives the prefix and 32 hex characters", () => {
 });
 
 test("runArgs gives the hc run command of a step, with the message last", () => {
-  assert.deepEqual(runArgs({ job, stepId: "api", tab: "tb0002", folder: "/home/test/example-repo", argv: ["env", "CLAUDE_CONFIG_DIR=/x", "claude"], message: "Example message" }), [
+  assert.deepEqual(runArgs({ job, stepId: "api", tab: "tb0002", folder: "/home/test/example-repo", argv: ["env", "CLAUDE_CONFIG_DIR=/x", "claude"], message: "Example message", attempt: 2 }), [
     "run", "--bg", "--json", "--keep", "--no-parent", "--no-notify",
     "--label", "herdr.space=sp0001",
     "--label", "herdr.tab=tb0002",
     "--label", "argus.job=j1",
     "--label", "argus.step=api",
+    "--label", "argus.try=2",
     "--cwd", "/home/test/example-repo",
     "--", "env", "CLAUDE_CONFIG_DIR=/x", "claude", "Example message",
   ]);
@@ -51,18 +51,24 @@ test("parseRun gives the address, or the error", () => {
   assert.deepEqual(parseRun({ code: 2, stdout: "", stderr: "" }), { error: "hc run exited with 2" });
 });
 
-test("adopt finds the live terminal of a step by both labels", () => {
+test("adopt finds the live agent of a step's attempt by its labels", () => {
+  const labels = (job, step, attempt) => ({ "argus.job": job, "argus.step": step, "argus.try": String(attempt) });
   const terminals = [
-    { address: "t1", state: "live", labels: { "argus.job": "j1", "argus.step": "plan" } },
-    { address: "t2", state: "finished", labels: { "argus.job": "j1", "argus.step": "api" } },
-    { address: "t3", state: "live", labels: { "argus.job": "j2", "argus.step": "api" } },
-    { address: "t4", state: "live", labels: { "argus.job": "j1", "argus.step": "api" } },
+    { address: "t1", state: "live", labels: labels("j1", "plan", 0), program: { shell: false } },
+    { address: "t2", state: "finished", labels: labels("j1", "api", 0), program: { shell: false } },
+    { address: "t3", state: "live", labels: labels("j2", "api", 0), program: { shell: false } },
+    { address: "t4", state: "live", labels: labels("j1", "api", 0), program: { shell: false } },
     { address: "t5", state: "live" },
+    { address: "t6", state: "live", labels: labels("j1", "ui", 0), program: { shell: true } },
+    { address: "t7", state: "live", labels: labels("j1", "review", 1), program: { shell: false } },
   ];
-  assert.equal(adopt(terminals, "j1", "api"), "t4");
-  assert.equal(adopt(terminals, "j1", "plan"), "t1");
-  assert.equal(adopt(terminals, "j1", "review"), null);
-  assert.equal(adopt(null, "j1", "api"), null);
+  assert.equal(adopt(terminals, "j1", "api", 0), "t4");
+  assert.equal(adopt(terminals, "j1", "plan", 0), "t1");
+  assert.equal(adopt(terminals, "j1", "plan", 1), null);
+  assert.equal(adopt(terminals, "j1", "ui", 0), null);
+  assert.equal(adopt(terminals, "j1", "review", 0), null);
+  assert.equal(adopt(terminals, "j1", "review", 1), "t7");
+  assert.equal(adopt(null, "j1", "api", 0), null);
 });
 
 test("argvFor picks the agent, or the agent of an account", () => {
@@ -89,7 +95,6 @@ test("git arguments of a worktree step", () => {
   assert.ok(!remove.includes("--force"));
   assert.deepEqual(commonDirArgs(), ["rev-parse", "--git-common-dir"]);
   assert.deepEqual(headArgs(), ["rev-parse", "HEAD"]);
-  assert.deepEqual(aheadArgs("abc123", "argus-job/x/api"), ["rev-list", "--count", "abc123..argus-job/x/api"]);
 });
 
 test("removeRefused keeps a worktree with changes and names other errors", () => {
@@ -98,7 +103,9 @@ test("removeRefused keeps a worktree with changes and names other errors", () =>
     removeRefused({ code: 128, stdout: "", stderr: "fatal: '/home/test/wt/api' contains modified or untracked files, use --force to delete it" }),
     "Has uncommitted changes, kept",
   );
-  assert.equal(removeRefused({ code: 128, stdout: "", stderr: "fatal: '/home/test/wt/api' is not a working tree" }), "git: fatal: '/home/test/wt/api' is not a working tree");
+  // A worktree that is gone already counts as removed.
+  assert.equal(removeRefused({ code: 128, stdout: "", stderr: "fatal: '/home/test/wt/api' is not a working tree" }), null);
+  assert.equal(removeRefused({ code: 128, stdout: "", stderr: "fatal: some other problem" }), "git: fatal: some other problem");
 });
 
 test("seenFor reads a step's terminal; a shell left by --keep counts as gone", () => {
@@ -115,14 +122,17 @@ test("seenFor reads a step's terminal; a shell left by --keep counts as gone", (
   assert.deepEqual(seenFor(terminals, "t9"), { present: false, status: null, turn: 0 });
 });
 
-test("pendingNames names each shown tab after its step, and the space after its job, once", () => {
-  const jobs = {
-    j1: { id: "j1", name: "Example job", space: "sp1", steps: { plan: { tab: "tb1", terminal: "t1" }, api: { tab: "tb2", terminal: "t2" }, ui: { tab: "tb3", terminal: null } } },
-  };
-  assert.deepEqual(pendingNames(jobs, new Set(["tb1", "tb3"]), new Set()), [
-    ["space.rename", { id: "sp1", name: "Example job" }],
-    ["tab.rename", { id: "tb1", name: "plan" }],
-  ]);
-  assert.deepEqual(pendingNames(jobs, new Set(["tb1", "tb2"]), new Set(["sp1", "tb1"])), [["tab.rename", { id: "tb2", name: "api" }]]);
-  assert.deepEqual(pendingNames(jobs, new Set(), new Set()), []);
+test("pendingNames names each shown tab after its step and the space after its job, and marks them named", () => {
+  const run = (tab, terminal, named = false) => ({ tab, terminal, named });
+  const jobs = { j1: { id: "j1", name: "Example job", space: "sp1", named: false, steps: { plan: run("tb1", "t1"), api: run("tb2", "t2"), ui: run("tb3", null) } } };
+  const first = pendingNames(jobs, new Set(["tb1", "tb3"]));
+  assert.deepEqual(first.commands, [["space.rename", { id: "sp1", name: "Example job" }], ["tab.rename", { id: "tb1", name: "plan" }]]);
+  assert.equal(first.jobs.j1.named, true);
+  assert.equal(first.jobs.j1.steps.plan.named, true);
+  assert.equal(first.jobs.j1.steps.api.named, false);
+  const second = pendingNames(first.jobs, new Set(["tb1", "tb2"]));
+  assert.deepEqual(second.commands, [["tab.rename", { id: "tb2", name: "api" }]]);
+  const none = pendingNames(jobs, new Set());
+  assert.deepEqual(none.commands, []);
+  assert.equal(none.jobs, jobs);
 });

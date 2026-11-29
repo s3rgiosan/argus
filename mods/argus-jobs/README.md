@@ -17,7 +17,7 @@ Add templates to `jobs.templates` in `argus.json` (Argus Settings). Argus ships 
         "steps": [
           { "id": "plan", "instruction": "Write a plan for the job. Do not change code.", "agent": "claude", "wait": true },
           { "id": "api", "instruction": "Build the API part of the plan.", "agent": "claude", "after": ["plan"], "worktree": true },
-          { "id": "ui", "instruction": "Build the UI part of the plan.", "agent": "codex", "after": ["plan"], "worktree": true },
+          { "id": "ui", "instruction": "Build the UI part of the plan.", "agent": "claude", "after": ["plan"], "worktree": true },
           { "id": "review", "instruction": "Review both branches and merge them into one.", "agent": "claude", "after": ["api", "ui"] }
         ]
       }
@@ -35,23 +35,23 @@ Add templates to `jobs.templates` in `argus.json` (Argus Settings). Argus ships 
 - `wait`: optional. `true` stops the job after this step until you send it on.
 - `worktree`: optional. `true` runs the step in its own git worktree, on the branch `argus-job/<job>/<step>` from the commit the job started on.
 
-The Settings window refuses a template with two steps of the same id, an `after` that names no step, or a cycle. New job warns when two steps can run at the same time in the job folder (neither has `worktree`), because both can edit the same files, and it refuses a step whose agent is not installed.
+The Settings window refuses a template with two steps of the same id, an `after` that names no step, a cycle, or a key it does not know (so a typo such as `"waits"` cannot turn a stop off). New job warns when two steps can run at the same time in the job folder (neither has `worktree`), because both can edit the same files, and it refuses a step whose agent is not installed.
 
 ## A job
 
 - New job (panel header): pick a template, describe the job, and check the folder (the focused terminal's folder; Change picks another). A template with a `worktree` step needs a git repository with a commit.
 - Jobs makes one space per job and one tab per step, named after the step.
-- Each step's agent starts with one message: the job text, its instruction, the result files of the steps before it (copied into its folder), its branch for a worktree step, and where to write its result: `.argus-job/<job id>/<step>.md`, ending with the line `DONE::<job id>/<step>`. Jobs adds `.argus-job/` to git's `info/exclude`, so the files never show as changes.
+- Each step's agent starts with one message: the job text, its instruction, the result files of the steps before it (copied into its folder), the branches of the worktree steps before it, its own branch for a worktree step, and where to write its result: `.argus-job/<job id>/<step>.md`, ending with the line `DONE::<job id>/<step>`. Jobs adds `.argus-job/` to git's `info/exclude`, so the files never show as changes.
 - A step is done when its agent stops and its result file ends with that line. A `wait` step then waits for you: Open result shows the file, where you can edit it, and Send to … starts the next steps with the file as it is then. Other steps hand off by themselves.
-- A step whose agent stops without a result needs you: answer the agent in its tab and Jobs reads the file again after its next turn, or use Retry step or Mark done. Mark done passes no file on. A step whose agent is gone before its result exists failed. The steps after a step that needs you or failed do not start; the other branches go on.
-- Pause stops new starts and hand-offs; running agents go on. Stop job asks first, then ends the running agents.
-- Clean up (on a done or stopped job) removes the job's worktrees with `git worktree remove`, which keeps a worktree with uncommitted changes (the card says so), and removes the job's `.argus-job` folders. Branches and the job's space stay.
+- A step whose agent stops without a result needs you: answer the agent in its tab and Jobs reads the file again after its next turn, or use Retry step or Mark done. Retry step ends the step's agent and starts a new one with the first message. Mark done passes the result file on as it is, when there is one. A step whose agent is gone before its result exists failed. The steps after a step that needs you or failed do not start; the other branches go on.
+- Pause stops new starts and hand-offs; running agents go on. Stop job asks first, then ends every agent of the job.
+- Clean up (on a done or stopped job) removes the job's worktrees with `git worktree remove`, which keeps a worktree with uncommitted changes (the card says so), and removes the job's `.argus-job` folders. Branches and the job's space stay. The agents of a done job stay open in their tabs. When a worktree was kept, Remove from board drops the job and leaves its folders.
 
 Agents run with their normal permission mode. Their prompts show in their tabs and in Overview, where you answer them. In Claude Code's default mode, each step asks once before it writes its result file; in "accept edits" mode it does not ask. A new folder also shows Claude Code's trust prompt once.
 
 Checked with Claude Code only. Another agent must take its first message as the last argument of its command.
 
-Hand-offs happen while the Herdr window is open. Agents keep working when it is closed, and steps that finished hand off when it opens again. After an update of the mod, hand-offs can pause for up to 2 minutes.
+Hand-offs happen while the Herdr window is open. Agents keep working when it is closed, and steps that finished hand off when it opens again. After Herdr opens, Jobs waits up to 10 seconds for Herdr's list of terminals before it starts or ends a step. After an update of the mod, hand-offs can pause for up to 2 minutes.
 
 ## Open it
 

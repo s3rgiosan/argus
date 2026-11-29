@@ -21,6 +21,7 @@ import {
   stop,
   retry,
   markDone,
+  readFailed,
 } from "../mods/argus-jobs/job.js";
 
 const NOW = 1_000_000;
@@ -56,7 +57,8 @@ test("newJob makes pending steps with their own tab ids and a space id", () => {
   const tabs = Object.values(job.steps).map((run) => run.tab);
   assert.equal(new Set(tabs).size, 4);
   assert.ok(tabs.every((tab) => /^tb\d{32}$/.test(tab)));
-  assert.deepEqual(job.steps.plan, { state: "pending", terminal: null, tab: tabs[0], folder: null, branch: null, startedAt: null, endedAt: null, checkedTurn: 0, note: null });
+  assert.deepEqual(job.steps.plan, { state: "pending", terminal: null, tab: tabs[0], folder: null, branch: null, startedAt: null, endedAt: null, checkedTurn: 0, note: null, attempt: 0, named: false });
+  assert.equal(job.named, false);
   assert.equal(job.createdAt, NOW);
   assert.equal(job.paused, false);
   assert.equal(job.stopped, false);
@@ -115,7 +117,8 @@ test("observe asks for a read once per finished turn", () => {
 test("observe asks for a read of a step whose terminal is gone", () => {
   const job = withSteps(make(), { plan: "running" });
   assert.deepEqual(observe(job, { plan: seenOf(null, 0, false) }, NOW).reads, [{ step: "plan", gone: true }]);
-  assert.deepEqual(observe(job, {}, NOW).reads, [{ step: "plan", gone: true }]);
+  // A step with no entry in `seen` is not known yet: the engine waits until the terminal is missing on several ticks.
+  assert.deepEqual(observe(job, {}, NOW).reads, []);
 });
 
 test("observe leaves working, blocked and starting steps alone", () => {
@@ -134,7 +137,7 @@ test("observe reads a needs-you step again after its next finished turn, and lea
   const stopped = settle(observe(job, { plan: seenOf("done", 1) }, NOW).job, "plan", "no marker", false, NOW);
   assert.equal(stopped.steps.plan.state, "needs-you");
   assert.deepEqual(observe(stopped, { plan: seenOf("done", 2) }, NOW).reads, [{ step: "plan", gone: false }]);
-  assert.deepEqual(observe(stopped, {}, NOW).reads, []);
+  assert.deepEqual(observe(stopped, { plan: seenOf(null, 0, false) }, NOW).reads, []);
 });
 
 test("settle makes a waiting step for wait: true, done otherwise, needs-you without the marker", () => {
@@ -188,7 +191,7 @@ test("stop marks running steps stopped and the job stopped; retry brings a step 
   const withTree = { ...stopped, steps: { ...stopped.steps, api: { ...stopped.steps.api, folder: "/home/test/wt/api", branch: "argus-job/x/api", checkedTurn: 4, note: "x" } } };
   const again = retry(withTree, "api", NOW);
   assert.equal(again.stopped, false);
-  assert.deepEqual(again.steps.api, { ...withTree.steps.api, state: "pending", terminal: null, startedAt: null, endedAt: null, checkedTurn: 0, note: null });
+  assert.deepEqual(again.steps.api, { ...withTree.steps.api, state: "pending", terminal: null, startedAt: null, endedAt: null, checkedTurn: 0, note: null, attempt: 1 });
   assert.equal(retry(job, "plan", NOW), job);
 });
 
@@ -229,13 +232,13 @@ test("jobState", () => {
 test("stepMessage holds the job text, the instruction, the inputs, the branch line for a worktree step, and ends with the result line", () => {
   const job = make();
   const [, api, , review] = template.steps;
-  const message = stepMessage(job, api, { inputs: ["plan"], branch: "argus-job/example-job-j1/api" });
+  const message = stepMessage(job, api, { inputs: ["plan"], branch: "argus-job/example-job-j1/api", branches: [] });
   assert.ok(message.startsWith("Job: Example job\nMore detail.\n\n"));
   assert.ok(message.includes("Your step (api): Build the API part."));
   assert.ok(message.includes("Read these files first, the results of the steps before yours:\n- .argus-job/j1/inputs/plan.md"));
   assert.ok(message.includes("Work on branch argus-job/example-job-j1/api. Commit your work on this branch before you write your result."));
   assert.ok(message.endsWith("When you finish, write your result to .argus-job/j1/api.md. End the file with the line DONE::j1/api."));
-  const plain = stepMessage(job, review, { inputs: [], branch: null });
+  const plain = stepMessage(job, review, { inputs: [], branch: null, branches: [] });
   assert.ok(!plain.includes("Read these files first"));
   assert.ok(!plain.includes("Work on branch"));
   assert.equal(plain, "Job: Example job\nMore detail.\n\nYour step (review): Review both branches.\n\nWhen you finish, write your result to .argus-job/j1/review.md. End the file with the line DONE::j1/review.");
@@ -279,7 +282,32 @@ test("newJob works without structuredClone, which Herdr's script engine lacks", 
 test("observe waits a short time before it takes a new step's missing terminal as gone", () => {
   const job = withSteps(make(), { plan: "running" });
   const started = { ...job, steps: { ...job.steps, plan: { ...job.steps.plan, startedAt: NOW - 2_000 } } };
-  assert.deepEqual(observe(started, {}, NOW).reads, []);
+  assert.deepEqual(observe(started, { plan: seenOf(null, 0, false) }, NOW).reads, []);
   const older = { ...job, steps: { ...job.steps, plan: { ...job.steps.plan, startedAt: NOW - 20_000 } } };
-  assert.deepEqual(observe(older, {}, NOW).reads, [{ step: "plan", gone: true }]);
+  assert.deepEqual(observe(older, { plan: seenOf(null, 0, false) }, NOW).reads, [{ step: "plan", gone: true }]);
+});
+
+test("stepMessage names the branches of the earlier worktree steps", () => {
+  const job = make();
+  const review = template.steps[3];
+  const message = stepMessage(job, review, { inputs: ["api", "ui"], branch: null, branches: [{ step: "api", branch: "argus-job/x/api" }, { step: "ui", branch: "argus-job/x/ui" }] });
+  assert.ok(message.includes("The work of the steps before yours is on these branches:\n- api: argus-job/x/api\n- ui: argus-job/x/ui"));
+  assert.ok(message.endsWith("End the file with the line DONE::j1/review."));
+});
+
+test("readFailed sets a running step to needs-you with the reason", () => {
+  const job = withSteps(make(), { plan: "running" });
+  const failed = readFailed(job, "plan", "Could not read the result (too big)", NOW);
+  assert.equal(failed.steps.plan.state, "needs-you");
+  assert.equal(failed.steps.plan.note, "Could not read the result (too big)");
+  const done = withSteps(make(), { plan: "done" });
+  assert.equal(readFailed(done, "plan", "x", NOW), done);
+});
+
+test("normalizeJobs fills the newer fields of an older job, and drops a job whose folder is not absolute", () => {
+  const job = make();
+  const old = { ...job, steps: Object.fromEntries(Object.entries(job.steps).map(([id, run]) => { const { attempt, named, ...rest } = run; return [id, rest]; })) };
+  delete old.named;
+  assert.deepEqual(normalizeJobs({ j1: old }).j1, job);
+  assert.deepEqual(normalizeJobs({ j1: { ...job, folder: "relative/repo" } }), {});
 });

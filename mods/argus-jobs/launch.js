@@ -26,17 +26,18 @@ export function newId(prefix, random) {
 
 /**
  * The `hc run` arguments that start a step's agent in the job's space and the step's tab.
- * The labels let a later tick find the terminal again.
- * @param {{job: Job, stepId: string, tab: string, folder: string, argv: string[], message: string}} options
+ * The labels let a later tick find the terminal of this attempt again.
+ * @param {{job: Job, stepId: string, tab: string, folder: string, argv: string[], message: string, attempt: number}} options
  * @returns {string[]}
  */
-export function runArgs({ job, stepId, tab, folder, argv, message }) {
+export function runArgs({ job, stepId, tab, folder, argv, message, attempt }) {
   return [
     "run", "--bg", "--json", "--keep", "--no-parent", "--no-notify",
     "--label", `herdr.space=${job.space}`,
     "--label", `herdr.tab=${tab}`,
     "--label", `argus.job=${job.id}`,
     "--label", `argus.step=${stepId}`,
+    "--label", `argus.try=${attempt}`,
     "--cwd", folder,
     "--", ...argv, message,
   ];
@@ -62,15 +63,24 @@ export function parseRun(reply) {
 }
 
 /**
- * The address of the live terminal that a step already started, found by its labels.
+ * The address of the live agent that this attempt of a step already started, found by its labels.
+ * A shell that `--keep` left after the agent exited is not adopted.
  * @param {any[]} terminals `terminals()`.
  * @param {string} jobId
  * @param {string} stepId
+ * @param {number} attempt
  * @returns {string|null}
  */
-export function adopt(terminals, jobId, stepId) {
+export function adopt(terminals, jobId, stepId, attempt) {
   if (!Array.isArray(terminals)) return null;
-  const found = terminals.find((entry) => entry?.state === "live" && entry.labels?.["argus.job"] === jobId && entry.labels?.["argus.step"] === stepId);
+  const found = terminals.find(
+    (entry) =>
+      entry?.state === "live" &&
+      entry.program?.shell !== true &&
+      entry.labels?.["argus.job"] === jobId &&
+      entry.labels?.["argus.step"] === stepId &&
+      entry.labels?.["argus.try"] === String(attempt),
+  );
   return found ? found.address : null;
 }
 
@@ -134,38 +144,41 @@ export function headArgs() {
   return ["rev-parse", "HEAD"];
 }
 
-/** Counts the commits of a step's branch after the base. */
-export function aheadArgs(base, branch) {
-  return ["rev-list", "--count", `${base}..${branch}`];
-}
-
 /**
- * The note of a worktree removal: null when it worked.
+ * The note of a worktree removal: null when it worked or the worktree is gone already.
  * @param {Reply} reply
  * @returns {string|null}
  */
 export function removeRefused(reply) {
   if (reply.code === 0) return null;
+  if (String(reply.stderr ?? "").includes("is not a working tree")) return null;
   if (String(reply.stderr ?? "").includes("contains modified or untracked files")) return "Has uncommitted changes, kept";
   return gitError(reply);
 }
 
 /**
- * The renames still to do: the space of each job after the job, and each step's tab after the step.
- * Herdr shows a new tab a moment after `hc run`, so a tab is named once it shows.
+ * The renames still to do, once each: the space of each job after the job, and each step's tab after the step.
+ * Herdr shows a new tab a moment after `hc run`, so a tab is named once it shows. The jobs come back with the names marked done,
+ * so a name the person gives later stays, also after a restart.
  * @param {Record<string, Job>} jobs
  * @param {Set<string>} shownTabs The tab ids that Herdr shows now.
- * @param {Set<string>} named The space and tab ids already named.
- * @returns {[string, Record<string, string>][]}
+ * @returns {{commands: [string, Record<string, string>][], jobs: Record<string, Job>}}
  */
-export function pendingNames(jobs, shownTabs, named) {
-  const out = [];
+export function pendingNames(jobs, shownTabs) {
+  const commands = [];
+  let next = jobs;
   for (const job of Object.values(jobs)) {
+    let current = job;
     for (const [stepId, run] of Object.entries(job.steps)) {
-      if (run.terminal === null || !shownTabs.has(run.tab)) continue;
-      if (!named.has(job.space) && !out.some(([, args]) => args.id === job.space)) out.push(["space.rename", { id: job.space, name: job.name }]);
-      if (!named.has(run.tab)) out.push(["tab.rename", { id: run.tab, name: stepId }]);
+      if (run.terminal === null || run.named || !shownTabs.has(run.tab)) continue;
+      if (!current.named) {
+        commands.push(["space.rename", { id: job.space, name: job.name }]);
+        current = { ...current, named: true };
+      }
+      commands.push(["tab.rename", { id: run.tab, name: stepId }]);
+      current = { ...current, steps: { ...current.steps, [stepId]: { ...run, named: true } } };
     }
+    if (current !== job) next = { ...next, [job.id]: current };
   }
-  return out;
+  return { commands, jobs: next };
 }

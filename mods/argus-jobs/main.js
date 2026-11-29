@@ -30,13 +30,13 @@ import {
   settings,
 } from "herdr";
 import { randomUUID } from "crypto";
-import { normalizeJobs, observe, resultPath, settle, startable } from "./job.js";
-import { argvFor, headArgs, newId, pendingNames, seenFor } from "./launch.js";
+import { normalizeJobs, resultPath } from "./job.js";
+import { argvFor, headArgs } from "./launch.js";
 import { createRunner } from "./runner.js";
-import { applyAction, queueAction, readActions, sections } from "./board.js";
+import { createEngine, ACTIONS_KEY, JOBS_KEY } from "./engine.js";
+import { queueAction, sections } from "./board.js";
 import { jobCard } from "./cards.js";
 import { createGate } from "./gate.js";
-import { shouldFetch, takeLock, holdsLock, lockNeedsRenewal, releasedLock } from "./sync.js";
 import { agentChoices } from "./agent-choices.js";
 import { discover, usageSettings } from "./accounts.js";
 import { agentAccounts, jobTemplates, sharedFolderPairs } from "./argus-file.js";
@@ -47,17 +47,10 @@ import { probeIcons, iconResolver } from "./icons.js";
 import { frame, header, badge, button, errorLine, fieldLabel, footer, hint, menuRow, note, scrollArea, sectionTitle, textBox } from "./ui.js";
 
 const MOD = "argus-jobs";
-const JOBS_KEY = "argus-jobs.jobs";
-const LOCK_KEY = "argus-jobs.engineLock";
-const ACTIONS_KEY = "argus-jobs.actions";
 const USAGE_SETTINGS_KEY = "argus-claude-usage.settings";
-// Longer than the slowest step start (each git and hc call is capped), so a second copy never takes over a step that starts now.
-const ENGINE_LOCK_MS = 120_000;
 const TICK = 1_000;
 // How often the board draws again, so "working · 4m" stays current.
 const CLOCK = 30_000;
-// How long the engine keeps the list of agents and accounts. `knownAgents()` asks the shell at most once a minute.
-const CHOICES_MS = 60_000;
 const GIT_TIMEOUT = 30_000;
 const NEW_WIDTH = 400;
 const NEW_HEIGHT = 520;
@@ -67,15 +60,17 @@ const RESULT_WIDTH = 640;
 const RESULT_HEIGHT = 520;
 const VIEWS = ["engine", "new", "confirm", "result"];
 
+const AGENTS_FAILED = "Herdr could not list the agents now. Open New job again.";
+
 const message = (error) => (error instanceof Error ? error.message : String(error));
 
-/** The agents that a step can run: Herdr's installed agents, with Claude Code once per account. */
+/** The agents that a step can run: Herdr's installed agents, with Claude Code once per account. Null when Herdr cannot list them now. */
 async function loadChoices() {
-  let known = [];
+  let known;
   try {
     known = await knownAgents();
   } catch {
-    known = [];
+    return null;
   }
   const usage = usageSettings(shared(USAGE_SETTINGS_KEY));
   let profiles = [];
@@ -137,9 +132,8 @@ export default class Jobs extends View {
     this.closed = true;
     this.editor?.release();
     this.editor = null;
-    // Gives the engine lock back, so another copy can run the engine at once.
-    if (this.view !== "engine" || !holdsLock(shared(LOCK_KEY), this.owner, Date.now())) return;
-    setShared(LOCK_KEY, releasedLock(this.owner));
+    // Gives the engine lock back, so another copy can run the engine at once; a tick that runs keeps it.
+    this.engine?.close();
   }
 
   loadIcons(cx) {
@@ -158,13 +152,36 @@ export default class Jobs extends View {
 
   initEngine(cx) {
     if (checking()) return;
-    this.owner = randomUUID();
     this.gate = createGate();
-    this.choices = { list: [], at: 0 };
     this.lastError = null;
-    // The spaces and tabs this copy named, by id.
-    this.named = new Set();
-    this.runner = createRunner({ exec, hc, readTextFile, writeTextFile, run, terminals, home: home(), appHome: appHome(), now: () => Date.now() });
+    const runner = createRunner({
+      exec,
+      hc,
+      readTextFile,
+      writeTextFile,
+      run,
+      terminals,
+      home: home(),
+      appHome: appHome(),
+      now: () => Date.now(),
+      // A start renews the engine lock between its slow calls.
+      beat: () => {
+        if (!this.closed) this.engine.keepLock();
+      },
+    });
+    this.engine = createEngine({
+      owner: randomUUID(),
+      runner,
+      getShared: shared,
+      setShared,
+      terminals,
+      panes,
+      run,
+      now: () => Date.now(),
+      loadChoices,
+      report: (text) => this.report(text),
+      random: randomUUID,
+    });
     cx.timer.every(TICK, (cx) => this.startTick(cx));
   }
 
@@ -174,7 +191,7 @@ export default class Jobs extends View {
     cx.spawn(async (cx) => {
       await cx.sleep(0);
       try {
-        await this.tick();
+        await this.engine.tick();
         this.lastError = null;
       } catch (error) {
         this.report(message(error));
@@ -191,131 +208,6 @@ export default class Jobs extends View {
     notify({ title: "Jobs could not run a step", body: text, level: "error" });
   }
 
-  /**
-   * Keeps the engine lock for this copy. Returns false when another copy holds it, or when this copy is closed.
-   * The lock is written again only when less than half of its time is left.
-   */
-  keepLock() {
-    if (this.closed) return false;
-    const now = Date.now();
-    const lock = shared(LOCK_KEY);
-    if (!holdsLock(lock, this.owner, now)) {
-      if (!shouldFetch({ now, lock, intervalMs: 0, owner: this.owner, force: true })) return false;
-      setShared(LOCK_KEY, takeLock(this.owner, now, ENGINE_LOCK_MS));
-      return holdsLock(shared(LOCK_KEY), this.owner, Date.now());
-    }
-    if (lockNeedsRenewal(lock, this.owner, now, ENGINE_LOCK_MS)) setShared(LOCK_KEY, takeLock(this.owner, now, ENGINE_LOCK_MS));
-    return true;
-  }
-
-  /** Writes the jobs to shared state when they changed. */
-  save(jobs) {
-    const text = JSON.stringify(jobs);
-    if (text === JSON.stringify(normalizeJobs(shared(JOBS_KEY)))) return;
-    setShared(JOBS_KEY, jobs);
-  }
-
-  /** The agents that a step can run, read again at most once a minute. */
-  async agentList() {
-    if (Date.now() - this.choices.at < CHOICES_MS) return this.choices.list;
-    this.choices = { list: await loadChoices(), at: Date.now() };
-    return this.choices.list;
-  }
-
-  /** Names each job's space and each step's tab once Herdr shows the tab. */
-  nameTabs(jobs) {
-    const shown = new Set(panes().map((pane) => pane.tab));
-    for (const [command, args] of pendingNames(jobs, shown, this.named)) {
-      run(command, args);
-      this.named.add(args.id);
-    }
-  }
-
-  /**
-   * Applies the queued actions of the person. The queue is read and emptied with no wait between,
-   * so an action that the panel adds during the tick stays for the next one.
-   */
-  async applyActions(jobs) {
-    const actions = readActions(shared(ACTIONS_KEY));
-    if (actions.length === 0) return jobs;
-    setShared(ACTIONS_KEY, []);
-    let next = jobs;
-    for (const action of actions) {
-      const fresh = action.type === "new" ? { jobId: randomUUID().replace(/-/g, "").slice(0, 8), ids: (prefix) => newId(prefix, randomUUID) } : null;
-      const before = next;
-      let result;
-      try {
-        result = applyAction(next, action, Date.now(), fresh);
-      } catch (error) {
-        // A bad action is dropped, and the other actions still run.
-        this.report(message(error));
-        continue;
-      }
-      next = result.jobs;
-      for (const kill of result.kill) this.runner.killStep(before[kill.job], kill.step);
-      if (result.cleanUp === null) continue;
-      const job = next[result.cleanUp];
-      try {
-        const outcome = await this.runner.cleanUp(job);
-        if (outcome.kept.length === 0) {
-          const { [job.id]: _removed, ...rest } = next;
-          next = rest;
-        } else {
-          next = { ...next, [job.id]: { ...job, kept: outcome.kept } };
-        }
-      } catch (error) {
-        next = { ...next, [job.id]: { ...job, kept: [{ folder: job.folder, note: `Could not clean up (${message(error)})` }] } };
-      }
-    }
-    return next;
-  }
-
-  /**
-   * One engine tick: applies the person's actions, ends the steps whose agents stopped, then starts the steps that can start.
-   * A step is saved as `starting` before its agent starts, so a restart adopts its terminal and never starts it twice.
-   */
-  async tick() {
-    if (!this.keepLock()) return;
-    const jobs = await this.applyActions(normalizeJobs(shared(JOBS_KEY)));
-    const live = terminals();
-    for (const id of Object.keys(jobs)) {
-      let job = jobs[id];
-      if (job.stopped) continue;
-      const seen = {};
-      for (const [stepId, stepRun] of Object.entries(job.steps)) {
-        if (stepRun.terminal !== null) seen[stepId] = seenFor(live, stepRun.terminal);
-      }
-      const observed = observe(job, seen, Date.now());
-      job = observed.job;
-      for (const read of observed.reads) {
-        const text = await this.runner.readResult(job, read.step);
-        job = settle(job, read.step, text, read.gone, Date.now());
-      }
-      jobs[id] = job;
-    }
-    if (!this.keepLock()) return;
-    this.save(jobs);
-    this.nameTabs(jobs);
-
-    for (const id of Object.keys(jobs)) {
-      const job = jobs[id];
-      if (job.stopped) continue;
-      // A step that was `starting` when Herdr closed starts again here, and adopts its terminal when it has one.
-      const restarted = job.template.steps.filter((step) => job.steps[step.id].state === "starting").map((step) => step.id);
-      const ids = [...restarted, ...startable(job)];
-      if (ids.length === 0) continue;
-      const choices = await this.agentList();
-      for (const stepId of ids) {
-        if (!this.keepLock()) return;
-        jobs[id] = { ...jobs[id], steps: { ...jobs[id].steps, [stepId]: { ...jobs[id].steps[stepId], state: "starting" } } };
-        this.save(jobs);
-        jobs[id] = await this.runner.startStep(jobs[id], stepId, choices);
-        if (!this.keepLock()) return;
-        this.save(jobs);
-      }
-    }
-  }
-
   // ---- Board ----
 
   /** A step button: Open focuses its pane, Open result opens the result window, the others go to the engine. */
@@ -330,7 +222,8 @@ export default class Jobs extends View {
           mod: MOD,
           props: { view: "result", path: resultPath(stepRun.folder ?? job.folder, job.id, stepId), title: `${job.name} · ${stepId}` },
           kind: "window",
-          key: "argus-jobs-result",
+          // One window per result, so opening another result keeps the edits of the first.
+          key: `argus-jobs-result-${job.id}-${stepId}`,
           width: RESULT_WIDTH,
           height: RESULT_HEIGHT,
         });
@@ -377,6 +270,7 @@ export default class Jobs extends View {
     this.pick = 0;
     this.folder = defaultFolder();
     this.choices = null;
+    this.agentsFailed = false;
     this.error = null;
     this.starting = false;
     if (checking()) return;
@@ -392,7 +286,9 @@ export default class Jobs extends View {
       }
       this.loaded = true;
       if (!this.closed) cx.notify();
-      this.choices = await loadChoices();
+      const list = await loadChoices();
+      this.choices = list ?? [];
+      this.agentsFailed = list === null;
       if (!this.closed) cx.notify();
     });
   }
@@ -421,6 +317,7 @@ export default class Jobs extends View {
     if (template === null) this.error = "Add a template to jobs.templates in argus.json first.";
     else if (text === "") this.error = "Describe the job first.";
     else if (this.choices === null) this.error = "The agents are still loading.";
+    else if (this.agentsFailed) this.error = AGENTS_FAILED;
     else if (this.missingAgents(template).length > 0) this.error = "A step has no installed agent.";
     else this.error = null;
     if (this.error !== null) {
@@ -472,9 +369,10 @@ export default class Jobs extends View {
       for (const [first, second] of sharedFolderPairs(template)) {
         warnings.push(hint(t, `${first} and ${second} run at the same time in the job folder and can edit the same files.`));
       }
-      const missing = this.missingAgents(template);
+      const missing = this.agentsFailed ? [] : this.missingAgents(template);
       if (missing.length > 0) warnings.push(errorLine(t, `No installed agent for ${missing.join(", ")}.`));
     }
+    if (this.agentsFailed && this.error !== AGENTS_FAILED) warnings.push(errorLine(t, AGENTS_FAILED));
     if (this.error !== null) warnings.push(errorLine(t, this.error));
 
     const folderRow = h_flex()

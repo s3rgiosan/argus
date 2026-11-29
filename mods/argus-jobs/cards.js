@@ -69,10 +69,10 @@ function stepButtonLabel(job, stepId, action) {
   }
 }
 
-const JOB_BUTTONS = { pause: "Pause", resume: "Resume", stop: "Stop job", cleanUp: "Clean up" };
+const JOB_BUTTONS = { pause: "Pause", resume: "Resume", stop: "Stop job", cleanUp: "Clean up", remove: "Remove from board" };
 
 /**
- * One line of a step: a state dot, the step id, what it does now, and its buttons.
+ * One line of a step: a state dot, the step id, what it does now, the branch of a worktree step, and its buttons.
  * @param {object} t
  * @param {{ onStep: (job: Job, stepId: string, action: string, cx: object) => void }} view
  * @param {Job} job
@@ -104,6 +104,7 @@ function stepLine(t, view, job, stepId, now) {
         .child(div().flex_none().text_size(12).font_medium().text_color(t.foreground).child(stepId))
         .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.dim).child(stepLabel(run, job, stepId, now))),
     )
+    .when(run.branch !== null, (el) => el.child(div().pl(15).min_w(0).truncate().text_size(11).text_color(t.dim).child(`⎇ ${run.branch}`)))
     .when(buttons.length > 0, (el) => el.child(h_flex().pl(15).gap(6).flex_wrap().children(buttons)));
 }
 
