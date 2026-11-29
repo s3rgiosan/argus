@@ -1,7 +1,7 @@
 // The views of the Overview board: a card for an agent in Needs you, Failed
 // or Finished, a one-line row for a working agent, and the state strip of the
 // last 2 hours. `view` is the board's View: it gives the icons, the row under
-// the pointer and the snooze and reopen actions.
+// the pointer, and the snooze, reopen, answer and stop actions.
 
 import { div, image, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
@@ -213,8 +213,37 @@ function monoFont() {
   return typeof family === "string" && family !== "" ? family : MONO;
 }
 
+/**
+ * One numbered option of a waiting card. A click presses its number key in the
+ * agent's terminal. The option is dim and takes no click while an answer runs.
+ */
+function optionRow(t, view, r, parsed, text, index) {
+  const busy = view.answering.has(r.read);
+  return h_flex()
+    .id(`answer-${r.read}-${index}`)
+    .h(20)
+    .min_w(0)
+    .px(4)
+    .gap(6)
+    .items_center()
+    .rounded(5)
+    .text_color(busy ? t.dim : t.foreground)
+    .child(div().w(10).flex_none().text_color(t.dim).child(String(index + 1)))
+    .child(div().flex_1().min_w(0).truncate().child(text))
+    .when(!busy, (el) =>
+      el
+        .cursor_pointer()
+        .hover((s) => s.bg(t.hover))
+        .on_mouse_down("left", stopPress)
+        .on_click((_e, cx) => {
+          cx.stop_propagation();
+          view.answerAgent(r, parsed, index, cx);
+        }),
+    );
+}
+
 /** The detail block of a card for its category, or null when there is nothing to show. */
-function detailBlock(t, r, parsed) {
+function detailBlock(t, view, r, parsed) {
   switch (r.kind) {
     case "waiting": {
       if (!parsed.question) {
@@ -222,6 +251,8 @@ function detailBlock(t, r, parsed) {
       }
       const options = parsed.options ?? [];
       const used = (parsed.tool ? 1 : 0) + (options.length > 0 ? 1 : 0);
+      // Numbered options of Claude Code get a row each, which answers the prompt.
+      const answers = r.claude && parsed.numbered === true;
       return v_flex()
         .pl(8)
         .border_l(2)
@@ -229,7 +260,8 @@ function detailBlock(t, r, parsed) {
         .text_size(12)
         .when(Boolean(parsed.tool), (el) => el.child(textLine(parsed.tool, t.dim)))
         .child(wrapLines(parsed.question, t.foreground, QUOTE_LINES - used))
-        .when(options.length > 0, (el) => el.child(textLine(options.map((text, i) => `${i + 1}. ${text}`).join("  "), t.muted)));
+        .when(answers, (el) => el.child(v_flex().mt(2).children(options.map((text, i) => optionRow(t, view, r, parsed, text, i)))))
+        .when(!answers && options.length > 0, (el) => el.child(textLine(options.map((text, i) => `${i + 1}. ${text}`).join("  "), t.muted)));
     }
     case "finished": {
       const text = parsed.recap ?? parsed.reply?.join(" ") ?? "";
@@ -270,8 +302,18 @@ function chips(t, r, { branch, diff, pr }) {
   return out;
 }
 
+/** The person's last prompt on one line, with a "›" mark. */
+function promptLine(t, prompt) {
+  return h_flex()
+    .min_w(0)
+    .gap(6)
+    .text_size(12)
+    .child(div().flex_none().text_color(t.dim).child("›"))
+    .child(textLine(prompt, t.muted).flex_1());
+}
+
 /**
- * A full card: header, detail block, sub-agents, state strip, and the chips
+ * A full card: header, last prompt, detail block, sub-agents, state strip, and the chips
  * with the Open button on the right. A click focuses the agent.
  *
  * @param {{ parsed: object, spans: { kind: string, ms: number }[], branch: string | null, diff: object | null, pr: { number: number, checks: string } | null, now: number, color: string }} data
@@ -282,7 +324,7 @@ export function card(t, view, r, data) {
   const hovered = view.hovered === id;
   const pic = programIcon(argusProgram(view, r), 16, t.foreground);
   const action = rowAction(t, view, r);
-  const block = detailBlock(t, r, parsed);
+  const block = detailBlock(t, view, r, parsed);
   const kids = kidLines(t, r);
   const tags = chips(t, r, data);
   const open = button(
@@ -319,6 +361,7 @@ export function card(t, view, r, data) {
     .on_hover(trackHover(view, id))
     .on_click(() => focusRow(r))
     .child(head)
+    .when(Boolean(parsed.prompt), (el) => el.child(promptLine(t, parsed.prompt)))
     .when(block !== null, (el) => el.child(block))
     .when(kids !== null, (el) => el.child(kids))
     .child(strip(t, spans, { height: 6 }))
@@ -327,16 +370,33 @@ export function card(t, view, r, data) {
 
 /**
  * A working agent on one 28 px row: icon, space and detail, its last
- * action, a 70 px strip and the time in the state. Its sub-agents go under it.
+ * action, a 70 px strip and the time in the state. On hover the time gives
+ * way to a Stop button, and "Stopping…" shows while the stop runs. Its
+ * sub-agents go under it.
  *
  * @param {{ parsed: object, spans: { kind: string, ms: number }[], now: number }} data
  */
 export function line(t, view, r, data) {
   const { parsed, spans, now } = data;
+  const id = `line-${r.address}`;
   const pic = programIcon(argusProgram(view, r), 16, t.foreground);
   const action = parsed.action ?? "";
-  const main = row(t, `line-${r.address}`, { selected: r.focused })
+  const stopping = view.stopping.has(r.address);
+  const stop = iconButton(
+    t,
+    `stop-${r.address}`,
+    view.icon("square"),
+    (_e, cx) => {
+      cx.stop_propagation();
+      view.stopAgent(r, cx);
+    },
+    { tooltip: "Stop" },
+  );
+  const when = stopping ? "Stopping…" : duration(now - r.since);
+  const hovered = view.hovered === id && !stopping;
+  const main = row(t, id, { selected: r.focused })
     .cursor_pointer()
+    .on_hover(trackHover(view, id))
     .on_click(() => focusRow(r))
     .when(Boolean(pic), (el) => el.child(pic))
     .child(
@@ -345,7 +405,8 @@ export function line(t, view, r, data) {
       ),
     )
     .child(div().w(70).flex_none().child(strip(t, spans, { height: 6 })))
-    .child(div().flex_none().text_size(11).text_color(t.dim).child(duration(now - r.since)));
+    .when(hovered, (el) => el.child(stop))
+    .when(!hovered, (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child(when)));
   const kids = kidLines(t, r);
   if (kids === null) return main;
   return v_flex().flex_none().pb(4).child(main).child(div().pl(8).pr(4).child(kids));

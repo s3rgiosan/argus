@@ -41,9 +41,10 @@ export function normalizeScreens(value) {
 
 /**
  * Lists the screens to read now. Only Claude Code screens are read, because
- * the parser gives nothing for another program. With no stored entry, a row
- * is due when this copy has not tried a read of it, or tried at least
- * `READ_MS` ago, so a read that fails waits before it runs again.
+ * the parser gives nothing for another program. With no stored entry, or a
+ * stored entry older than the row's state, a row is due unless this copy
+ * tried a read of it in its current state less than `READ_MS` ago, so a read
+ * that fails waits before it runs again.
  * @param {{waiting?: any[], working?: any[], failed?: any[], finished?: any[]}} sections
  * @param {Screens} screens
  * @param {Record<string, number>} readAt Last read time of this copy for each address.
@@ -57,9 +58,8 @@ export function dueReads(sections, screens, readAt, now) {
     if (row.claude !== true) continue;
     const entry = screens[row.read];
     const tried = readAt[row.read];
-    let isDue = true;
-    if (!entry) isDue = tried === undefined || now - tried >= READ_MS;
-    else if (entry.at >= row.since && entry.kind === row.kind) {
+    let isDue = tried === undefined || tried < row.since || now - tried >= READ_MS;
+    if (entry && entry.at >= row.since && entry.kind === row.kind) {
       const last = Math.max(entry.at, tried ?? 0);
       switch (row.kind) {
         case "waiting":
@@ -96,6 +96,24 @@ export function screenEntry(reply, kind, claude, now) {
   }
   if (!isObject(json) || typeof json.text !== "string") return null;
   return { at: now, kind, parsed: parseScreen(json.text, kind, claude) };
+}
+
+/**
+ * The key that answers option `index` of the prompt a card shows. It is the
+ * option's number, and only when a fresh read shows the same question and
+ * options, so a key never goes to a prompt that changed. Unnumbered options
+ * give null.
+ * @param {Parsed} shown The parsed screen the card shows.
+ * @param {Parsed | null | undefined} fresh The parsed screen of a read made just now.
+ * @param {number} index
+ * @returns {string | null}
+ */
+export function answerKey(shown, fresh, index) {
+  if (!fresh || shown.numbered !== true || fresh.numbered !== true) return null;
+  const options = shown.options ?? [];
+  if (!Number.isInteger(index) || index < 0 || index >= options.length) return null;
+  if (shown.question !== fresh.question || !sameParsed(options, fresh.options ?? [])) return null;
+  return String(index + 1);
 }
 
 /**

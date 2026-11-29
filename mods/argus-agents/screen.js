@@ -17,6 +17,13 @@ const MAX_OPTIONS = 4;
 const MAX_OPTION = 60;
 const MAX_ACTION = 80;
 const MAX_TAIL = 3;
+// A prompt line of the person: "❯" and the text. The input box uses the same mark, so it is cut off first.
+const PROMPT = /^❯[ \u00a0](.*\S.*)$/;
+// A prompt that another terminal sent with `hc send` is wrapped in an hc tag.
+const HC_WRAP = /^<hc from="[^"]*">(.*?)(?:<\/hc>)?$/;
+// The most lines of one prompt, and its most characters.
+const MAX_PROMPT_LINES = 3;
+const MAX_PROMPT = 200;
 
 // A sentence starts at a line start or after ". ", ": ", "! " or "? ".
 // A sentence body stops at such a break, so "notes.txt?" stays whole.
@@ -81,7 +88,7 @@ const readOptions = (lines, footer, blockStart) => {
     // Cards number the options 1, 2, 3, so a list that does not count up from 1 gives no options.
     const counted = numbered.every((option, index) => option.number === index + 1);
     const texts = counted ? numbered.map((option) => option.text) : [];
-    return { texts, first: above[first].at };
+    return { texts, numbered: counted, first: above[first].at };
   }
 
   const plain = [];
@@ -93,18 +100,24 @@ const readOptions = (lines, footer, blockStart) => {
     start = above[i].at;
   }
   const marked = plain.some((line) => line.startsWith("❯"));
-  if (!marked) return { texts: [], first: footer };
-  return { texts: plain.map((line) => line.replace(/^❯\s*/, "")), first: start };
+  if (!marked) return { texts: [], numbered: false, first: footer };
+  return { texts: plain.map((line) => line.replace(/^❯\s*/, "")), numbered: false, first: start };
+};
+
+// Finds the prompt block of a waiting screen: its footer line and the rule line above it, or null.
+const waitingBlock = (lines) => {
+  const footer = lastIndex(lines, (line) => line.includes("Esc to cancel") || line.includes("Enter to confirm"));
+  if (footer < 0) return null;
+  const rule = lastIndex(lines, (line) => RULE.test(line), footer);
+  if (rule < 0) return null;
+  return { footer, rule };
 };
 
 const parseWaiting = (lines) => {
-  const footer = lastIndex(lines, (line) => line.includes("Esc to cancel") || line.includes("Enter to confirm"));
-  if (footer < 0) return {};
-
-  const rule = lastIndex(lines, (line) => RULE.test(line), footer);
-  if (rule < 0) return {};
-  const blockStart = rule;
-  const { texts, first } = readOptions(lines, footer, blockStart);
+  const block = waitingBlock(lines);
+  if (block === null) return {};
+  const { footer, rule: blockStart } = block;
+  const { texts, numbered, first } = readOptions(lines, footer, blockStart);
   // The question comes after a file preview, so the text above its last dashed line is left out.
   const preview = lastIndex(lines, (line) => PREVIEW_RULE.test(line), first);
   const questionStart = Math.max(blockStart, preview) + 1;
@@ -123,7 +136,11 @@ const parseWaiting = (lines) => {
 
   const result = { question };
   const options = texts.slice(0, MAX_OPTIONS).map((text) => cut(text.trim(), MAX_OPTION));
-  if (options.length > 0) result.options = options;
+  if (options.length > 0) {
+    result.options = options;
+    // Numbered options are answered with their number key.
+    if (numbered) result.numbered = true;
+  }
 
   const toolAt = lastIndex(lines, (line) => TOOL_LINE.test(line), blockStart);
   if (toolAt >= 0) result.tool = lines[toolAt].match(TOOL_LINE)[1];
@@ -179,9 +196,36 @@ const parseFailed = (lines) => {
   return tail.length > 0 ? { tail } : {};
 };
 
+// Reads the last prompt of the person above line `end`, with its wrapped lines. Returns null when there is none.
+const readPrompt = (lines, end) => {
+  const at = lastIndex(lines, (line) => PROMPT.test(line), end);
+  if (at < 0) return null;
+  const parts = [lines[at].match(PROMPT)[1].trim()];
+  for (let i = at + 1; i < end && parts.length < MAX_PROMPT_LINES && isContinuation(lines[i]); i += 1) parts.push(lines[i].trim());
+  let text = parts.join(" ");
+  const wrapped = text.match(HC_WRAP);
+  if (wrapped) text = wrapped[1].trim();
+  return text === "" ? null : cut(text, MAX_PROMPT);
+};
+
+const parseKind = (lines, kind) => {
+  switch (kind) {
+    case "waiting":
+      return parseWaiting(lines);
+    case "working":
+      return parseWorking(lines);
+    case "finished":
+      return parseFinished(lines);
+    case "failed":
+      return parseFailed(lines);
+    default:
+      return {};
+  }
+};
+
 /**
  * The detail lines that `parseScreen` found. A field is present only when the screen shows it.
- * @typedef {{question?: string, options?: string[], tool?: string, action?: string, recap?: string, reply?: string[], tail?: string[]}} Parsed
+ * @typedef {{question?: string, options?: string[], numbered?: true, tool?: string, prompt?: string, action?: string, recap?: string, reply?: string[], tail?: string[]}} Parsed
  */
 
 /**
@@ -195,16 +239,9 @@ export function parseScreen(text, kind, claude) {
   if (!claude || typeof text !== "string") return {};
   const lines = text.split("\n").map((line) => line.trimEnd());
   const content = contentLines(lines);
-  switch (kind) {
-    case "waiting":
-      return parseWaiting(content);
-    case "working":
-      return parseWorking(content);
-    case "finished":
-      return parseFinished(content);
-    case "failed":
-      return parseFailed(content);
-    default:
-      return {};
-  }
+  const parsed = parseKind(content, kind);
+  // On a waiting screen, the prompt block can hold "❯" lines too, so the prompt comes from above it.
+  const block = kind === "waiting" ? waitingBlock(content) : null;
+  const prompt = readPrompt(content, block === null ? content.length : block.rule);
+  return prompt === null ? parsed : { ...parsed, prompt };
 }

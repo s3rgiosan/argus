@@ -33,8 +33,9 @@ export function normalizeHistory(value) {
 
 /**
  * The history after one look at the tracker. A live address gets a point
- * when its kind changed. The point is never earlier than the last point, so
- * an agent that comes back after a "gone" point keeps its points in order.
+ * when its kind changed. The point is never earlier than the last point. An
+ * agent that comes back after a "gone" point gets its point at `now`, so the
+ * time it was gone stays "gone".
  * An address that is not live gets one "gone" point.
  * Points older than the window go, except the newest one of them, which
  * tells the kind at the window start. An address whose last point is an old
@@ -57,7 +58,8 @@ export function recordHistory(history, track, live, now) {
     const last = points[points.length - 1];
     const entry = track[address];
     if (live.has(address) && entry && last?.[1] !== entry.s) {
-      points = [...points, [Math.max(entry.at, last?.[0] ?? -Infinity), entry.s]];
+      const at = last?.[1] === "gone" ? now : Math.max(entry.at, last?.[0] ?? -Infinity);
+      points = [...points, [at, entry.s]];
     } else if (!live.has(address) && last && last[1] !== "gone") {
       points = [...points, [now, "gone"]];
     }
@@ -100,8 +102,8 @@ function intervals(points, now, windowMs) {
 
 /**
  * The strip of an agent: spans from the window start to now, oldest first.
- * A span of kind "none" is the time before the first point. "gone" time
- * has no span.
+ * A span of kind "none" is the time before the first point or the time the
+ * agent was gone, so every span keeps its share of the window.
  *
  * @param {[number, string][]} points
  * @param {number} now
@@ -109,9 +111,7 @@ function intervals(points, now, windowMs) {
  * @returns {{ kind: string, ms: number }[]}
  */
 export function stripSpans(points, now, windowMs = WINDOW_MS) {
-  return intervals(points, now, windowMs)
-    .filter((span) => span.kind !== "gone")
-    .map((span) => ({ kind: span.kind, ms: span.to - span.from }));
+  return intervals(points, now, windowMs).map((span) => ({ kind: span.kind === "gone" ? "none" : span.kind, ms: span.to - span.from }));
 }
 
 /**

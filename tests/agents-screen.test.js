@@ -20,6 +20,7 @@ test("permission prompt gives question, options and tool", () => {
   assert.deepEqual(parseScreen(permissionScreen, "waiting", true), {
     question: "Do you want to create notes.txt?",
     options: ["Yes", "Yes, and don't ask again", "No"],
+    numbered: true,
     tool: "Write(notes.txt)",
   });
 });
@@ -72,6 +73,7 @@ test("permission prompt with a file preview gives only the question", () => {
   assert.deepEqual(parseScreen(text, "waiting", true), {
     question: "Do you want to create notes.txt?",
     options: ["Yes", "No"],
+    numbered: true,
     tool: "Write(notes.txt)",
   });
 });
@@ -212,4 +214,50 @@ test("a wrapped tool line is not a reply", () => {
     "✻ Baked for 12s · done 4:18 PM",
   ]);
   assert.deepEqual(parseScreen(text, "finished", true), { reply: ["Updated the example file."] });
+});
+
+test("the last prompt line gives the prompt", () => {
+  const text = screen([
+    "❯ first example prompt",
+    "⏺ First reply.",
+    "✻ Baked for 12s · done 4:18 PM",
+    "❯ second example prompt that wraps",
+    "  onto a second line",
+    "",
+    "⏺ Second reply.",
+    "✻ Baked for 8s · done 4:30 PM",
+    RULE,
+    "❯ a draft in the input box",
+    RULE,
+  ]);
+  assert.deepEqual(parseScreen(text, "finished", true), {
+    reply: ["Second reply."],
+    prompt: "second example prompt that wraps onto a second line",
+  });
+  assert.equal(parseScreen(text, "working", true).prompt, "second example prompt that wraps onto a second line");
+  assert.equal(parseScreen(text, "failed", true).prompt, "second example prompt that wraps onto a second line");
+});
+
+test("a prompt sent by another terminal loses its hc wrapper", () => {
+  const text = screen(['❯ <hc from="t1">example task from a parent</hc>', "⏺ Bash(npm test)"]);
+  assert.equal(parseScreen(text, "working", true).prompt, "example task from a parent");
+});
+
+test("a waiting prompt comes from above the prompt block", () => {
+  const text = screen([
+    "❯ example prompt",
+    "⏺ Write(notes.txt)",
+    RULE,
+    "Do you want to create notes.txt?",
+    "❯ 1. Yes",
+    "  2. No",
+    "Esc to cancel",
+  ]);
+  const parsed = parseScreen(text, "waiting", true);
+  assert.equal(parsed.prompt, "example prompt");
+  assert.deepEqual(parsed.options, ["Yes", "No"]);
+});
+
+test("a screen with no prompt line gives no prompt", () => {
+  assert.equal(parseScreen(screen(["⏺ Bash(npm test)"]), "working", true).prompt, undefined);
 });

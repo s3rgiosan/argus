@@ -62,11 +62,12 @@ test("stripSpans covers the window", () => {
   ]);
 });
 
-test("stripSpans starts with none before the first point and skips gone", () => {
+test("stripSpans starts with none before the first point and draws gone time as none", () => {
   const spans = stripSpans([[NOW - HOUR, "working"], [NOW - 20 * MIN, "gone"]], NOW);
   assert.deepEqual(spans, [
     { kind: "none", ms: WINDOW_MS - HOUR },
     { kind: "working", ms: 40 * MIN },
+    { kind: "none", ms: 20 * MIN },
   ]);
 });
 
@@ -99,12 +100,24 @@ test("recordHistory keeps points in order when a gone agent returns", () => {
   const out = recordHistory(history, { a: entry("working", NOW - HOUR) }, new Set(["a"]), NOW);
   const times = out.history.a.map(([at]) => at);
   assert.deepEqual(times, [...times].sort((x, y) => x - y));
-  assert.deepEqual(out.history.a.at(-1), [NOW - 30 * MIN, "working"]);
+  assert.deepEqual(out.history.a.at(-1), [NOW, "working"]);
   const total = stripSpans(out.history.a, NOW).reduce((sum, span) => sum + span.ms, 0);
-  assert.ok(total <= WINDOW_MS);
+  assert.equal(total, WINDOW_MS);
 });
 
 test("normalizeHistory sorts points by time", () => {
   const out = normalizeHistory({ a: [[3, "working"], [1, "idle"], [2, "gone"]] });
   assert.deepEqual(out, { a: [[1, "idle"], [2, "gone"], [3, "working"]] });
+});
+
+test("the gap while an agent was gone draws as none, not as the kind it came back in", () => {
+  const history = { a: [[NOW - HOUR, "working"], [NOW - 30 * MIN, "gone"]] };
+  const out = recordHistory(history, { a: entry("working", NOW - HOUR) }, new Set(["a"]), NOW);
+  const later = NOW + 10 * MIN;
+  assert.deepEqual(stripSpans(out.history.a, later), [
+    { kind: "none", ms: WINDOW_MS - HOUR - 10 * MIN },
+    { kind: "working", ms: 30 * MIN },
+    { kind: "none", ms: 30 * MIN },
+    { kind: "working", ms: 10 * MIN },
+  ]);
 });

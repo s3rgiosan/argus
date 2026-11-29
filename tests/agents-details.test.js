@@ -19,6 +19,7 @@ import {
   sameDiff,
   placeOf,
   diffFolders,
+  answerKey,
 } from "../mods/argus-agents/details.js";
 
 const NOW = 1_900_000_000_000;
@@ -215,4 +216,35 @@ test("diffFolders skips rows on another machine", () => {
   const place = placeOf(agentList, spaceList, paneList);
   const secs = sections({ failed: [row("a2", "failed", 100, { pane: "p2" })], finished: [row("a1", "finished", 50, { pane: "p3" })] });
   assert.deepEqual(diffFolders(secs, place), []);
+});
+
+test("dueReads waits READ_MS after a failed read of a stale entry", () => {
+  const secs = sections({ waiting: [row("s", "waiting", NOW - 60_000)] });
+  const stale = { s: entry(NOW - 120_000, "working") };
+  assert.equal(dueReads(secs, stale, {}, NOW).length, 1);
+  assert.deepEqual(dueReads(secs, stale, { s: NOW - 1000 }, NOW), []);
+  assert.equal(dueReads(secs, stale, { s: NOW - READ_MS }, NOW).length, 1);
+  // A try from before the state changed does not hold back the read of the new state.
+  assert.equal(dueReads(secs, stale, { s: NOW - 61_000 }, NOW).length, 1);
+});
+
+const prompt = { question: "Do you want to create notes.txt?", options: ["Yes", "No"], numbered: true };
+
+test("answerKey gives the option's number when the screen still shows the same prompt", () => {
+  assert.equal(answerKey(prompt, { ...prompt, tool: "Write(notes.txt)" }, 0), "1");
+  assert.equal(answerKey(prompt, prompt, 1), "2");
+});
+
+test("answerKey gives nothing when the prompt changed or is gone", () => {
+  assert.equal(answerKey(prompt, { ...prompt, question: "Do you want to edit notes.txt?" }, 0), null);
+  assert.equal(answerKey(prompt, { ...prompt, options: ["Yes", "Maybe", "No"] }, 0), null);
+  assert.equal(answerKey(prompt, {}, 0), null);
+  assert.equal(answerKey(prompt, null, 0), null);
+});
+
+test("answerKey gives nothing for unnumbered options or an index out of range", () => {
+  const plain = { question: "Is this a project you trust?", options: ["No, exit", "Yes, I trust this folder"] };
+  assert.equal(answerKey(plain, plain, 0), null);
+  assert.equal(answerKey(prompt, prompt, 2), null);
+  assert.equal(answerKey(prompt, prompt, -1), null);
 });

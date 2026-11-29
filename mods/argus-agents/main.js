@@ -5,7 +5,7 @@
 // menu (a popup).
 
 import { View, div } from "gpui-kit";
-import { agents, terminals, spaces, theme, shared, setShared, props, openOverlay, closeOverlay, checking, readTextFile, appHome, hc, exec, panes } from "herdr";
+import { agents, terminals, spaces, theme, shared, setShared, props, openOverlay, closeOverlay, checking, readTextFile, appHome, hc, exec, panes, notify } from "herdr";
 import { randomUUID } from "crypto";
 import {
   SNOOZES,
@@ -38,6 +38,7 @@ import {
   placeOf,
   diffFolders,
   prFor,
+  answerKey,
 } from "./details.js";
 import { createGate } from "./gate.js";
 import { shouldFetch, takeLock, holdsLock, lockNeedsRenewal, releasedLock } from "./sync.js";
@@ -60,6 +61,10 @@ const READ_LOCK_MS = 20_000;
 const PR_BOARD_KEY = "argus-pull-requests.board";
 // How long one git diff may run.
 const DIFF_TIMEOUT = 10_000;
+// How many screen lines a read takes.
+const READ_LINES = "60";
+// How long the options of a card stay off after an answer, so a second click does not answer the next prompt.
+const ANSWER_HOLD_MS = 5_000;
 // How often the tracker looks at the agents, and how often the times redraw.
 const TICK = 1_000;
 const CLOCK = 30_000;
@@ -100,6 +105,9 @@ export default class AgentsBoard extends View {
     this.gate = createGate();
     this.readAt = {};
     this.diffAt = {};
+    // The addresses with an answer or a stop that runs now.
+    this.answering = new Set();
+    this.stopping = new Set();
 
     if (checking()) return;
     cx.spawn(async (cx) => {
@@ -191,7 +199,7 @@ export default class AgentsBoard extends View {
         if (!this.keepLock()) return;
         let reply = null;
         try {
-          reply = await hc(["read", "--json", "--lines", "60", due.address]);
+          reply = await hc(["read", "--json", "--lines", READ_LINES, due.address]);
         } catch {
           reply = null;
         }
@@ -241,6 +249,70 @@ export default class AgentsBoard extends View {
       const again = this.gate.finish();
       if (again) this.startReads(cx);
     }
+  }
+
+  /**
+   * Answers option `index` of the prompt that the card of `r` shows. It reads
+   * the screen again first and presses the option's number key only when the
+   * screen still shows the same prompt. Else it posts a warning.
+   */
+  answerAgent(r, shown, index, cx) {
+    const address = r.read;
+    if (this.closed || checking() || this.answering.has(address)) return;
+    this.answering.add(address);
+    cx.notify();
+    cx.spawn(async (cx) => {
+      await cx.sleep(0);
+      try {
+        let reply = null;
+        try {
+          reply = await hc(["read", "--json", "--lines", READ_LINES, address]);
+        } catch {
+          reply = null;
+        }
+        const entry = screenEntry(reply, "waiting", true, Date.now());
+        const key = answerKey(shown, entry?.parsed, index);
+        if (key === null) {
+          notify({ title: "The prompt changed", body: "Overview did not answer. Look at the card again.", level: "warning" });
+          return;
+        }
+        let sent = null;
+        try {
+          sent = await hc(["keys", address, key]);
+        } catch {
+          sent = null;
+        }
+        if (sent?.code !== 0) {
+          notify({ title: "Could not answer the agent", body: "Open the agent and answer there.", level: "error" });
+          return;
+        }
+        await cx.sleep(ANSWER_HOLD_MS);
+      } finally {
+        this.answering.delete(address);
+        cx.notify();
+      }
+    });
+  }
+
+  /** Presses the stop key of the working agent `r`. "Stopping…" shows until hc reports what happened. */
+  stopAgent(r, cx) {
+    const address = r.address;
+    if (this.closed || checking() || this.stopping.has(address)) return;
+    this.stopping.add(address);
+    this.hovered = null;
+    cx.notify();
+    cx.spawn(async (cx) => {
+      await cx.sleep(0);
+      try {
+        const reply = await hc(["interrupt", address]);
+        if (reply.code !== 0) notify({ title: "Could not stop the agent", body: "Open the agent and stop it there.", level: "error" });
+      } catch {
+        notify({ title: "Could not stop the agent", body: "Open the agent and stop it there.", level: "error" });
+      } finally {
+        this.stopping.delete(address);
+        cx.notify();
+      }
+    });
   }
 
   /** Opens the snooze menu for the agent at `address`. */
