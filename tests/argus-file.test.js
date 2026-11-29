@@ -127,3 +127,10 @@ test("checkArgusFile reports a bad jobs.templates", () => {
   assert.deepEqual(checkArgusFile('{"jobs":{"templates":{}}}', HOME), ["jobs.templates is not a list"]);
   assert.deepEqual(checkArgusFile(jobsText([planBuildReview]), HOME), []);
 });
+
+test("jobTemplates refuses unknown keys, so a typo cannot turn a gate off", () => {
+  assert.equal(jobsError([{ name: "Example", steps: [step("a", { waits: true })] }]), "jobs.templates[0].steps[0] has an unknown key waits");
+  assert.equal(jobsError([{ name: "Example", step: [], steps: [step("a")] }]), "jobs.templates[0] has an unknown key step");
+  assert.equal(jobTemplates('{"jobs":[]}').error, "jobs is not an object");
+  assert.equal(jobTemplates('{"jobs":"x"}').error, "jobs is not an object");
+});

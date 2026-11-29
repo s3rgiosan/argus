@@ -211,6 +211,7 @@ export function jobTemplates(text) {
   } catch (error) {
     return { ...none, error: `argus.json is not valid JSON (${error instanceof Error ? error.message : String(error)})` };
   }
+  if (data?.jobs !== undefined && data?.jobs !== null && !isObject(data.jobs)) return { ...none, error: "jobs is not an object" };
   const raw = data?.jobs?.templates;
   if (raw === undefined || raw === null) return none;
   if (!Array.isArray(raw)) return { ...none, error: "jobs.templates is not a list" };
@@ -226,8 +227,16 @@ export function jobTemplates(text) {
   return { templates, error: null };
 }
 
+const TEMPLATE_KEYS = ["name", "steps"];
+const STEP_KEYS = ["id", "instruction", "agent", "account", "after", "wait", "worktree"];
+
+// The first key of an entry that the format does not know.
+const unknownKey = (entry, keys) => Object.keys(entry).find((key) => !keys.includes(key));
+
 function readTemplate(entry, name) {
   if (!isObject(entry)) return { error: `${name} is not an object` };
+  const extra = unknownKey(entry, TEMPLATE_KEYS);
+  if (extra !== undefined) return { error: `${name} has an unknown key ${extra}` };
   const title = typeof entry.name === "string" ? entry.name.trim() : "";
   if (title === "") return { error: `${name}.name is empty` };
   if (!Array.isArray(entry.steps)) return { error: `${name}.steps is not a list` };
@@ -250,6 +259,8 @@ function readTemplate(entry, name) {
 
 function readStep(raw, name) {
   if (!isObject(raw)) return { error: `${name} is not an object` };
+  const extra = unknownKey(raw, STEP_KEYS);
+  if (extra !== undefined) return { error: `${name} has an unknown key ${extra}` };
   if (typeof raw.id !== "string" || !JOB_ID.test(raw.id)) return { error: `${name}.id is not a short name (a-z, 0-9 and -)` };
   const texts = {};
   for (const key of ["instruction", "agent"]) {
