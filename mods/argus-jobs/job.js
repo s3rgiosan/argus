@@ -8,7 +8,8 @@ import { titleSlug } from "./worktree.js";
 /**
  * @typedef {"pending"|"starting"|"running"|"waiting"|"done"|"needs-you"|"failed"|"stopped"} StepState
  * @typedef {{state: StepState, terminal: string|null, tab: string, folder: string|null, branch: string|null, startedAt: number|null, endedAt: number|null, checkedTurn: number, note: string|null}} StepRun
- * @typedef {{id: string, name: string, template: JobTemplate, text: string, folder: string, base: string|null, space: string, createdAt: number, paused: boolean, stopped: boolean, steps: Record<string, StepRun>}} Job
+ * @typedef {{folder: string, note: string}} Kept A worktree that clean up kept, with the reason.
+ * @typedef {{id: string, name: string, template: JobTemplate, text: string, folder: string, base: string|null, space: string, createdAt: number, paused: boolean, stopped: boolean, steps: Record<string, StepRun>, kept: Kept[]}} Job
  * @typedef {{present: boolean, status: string|null, turn: number}} Seen
  */
 
@@ -17,6 +18,8 @@ const STATES = ["pending", "starting", "running", "waiting", "done", "needs-you"
 export const JOB_DIR = ".argus-job";
 const MAX_NAME = 60;
 const NO_RESULT = "Stopped without a result";
+// Herdr lists a new terminal a moment after `hc run` returns, so a step's terminal counts as gone only after this time.
+const GONE_GRACE_MS = 15_000;
 
 const cut = (text, max) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
 
@@ -26,14 +29,14 @@ const cut = (text, max) => (text.length > max ? `${text.slice(0, max - 1)}…` :
  * @returns {Job}
  */
 export function newJob({ id, template, text, folder, base, now, ids }) {
-  const copy = structuredClone(template);
+  const copy = JSON.parse(JSON.stringify(template));
   const space = ids("sp");
   const steps = {};
   for (const step of copy.steps) {
     steps[step.id] = { state: "pending", terminal: null, tab: ids("tb"), folder: null, branch: null, startedAt: null, endedAt: null, checkedTurn: 0, note: null };
   }
   const first = text.trim().split("\n")[0].trim();
-  return { id, name: cut(first, MAX_NAME), template: copy, text, folder, base, space, createdAt: now, paused: false, stopped: false, steps };
+  return { id, name: cut(first, MAX_NAME), template: copy, text, folder, base, space, createdAt: now, paused: false, stopped: false, steps, kept: [] };
 }
 
 /**
@@ -157,7 +160,8 @@ export function observe(job, seen, now) {
     if (run.state !== "running" && !awaitsAnswer(run)) continue;
     const terminal = seen[step.id];
     if (terminal === undefined || !terminal.present) {
-      if (run.state === "running") reads.push({ step: step.id, gone: true });
+      const fresh = run.startedAt !== null && now - run.startedAt < GONE_GRACE_MS;
+      if (run.state === "running" && !fresh) reads.push({ step: step.id, gone: true });
       continue;
     }
     const stopped = terminal.status === "done" || terminal.status === "idle";
@@ -256,7 +260,8 @@ function normalizeJob(id, raw) {
     runs[step.id] = run;
   }
   const { name, text, folder, base, space, createdAt, paused, stopped } = raw;
-  return { id, name, template: { name: raw.template.name, steps }, text, folder, base, space, createdAt, paused, stopped, steps: runs };
+  const kept = Array.isArray(raw.kept) ? raw.kept.filter((entry) => isObject(entry) && isText(entry.folder) && isText(entry.note)).map(({ folder: at, note }) => ({ folder: at, note })) : [];
+  return { id, name, template: { name: raw.template.name, steps }, text, folder, base, space, createdAt, paused, stopped, steps: runs, kept };
 }
 
 /**

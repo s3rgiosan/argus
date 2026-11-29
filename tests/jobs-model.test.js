@@ -253,3 +253,33 @@ test("normalizeJobs drops bad jobs and bad steps", () => {
   assert.deepEqual(normalizeJobs(null), {});
   assert.deepEqual(normalizeJobs([job]), {});
 });
+
+test("a job keeps the worktrees that clean up kept, and normalizeJobs reads them", () => {
+  const job = make();
+  assert.deepEqual(job.kept, []);
+  const kept = { ...job, kept: [{ folder: "/home/test/wt/api", note: "Has uncommitted changes, kept" }] };
+  assert.deepEqual(normalizeJobs({ j1: kept }).j1.kept, kept.kept);
+  const { kept: _drop, ...old } = job;
+  assert.deepEqual(normalizeJobs({ j1: old }).j1.kept, []);
+  assert.deepEqual(normalizeJobs({ j1: { ...job, kept: [{ folder: 5 }, "x"] } }).j1.kept, []);
+});
+
+test("newJob works without structuredClone, which Herdr's script engine lacks", () => {
+  const saved = globalThis.structuredClone;
+  delete globalThis.structuredClone;
+  try {
+    const job = make();
+    assert.deepEqual(job.template, template);
+    assert.notEqual(job.template, template);
+  } finally {
+    globalThis.structuredClone = saved;
+  }
+});
+
+test("observe waits a short time before it takes a new step's missing terminal as gone", () => {
+  const job = withSteps(make(), { plan: "running" });
+  const started = { ...job, steps: { ...job.steps, plan: { ...job.steps.plan, startedAt: NOW - 2_000 } } };
+  assert.deepEqual(observe(started, {}, NOW).reads, []);
+  const older = { ...job, steps: { ...job.steps, plan: { ...job.steps.plan, startedAt: NOW - 20_000 } } };
+  assert.deepEqual(observe(older, {}, NOW).reads, [{ step: "plan", gone: true }]);
+});
