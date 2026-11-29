@@ -79,11 +79,6 @@ export function createRunner(io) {
     return inputs;
   };
 
-  const named = (job, stepId) => {
-    const first = Object.entries(job.steps).every(([id, run]) => id === stepId || run.startedAt === null);
-    if (first) io.run("space.rename", { id: job.space, name: job.name });
-    io.run("tab.rename", { id: job.steps[stepId].tab, name: stepId });
-  };
 
   return {
     /**
@@ -119,7 +114,6 @@ export function createRunner(io) {
         const reply = await io.hc(runArgs({ job, stepId, tab: job.steps[stepId].tab, folder, argv, message }));
         const started = parseRun(reply);
         if ("error" in started) return failed(started.error);
-        named(job, stepId);
         return withRun(running(started.address), stepId, { startedAt: io.now(), checkedTurn: 0 });
       } catch (error) {
         return failed(error instanceof Error ? error.message : String(error));

@@ -24,13 +24,14 @@ import {
   closeOverlay,
   focused,
   spaces,
+  panes,
   notify,
   pickFolder,
   settings,
 } from "herdr";
 import { randomUUID } from "crypto";
 import { normalizeJobs, observe, resultPath, settle, startable } from "./job.js";
-import { argvFor, headArgs, newId, seenFor } from "./launch.js";
+import { argvFor, headArgs, newId, pendingNames, seenFor } from "./launch.js";
 import { createRunner } from "./runner.js";
 import { applyAction, queueAction, readActions, sections } from "./board.js";
 import { jobCard } from "./cards.js";
@@ -161,6 +162,8 @@ export default class Jobs extends View {
     this.gate = createGate();
     this.choices = { list: [], at: 0 };
     this.lastError = null;
+    // The spaces and tabs this copy named, by id.
+    this.named = new Set();
     this.runner = createRunner({ exec, hc, readTextFile, writeTextFile, run, terminals, home: home(), appHome: appHome(), now: () => Date.now() });
     cx.timer.every(TICK, (cx) => this.startTick(cx));
   }
@@ -217,6 +220,15 @@ export default class Jobs extends View {
     if (Date.now() - this.choices.at < CHOICES_MS) return this.choices.list;
     this.choices = { list: await loadChoices(), at: Date.now() };
     return this.choices.list;
+  }
+
+  /** Names each job's space and each step's tab once Herdr shows the tab. */
+  nameTabs(jobs) {
+    const shown = new Set(panes().map((pane) => pane.tab));
+    for (const [command, args] of pendingNames(jobs, shown, this.named)) {
+      run(command, args);
+      this.named.add(args.id);
+    }
   }
 
   /**
@@ -283,6 +295,7 @@ export default class Jobs extends View {
     }
     if (!this.keepLock()) return;
     this.save(jobs);
+    this.nameTabs(jobs);
 
     for (const id of Object.keys(jobs)) {
       const job = jobs[id];

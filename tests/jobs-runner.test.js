@@ -79,10 +79,11 @@ test("startStep for a worktree step makes the worktree, the exclude line and the
   assert.ok(args[18].includes("- .argus-job/j1/inputs/plan.md"));
   assert.ok(args[18].includes("Work on branch argus-job/example-job-j1/api."));
   assert.deepEqual(next.steps.api, { ...job.steps.api, state: "running", terminal: "t9", folder, branch: "argus-job/example-job-j1/api", startedAt: NOW + 10 });
-  assert.deepEqual(calls.run, [["tab.rename", { id: job.steps.api.tab, name: "api" }]]);
+  // The engine names the tab once Herdr shows it.
+  assert.deepEqual(calls.run, []);
 });
 
-test("startStep of the first step names the space and runs in the job folder", async () => {
+test("startStep of the first step runs in the job folder", async () => {
   const { io, calls } = fakes({ replies: { "git rev-parse": { code: 0, stdout: ".git\n", stderr: "" } } });
   const job = makeJob();
   const next = await createRunner(io).startStep(job, "plan", choices);
@@ -91,7 +92,7 @@ test("startStep of the first step names the space and runs in the job folder", a
   assert.equal(next.steps.plan.folder, REPO);
   assert.equal(next.steps.plan.branch, null);
   assert.ok(!calls.hc[0].at(-1).includes("Read these files first"));
-  assert.deepEqual(calls.run, [["space.rename", { id: job.space, name: "Example job" }], ["tab.rename", { id: job.steps.plan.tab, name: "plan" }]]);
+  assert.deepEqual(calls.run, []);
 });
 
 test("startStep adopts a labeled terminal and runs no hc run", async () => {

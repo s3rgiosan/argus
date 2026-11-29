@@ -14,6 +14,7 @@ import {
   aheadArgs,
   removeRefused,
   seenFor,
+  pendingNames,
 } from "../mods/argus-jobs/launch.js";
 
 const HOME = "/home/test";
@@ -112,4 +113,16 @@ test("seenFor reads a step's terminal; a shell left by --keep counts as gone", (
   assert.deepEqual(seenFor(terminals, "t3"), { present: false, status: null, turn: 1 });
   assert.deepEqual(seenFor(terminals, "t4"), { present: true, status: null, turn: 0 });
   assert.deepEqual(seenFor(terminals, "t9"), { present: false, status: null, turn: 0 });
+});
+
+test("pendingNames names each shown tab after its step, and the space after its job, once", () => {
+  const jobs = {
+    j1: { id: "j1", name: "Example job", space: "sp1", steps: { plan: { tab: "tb1", terminal: "t1" }, api: { tab: "tb2", terminal: "t2" }, ui: { tab: "tb3", terminal: null } } },
+  };
+  assert.deepEqual(pendingNames(jobs, new Set(["tb1", "tb3"]), new Set()), [
+    ["space.rename", { id: "sp1", name: "Example job" }],
+    ["tab.rename", { id: "tb1", name: "plan" }],
+  ]);
+  assert.deepEqual(pendingNames(jobs, new Set(["tb1", "tb2"]), new Set(["sp1", "tb1"])), [["tab.rename", { id: "tb2", name: "api" }]]);
+  assert.deepEqual(pendingNames(jobs, new Set(), new Set()), []);
 });

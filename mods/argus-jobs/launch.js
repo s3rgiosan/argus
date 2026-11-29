@@ -149,3 +149,23 @@ export function removeRefused(reply) {
   if (String(reply.stderr ?? "").includes("contains modified or untracked files")) return "Has uncommitted changes, kept";
   return gitError(reply);
 }
+
+/**
+ * The renames still to do: the space of each job after the job, and each step's tab after the step.
+ * Herdr shows a new tab a moment after `hc run`, so a tab is named once it shows.
+ * @param {Record<string, Job>} jobs
+ * @param {Set<string>} shownTabs The tab ids that Herdr shows now.
+ * @param {Set<string>} named The space and tab ids already named.
+ * @returns {[string, Record<string, string>][]}
+ */
+export function pendingNames(jobs, shownTabs, named) {
+  const out = [];
+  for (const job of Object.values(jobs)) {
+    for (const [stepId, run] of Object.entries(job.steps)) {
+      if (run.terminal === null || !shownTabs.has(run.tab)) continue;
+      if (!named.has(job.space) && !out.some(([, args]) => args.id === job.space)) out.push(["space.rename", { id: job.space, name: job.name }]);
+      if (!named.has(run.tab)) out.push(["tab.rename", { id: run.tab, name: stepId }]);
+    }
+  }
+  return out;
+}
