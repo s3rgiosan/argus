@@ -2,6 +2,10 @@
 // agent needs (waiting, failed, finished, working, idle), the tracker that
 // remembers it, snooze holds, and the board's sections and labels.
 
+import { duration } from "./duration.js";
+
+export { duration };
+
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
@@ -48,15 +52,6 @@ export function cleanTitle(title) {
   return text
     .replace(/^(?:\[ [!.] \] |[✋⏳]\uFE0F?(?=\s)|(?!(?:\p{Emoji}\uFE0F|[#*]\u20E3))[^\p{L}\p{N}\p{Ps}\p{Pi}\p{Emoji_Presentation}])+/u, "")
     .trim();
-}
-
-/** Time in its largest unit: "<1m", "5m", "2h", "3d". */
-export function duration(ms) {
-  const minutes = Math.floor(ms / MINUTE);
-  if (minutes < 1) return "<1m";
-  if (minutes < 60) return `${minutes}m`;
-  const hours = Math.floor(minutes / 60);
-  return hours < 24 ? `${hours}h` : `${Math.floor(hours / 24)}d`;
 }
 
 /**
