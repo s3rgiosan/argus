@@ -1,0 +1,151 @@
+// The commands that start a step's agent and make its worktree, and the readers of their
+// replies. No Herdr imports, so Node can test it.
+
+import { expandHome } from "./paths.js";
+import { gitError } from "./worktree.js";
+import { JOB_DIR } from "./job.js";
+
+/** @typedef {import("./job.js").Job} Job */
+/** @typedef {import("./job.js").Seen} Seen */
+/** @typedef {import("./argus-file.js").JobStep} JobStep */
+/** @typedef {import("./agent-choices.js").Choice} Choice */
+/** @typedef {{code: number, stdout: string, stderr: string}} Reply */
+
+const EXCLUDE_LINE = `${JOB_DIR}/`;
+
+/**
+ * A new space or tab id: the prefix and 32 hex characters.
+ * @param {"sp"|"tb"} prefix
+ * @param {() => string} random For example `randomUUID`.
+ * @returns {string}
+ */
+export function newId(prefix, random) {
+  const hex = String(random()).toLowerCase().replace(/[^0-9a-f]/g, "");
+  return `${prefix}${hex.padEnd(32, "0").slice(0, 32)}`;
+}
+
+/**
+ * The `hc run` arguments that start a step's agent in the job's space and the step's tab.
+ * The labels let a later tick find the terminal again.
+ * @param {{job: Job, stepId: string, tab: string, folder: string, argv: string[], message: string}} options
+ * @returns {string[]}
+ */
+export function runArgs({ job, stepId, tab, folder, argv, message }) {
+  return [
+    "run", "--bg", "--json", "--keep", "--no-parent", "--no-notify",
+    "--label", `herdr.space=${job.space}`,
+    "--label", `herdr.tab=${tab}`,
+    "--label", `argus.job=${job.id}`,
+    "--label", `argus.step=${stepId}`,
+    "--cwd", folder,
+    "--", ...argv, message,
+  ];
+}
+
+/**
+ * The terminal address from the reply of `hc run --json`, or the error.
+ * @param {Reply} reply
+ * @returns {{address: string} | {error: string}}
+ */
+export function parseRun(reply) {
+  let data = null;
+  try {
+    data = JSON.parse(reply.stdout);
+  } catch {
+    data = null;
+  }
+  if (reply.code === 0 && typeof data?.address === "string") return { address: data.address };
+  if (typeof data?.error === "string" && data.error.trim() !== "") return { error: data.error.trim() };
+  if (reply.code === 0) return { error: "hc run gave no address" };
+  const line = String(reply.stderr ?? "").split("\n").map((entry) => entry.trim()).find((entry) => entry !== "");
+  return { error: line ?? `hc run exited with ${reply.code}` };
+}
+
+/**
+ * The address of the live terminal that a step already started, found by its labels.
+ * @param {any[]} terminals `terminals()`.
+ * @param {string} jobId
+ * @param {string} stepId
+ * @returns {string|null}
+ */
+export function adopt(terminals, jobId, stepId) {
+  if (!Array.isArray(terminals)) return null;
+  const found = terminals.find((entry) => entry?.state === "live" && entry.labels?.["argus.job"] === jobId && entry.labels?.["argus.step"] === stepId);
+  return found ? found.address : null;
+}
+
+/**
+ * How a step's terminal looks to `observe`. A terminal that ended, or that `--keep` gave a shell after its agent exited, is not present.
+ * @param {any[]} terminals `terminals()`.
+ * @param {string} address
+ * @returns {Seen}
+ */
+export function seenFor(terminals, address) {
+  const found = Array.isArray(terminals) ? terminals.find((entry) => entry?.address === address) : undefined;
+  if (!found) return { present: false, status: null, turn: 0 };
+  const present = found.state === "live" && found.program?.shell !== true;
+  const turn = Number.isFinite(found.turn) ? found.turn : 0;
+  return { present, status: typeof found.status === "string" ? found.status : null, turn };
+}
+
+/**
+ * The command of a step's agent: the choice whose id is the agent key, or for Claude Code its default account,
+ * or with an `account`, the choice of that account folder. Null when no choice matches.
+ * @param {JobStep} step
+ * @param {Choice[]} choices From `agentChoices`.
+ * @param {string} home
+ * @returns {string[]|null}
+ */
+export function argvFor(step, choices, home) {
+  const ids = step.account === null ? [step.agent, `${step.agent}:${expandHome("~/.claude", home)}`] : [`${step.agent}:${expandHome(step.account, home)}`];
+  const choice = choices.find((entry) => ids.includes(entry.id));
+  return choice ? [...choice.argv] : null;
+}
+
+/**
+ * The text of git's `info/exclude` with the `.argus-job/` line, or null when the line is there.
+ * @param {string|null} current
+ * @returns {string|null}
+ */
+export function excludeText(current) {
+  const text = current ?? "";
+  if (text.split("\n").some((line) => line.trim() === EXCLUDE_LINE)) return null;
+  const start = text === "" || text.endsWith("\n") ? text : `${text}\n`;
+  return `${start}${EXCLUDE_LINE}\n`;
+}
+
+/** Makes a worktree on a new branch from the job's base commit. */
+export function worktreeAddArgs(path, branch, base) {
+  return ["worktree", "add", "-b", branch, path, base];
+}
+
+/** Removes a worktree. Git refuses when it has changes, so the work stays. */
+export function worktreeRemoveArgs(path) {
+  return ["worktree", "remove", path];
+}
+
+/** Prints the git folder that all worktrees share. */
+export function commonDirArgs() {
+  return ["rev-parse", "--git-common-dir"];
+}
+
+/** Prints the commit of the job's base. */
+export function headArgs() {
+  return ["rev-parse", "HEAD"];
+}
+
+/** Counts the commits of a step's branch after the base. */
+export function aheadArgs(base, branch) {
+  return ["rev-list", "--count", `${base}..${branch}`];
+}
+
+/**
+ * The note of a worktree removal: null when it worked.
+ * @param {Reply} reply
+ * @returns {string|null}
+ */
+export function removeRefused(reply) {
+  if (reply.code === 0) return null;
+  if (String(reply.stderr ?? "").includes("contains modified or untracked files")) return "Has uncommitted changes, kept";
+  return gitError(reply);
+}
