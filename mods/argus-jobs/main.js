@@ -502,7 +502,9 @@ export default class Jobs extends View {
 
   renderResult(t) {
     const font = settings();
-    const path = this.path === null ? "" : tildePath(this.path, home());
+    // The path from the job folder on, so the title keeps its room.
+    const at = this.path === null ? -1 : this.path.indexOf("/.argus-job/");
+    const path = this.path === null ? "" : at >= 0 ? this.path.slice(at + 1) : tildePath(this.path, home());
     const body =
       this.editor === null
         ? v_flex().flex_1().min_h(0).child(note(t, this.status ?? "Loading…"))
