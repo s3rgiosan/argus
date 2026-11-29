@@ -6,8 +6,8 @@ Herdr's own Agents list shows every agent with its status, pins and next agent. 
 
 - Open sections with counts: Needs you (the agent waits on you), Failed (the agent reported an error) and Finished (the agent finished its work). The header shows how many cards are in them. On the right it shows how many agents are working and how long agents waited on you in the last 2 hours, for example "2 working · waited on you 38m". Time in which several agents waited at once counts once.
 - Cards: each agent in these sections gets a card. The top line shows the agent's icon, its space and tab name, and a pill with the state and its time ("Waiting 4m", "Failed 2m", "18m ago"). Under it:
-  - The last prompt you gave a Claude Code agent, on one line after a "›" mark.
-  - Needs you: the question and its answers, with the tool line above it for a permission prompt. Numbered answers show one per line: click one to answer the agent from the card. Overview reads the screen again first and presses the answer's number only when the agent still asks the same question; else it shows a warning and does not answer. Other answers show on one line, for example "No, exit  Yes, I trust this folder". Another program shows "Waiting for you".
+  - The last prompt you gave a Claude Code agent, on one line after a "›" mark. On a card that a sub-agent moved, it is the sub-agent's task.
+  - Needs you: the question and its answers, with the tool line above it for a permission prompt. The answers of a permission prompt show one per line: click one to answer the agent from the card. Overview reads the screen again first and presses the answer's number only when the agent still shows the same prompt, with the same command or file preview; else it shows a warning and does not answer. Other answers show on one line, for example "1. No, exit  2. Yes, I trust this folder". Another program shows "Waiting for you".
   - Failed: the last 3 lines of the screen.
   - Finished: the recap, or else the start of the last reply.
   - The agent's sub-agents, one line each with a status dot and word.

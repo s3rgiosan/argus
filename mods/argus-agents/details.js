@@ -69,6 +69,9 @@ export function dueReads(sections, screens, readAt, now) {
         case "finished":
           isDue = now - row.since <= FINISH_WINDOW_MS && now - last >= FINISH_READ_MS;
           break;
+        case "failed":
+          isDue = false;
+          break;
         default:
           break;
       }
@@ -100,9 +103,9 @@ export function screenEntry(reply, kind, claude, now) {
 
 /**
  * The key that answers option `index` of the prompt a card shows. It is the
- * option's number, and only when a fresh read shows the same question and
- * options, so a key never goes to a prompt that changed. Unnumbered options
- * give null.
+ * option's number, and only when a fresh read shows the same question,
+ * options, tool and block fingerprint, so a key never goes to a prompt that
+ * changed. A prompt that is not an answerable permission prompt gives null.
  * @param {Parsed} shown The parsed screen the card shows.
  * @param {Parsed | null | undefined} fresh The parsed screen of a read made just now.
  * @param {number} index
@@ -110,6 +113,7 @@ export function screenEntry(reply, kind, claude, now) {
  */
 export function answerKey(shown, fresh, index) {
   if (!fresh || shown.numbered !== true || fresh.numbered !== true) return null;
+  if (typeof shown.block !== "string" || shown.block !== fresh.block || shown.tool !== fresh.tool) return null;
   const options = shown.options ?? [];
   if (!Number.isInteger(index) || index < 0 || index >= options.length) return null;
   if (shown.question !== fresh.question || !sameParsed(options, fresh.options ?? [])) return null;

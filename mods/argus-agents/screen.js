@@ -5,6 +5,12 @@ const RULE = /^─{10,}$/;
 // The dashed line above and below a file preview in a permission prompt.
 const PREVIEW_RULE = /^\s*╌{10,}$/;
 const NUMBERED = /^\s*(?:❯\s*)?(\d+)\.\s+(.+)$/;
+// A prompt line that holds a numbered option of a select list, not the person's text.
+const OPTION_PROMPT = /^❯\s*\d+\.\s/;
+// The footer of a permission prompt. Only its numbered options are answered with their number key.
+const PERMISSION_FOOTER = "Tab to amend";
+// The most lines of a draft in the input box.
+const MAX_DRAFT = 12;
 // The most lines that one wrapped option can add below its numbered line.
 const MAX_WRAP = 3;
 const TOOL_LINE = /^⏺ ([A-Z][\w-]*\(.*\))$/;
@@ -44,14 +50,25 @@ const lastIndex = (lines, test, end = lines.length) => {
   return -1;
 };
 
-// Finds the input box: a "❯" line with a rule line above and below it.
-// Returns the lines above the upper rule, or all lines when there is no box.
+// Finds the input box: a "❯" line with a rule line above it, and a rule line
+// below it or below the other lines of a draft. Returns the lines above the
+// upper rule, or all lines when there is no box.
 const contentLines = (lines) => {
   for (let i = lines.length - 1; i >= 1; i -= 1) {
-    const boxed = lines[i].startsWith("❯") && RULE.test(lines[i - 1]) && RULE.test(lines[i + 1] ?? "");
-    if (boxed) return lines.slice(0, i - 1);
+    if (!lines[i].startsWith("❯") || !RULE.test(lines[i - 1])) continue;
+    const end = Math.min(lines.length, i + 1 + MAX_DRAFT);
+    for (let j = i + 1; j < end; j += 1) {
+      if (RULE.test(lines[j])) return lines.slice(0, i - 1);
+    }
   }
   return lines;
+};
+
+// A short fingerprint of some lines, to tell two prompts apart when their question and options are the same.
+const fingerprint = (lines) => {
+  let hash = 5381;
+  for (const char of lines.map((line) => line.trim()).join("\n")) hash = ((hash * 33) ^ char.codePointAt(0)) >>> 0;
+  return hash.toString(16);
 };
 
 // Reads the answer choices just above the footer, skipping blank lines.
@@ -138,8 +155,12 @@ const parseWaiting = (lines) => {
   const options = texts.slice(0, MAX_OPTIONS).map((text) => cut(text.trim(), MAX_OPTION));
   if (options.length > 0) {
     result.options = options;
-    // Numbered options are answered with their number key.
-    if (numbered) result.numbered = true;
+    // The numbered options of a permission prompt are answered with their number key.
+    // The fingerprint covers the whole block with its preview, so a new prompt with the same question is not taken for the old one.
+    if (numbered && lines[footer].includes(PERMISSION_FOOTER)) {
+      result.numbered = true;
+      result.block = fingerprint(lines.slice(blockStart, footer + 1));
+    }
   }
 
   const toolAt = lastIndex(lines, (line) => TOOL_LINE.test(line), blockStart);
@@ -198,7 +219,7 @@ const parseFailed = (lines) => {
 
 // Reads the last prompt of the person above line `end`, with its wrapped lines. Returns null when there is none.
 const readPrompt = (lines, end) => {
-  const at = lastIndex(lines, (line) => PROMPT.test(line), end);
+  const at = lastIndex(lines, (line) => PROMPT.test(line) && !OPTION_PROMPT.test(line), end);
   if (at < 0) return null;
   const parts = [lines[at].match(PROMPT)[1].trim()];
   for (let i = at + 1; i < end && parts.length < MAX_PROMPT_LINES && isContinuation(lines[i]); i += 1) parts.push(lines[i].trim());
@@ -225,7 +246,7 @@ const parseKind = (lines, kind) => {
 
 /**
  * The detail lines that `parseScreen` found. A field is present only when the screen shows it.
- * @typedef {{question?: string, options?: string[], numbered?: true, tool?: string, prompt?: string, action?: string, recap?: string, reply?: string[], tail?: string[]}} Parsed
+ * @typedef {{question?: string, options?: string[], numbered?: true, block?: string, tool?: string, prompt?: string, action?: string, recap?: string, reply?: string[], tail?: string[]}} Parsed
  */
 
 /**

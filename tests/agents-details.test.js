@@ -228,10 +228,10 @@ test("dueReads waits READ_MS after a failed read of a stale entry", () => {
   assert.equal(dueReads(secs, stale, { s: NOW - 61_000 }, NOW).length, 1);
 });
 
-const prompt = { question: "Do you want to create notes.txt?", options: ["Yes", "No"], numbered: true };
+const prompt = { question: "Do you want to create notes.txt?", options: ["Yes", "No"], numbered: true, tool: "Write(notes.txt)", block: "b1" };
 
 test("answerKey gives the option's number when the screen still shows the same prompt", () => {
-  assert.equal(answerKey(prompt, { ...prompt, tool: "Write(notes.txt)" }, 0), "1");
+  assert.equal(answerKey(prompt, { ...prompt }, 0), "1");
   assert.equal(answerKey(prompt, prompt, 1), "2");
 });
 
@@ -239,6 +239,10 @@ test("answerKey gives nothing when the prompt changed or is gone", () => {
   assert.equal(answerKey(prompt, { ...prompt, question: "Do you want to edit notes.txt?" }, 0), null);
   assert.equal(answerKey(prompt, { ...prompt, options: ["Yes", "Maybe", "No"] }, 0), null);
   assert.equal(answerKey(prompt, {}, 0), null);
+  assert.equal(answerKey(prompt, { ...prompt, block: "b2" }, 0), null);
+  assert.equal(answerKey(prompt, { ...prompt, tool: "Write(other.txt)" }, 0), null);
+  const { block, ...noBlock } = prompt;
+  assert.equal(answerKey(noBlock, noBlock, 0), null);
   assert.equal(answerKey(prompt, null, 0), null);
 });
 
@@ -247,4 +251,10 @@ test("answerKey gives nothing for unnumbered options or an index out of range", 
   assert.equal(answerKey(plain, plain, 0), null);
   assert.equal(answerKey(prompt, prompt, 2), null);
   assert.equal(answerKey(prompt, prompt, -1), null);
+});
+
+test("dueReads reads a failed screen only when its state changes", () => {
+  const secs = sections({ failed: [row("x", "failed", NOW - 60_000)] });
+  assert.deepEqual(dueReads(secs, { x: entry(NOW - 30_000, "failed") }, { x: NOW - 30_000 }, NOW), []);
+  assert.equal(dueReads(secs, { x: entry(NOW - 90_000, "failed") }, {}, NOW).length, 1);
 });

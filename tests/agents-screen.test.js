@@ -4,6 +4,8 @@ import { parseScreen } from "../mods/argus-agents/screen.js";
 
 const RULE = "─".repeat(40);
 const screen = (lines) => lines.join("\n");
+// The parsed screen without its block fingerprint, which the fingerprint tests check.
+const withoutBlock = ({ block, ...rest }) => rest;
 
 const permissionScreen = screen([
   "⏺ Write(notes.txt)",
@@ -17,7 +19,7 @@ const permissionScreen = screen([
 ]);
 
 test("permission prompt gives question, options and tool", () => {
-  assert.deepEqual(parseScreen(permissionScreen, "waiting", true), {
+  assert.deepEqual(withoutBlock(parseScreen(permissionScreen, "waiting", true)), {
     question: "Do you want to create notes.txt?",
     options: ["Yes", "Yes, and don't ask again", "No"],
     numbered: true,
@@ -70,7 +72,7 @@ test("permission prompt with a file preview gives only the question", () => {
     "",
     " Esc to cancel · Tab to amend",
   ]);
-  assert.deepEqual(parseScreen(text, "waiting", true), {
+  assert.deepEqual(withoutBlock(parseScreen(text, "waiting", true)), {
     question: "Do you want to create notes.txt?",
     options: ["Yes", "No"],
     numbered: true,
@@ -260,4 +262,64 @@ test("a waiting prompt comes from above the prompt block", () => {
 
 test("a screen with no prompt line gives no prompt", () => {
   assert.equal(parseScreen(screen(["⏺ Bash(npm test)"]), "working", true).prompt, undefined);
+});
+
+const bashPrompt = (command) =>
+  screen([
+    "❯ example prompt",
+    RULE,
+    " Bash command",
+    " Example description",
+    "╌".repeat(40),
+    ` ${command}`,
+    "╌".repeat(40),
+    " Do you want to proceed?",
+    " ❯ 1. Yes",
+    "   2. No",
+    " Esc to cancel · Tab to amend",
+  ]);
+
+test("two permission prompts with other previews get other block fingerprints", () => {
+  const a = parseScreen(bashPrompt("touch a.txt"), "waiting", true);
+  const b = parseScreen(bashPrompt("touch b.txt"), "waiting", true);
+  assert.equal(typeof a.block, "string");
+  assert.equal(a.question, b.question);
+  assert.deepEqual(a.options, b.options);
+  assert.notEqual(a.block, b.block);
+  assert.equal(parseScreen(bashPrompt("touch a.txt"), "waiting", true).block, a.block);
+});
+
+test("numbered options without the permission footer are not answerable", () => {
+  const text = screen([
+    "❯ example prompt",
+    RULE,
+    " Pick a color?",
+    " ❯ 1. Red",
+    "   2. Blue",
+    " Enter to select · Esc to cancel",
+  ]);
+  const parsed = parseScreen(text, "waiting", true);
+  assert.deepEqual(parsed.options, ["Red", "Blue"]);
+  assert.equal(parsed.numbered, undefined);
+  assert.equal(parsed.block, undefined);
+});
+
+test("a numbered option line at column 0 is never the prompt", () => {
+  const text = screen([
+    "❯ example prompt",
+    RULE,
+    "Which color do you pick?",
+    "❯ 1. Red",
+    "  2. Blue",
+    RULE,
+    "  3. Chat about this",
+    "Enter to select · Esc to cancel",
+  ]);
+  assert.equal(parseScreen(text, "waiting", true).prompt, "example prompt");
+  assert.equal(parseScreen(text, "working", true).prompt, "example prompt");
+});
+
+test("a draft of several lines in the input box is not the prompt", () => {
+  const text = screen(["❯ example prompt", "⏺ Example reply.", "✻ Baked for 8s · done 4:30 PM", RULE, "❯ draft line one", "  draft line two", RULE]);
+  assert.equal(parseScreen(text, "finished", true).prompt, "example prompt");
 });

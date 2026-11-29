@@ -271,7 +271,11 @@ export default class AgentsBoard extends View {
           reply = null;
         }
         const entry = screenEntry(reply, "waiting", true, Date.now());
-        const key = answerKey(shown, entry?.parsed, index);
+        if (entry === null) {
+          notify({ title: "Could not read the agent", body: "Overview did not answer. Open the agent and answer there.", level: "error" });
+          return;
+        }
+        const key = answerKey(shown, entry.parsed, index);
         if (key === null) {
           notify({ title: "The prompt changed", body: "Overview did not answer. Look at the card again.", level: "warning" });
           return;
