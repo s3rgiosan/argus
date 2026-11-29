@@ -18,6 +18,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Overview cards of Claude Code agents show the last prompt you gave the agent, or the sub-agent's task on a card that a sub-agent moved.
 - Only one open copy of the Overview panel reads the agent screens and git folders. Its read lock lasts 20 seconds, so a new copy reads within 20 seconds after Herdr restarts.
 
+- A new Jobs mod runs one job with several agents from a template in `argus.json` (`jobs.templates`). Each step's agent starts in its own tab of the job's space, and its result file passes to the steps after it. Steps can run at the same time, each in its own git worktree, and the job stops after the steps marked `wait` until you send it on.
+- The Jobs panel shows each job with a line per step, and buttons to open a step, open and edit its result, send it on, retry a step, mark it done, pause, stop and clean up the job. Clean up keeps a worktree with uncommitted changes.
+- The Settings window checks `jobs.templates` and refuses a template with repeated step ids, an unknown `after` step or a cycle.
+- Overview cards and working lines show a chip with the job and step of an agent that Jobs started.
+
 ### Changed
 
 - Working agents in the Overview panel show in an open section, one line each, with their last action and a small state strip.
