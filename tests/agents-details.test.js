@@ -15,6 +15,7 @@ import {
   diffEntry,
   dueDiffs,
   prFor,
+  jobFor,
   normalizeDiffs,
   sameDiff,
   placeOf,
@@ -257,4 +258,20 @@ test("dueReads reads a failed screen only when its state changes", () => {
   const secs = sections({ failed: [row("x", "failed", NOW - 60_000)] });
   assert.deepEqual(dueReads(secs, { x: entry(NOW - 30_000, "failed") }, { x: NOW - 30_000 }, NOW), []);
   assert.equal(dueReads(secs, { x: entry(NOW - 90_000, "failed") }, {}, NOW).length, 1);
+});
+
+test("jobFor finds the job and step of an agent by its terminal", () => {
+  const jobs = {
+    j1: { name: "Example job", steps: { plan: { terminal: "t1" }, api: { terminal: "t2" }, ui: { terminal: null } } },
+    j2: { name: "Other job", steps: { review: { terminal: "t3" } } },
+  };
+  assert.deepEqual(jobFor(jobs, "t2"), { job: "Example job", step: "api" });
+  assert.deepEqual(jobFor(jobs, "t3"), { job: "Other job", step: "review" });
+});
+
+test("jobFor gives null for no key, a bad shape, or an address in no job", () => {
+  assert.equal(jobFor(undefined, "t1"), null);
+  assert.equal(jobFor([], "t1"), null);
+  assert.equal(jobFor({ j1: "x", j2: { name: 5, steps: { a: { terminal: "t1" } } }, j3: { name: "Example job", steps: null } }, "t1"), null);
+  assert.equal(jobFor({ j1: { name: "Example job", steps: { plan: { terminal: "t1" } } } }, "t9"), null);
 });

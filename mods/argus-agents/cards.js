@@ -281,12 +281,13 @@ function detailBlock(t, view, r, parsed) {
   }
 }
 
-/** The chips of a card: branch, diff and pull request, each only when known. */
-function chips(t, r, { branch, diff, pr }) {
+/** The chips of a card: branch, job step, diff and pull request, each only when known. */
+function chips(t, r, { branch, job, diff, pr }) {
   const out = [];
   if (branch) {
     out.push(chip(t, `branch-${r.address}`, div().min_w(0).truncate().child(`⎇ ${branch}`), t.muted).flex_shrink(1).min_w(0));
   }
+  if (job) out.push(jobChip(t, r, job));
   const changed = diff && diff.none !== true && diff.files > 0;
   if (changed) {
     const numbers = h_flex()
@@ -300,6 +301,11 @@ function chips(t, r, { branch, diff, pr }) {
     out.push(chip(t, `pr-${r.address}`, label, t.muted));
   }
   return out;
+}
+
+/** The job and step that an agent runs for the Jobs mod. */
+function jobChip(t, r, job) {
+  return chip(t, `job-${r.address}`, div().min_w(0).truncate().child(`${job.job} · ${job.step}`), t.muted).flex_shrink(1).min_w(0);
 }
 
 /** The person's last prompt on one line, with a "›" mark. */
@@ -316,7 +322,7 @@ function promptLine(t, prompt) {
  * A full card: header, last prompt, detail block, sub-agents, state strip, and the chips
  * with the Open button on the right. A click focuses the agent.
  *
- * @param {{ parsed: object, spans: { kind: string, ms: number }[], branch: string | null, diff: object | null, pr: { number: number, checks: string } | null, now: number, color: string }} data
+ * @param {{ parsed: object, spans: { kind: string, ms: number }[], branch: string | null, job?: { job: string, step: string } | null, diff: object | null, pr: { number: number, checks: string } | null, now: number, color: string }} data
  */
 export function card(t, view, r, data) {
   const { parsed, spans, now, color } = data;
@@ -374,10 +380,10 @@ export function card(t, view, r, data) {
  * way to a Stop button, and "Stopping…" shows while the stop runs. Its
  * sub-agents go under it.
  *
- * @param {{ parsed: object, spans: { kind: string, ms: number }[], now: number }} data
+ * @param {{ parsed: object, spans: { kind: string, ms: number }[], now: number, job?: { job: string, step: string } | null }} data
  */
 export function line(t, view, r, data) {
-  const { parsed, spans, now } = data;
+  const { parsed, spans, now, job } = data;
   const id = `line-${r.address}`;
   const pic = programIcon(argusProgram(view, r), 16, t.foreground);
   const action = parsed.action ?? "";
@@ -404,6 +410,7 @@ export function line(t, view, r, data) {
         el.child(div().flex_1().min_w(0).truncate().text_color(t.working ?? t.dim).child(action)),
       ),
     )
+    .when(Boolean(job), (el) => el.child(div().flex_shrink(1).min_w(0).max_w(140).child(jobChip(t, r, job))))
     .child(div().w(70).flex_none().child(strip(t, spans, { height: 6 })))
     .when(hovered, (el) => el.child(stop))
     .when(!hovered, (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child(when)));

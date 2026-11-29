@@ -38,6 +38,7 @@ import {
   placeOf,
   diffFolders,
   prFor,
+  jobFor,
   answerKey,
 } from "./details.js";
 import { createGate } from "./gate.js";
@@ -59,6 +60,8 @@ const LOCK_KEY = "argus-agents.readLock";
 const READ_LOCK_MS = 20_000;
 // The board of the pull requests mod, for the PR chip of a card.
 const PR_BOARD_KEY = "argus-pull-requests.board";
+// The jobs of the Jobs mod, read only. Without that mod, the key is missing and no chip shows.
+const JOBS_KEY = "argus-jobs.jobs";
 // How long one git diff may run.
 const DIFF_TIMEOUT = 10_000;
 // How many screen lines a read takes.
@@ -355,6 +358,7 @@ export default class AgentsBoard extends View {
     const screens = normalizeScreens(shared(SCREENS_KEY));
     const diffs = normalizeDiffs(shared(DIFFS_KEY));
     const prBoard = shared(PR_BOARD_KEY);
+    const jobs = shared(JOBS_KEY);
     const place = placeOf(list, spaces(), panes());
 
     const summary = boardSummary(sections.working.length, waitedMs(history, now));
@@ -376,6 +380,7 @@ export default class AgentsBoard extends View {
             // A raised card shows the history of its urgent sub-agent, as its pill and question do.
             spans: stripSpans(history[r.read] ?? [], now),
             branch,
+            job: jobFor(jobs, r.address),
             diff,
             pr: prFor(prBoard, branch, folder),
             now,
@@ -388,7 +393,7 @@ export default class AgentsBoard extends View {
     if (sections.working.length > 0) {
       parts.push(sectionTitle(t, `Working · ${sections.working.length}`).text_color(colorOf(t, "working")));
       for (const r of sections.working) {
-        parts.push(line(t, this, r, { parsed: shownParsed(r, screens), spans: stripSpans(history[r.address] ?? [], now), now }));
+        parts.push(line(t, this, r, { parsed: shownParsed(r, screens), spans: stripSpans(history[r.address] ?? [], now), now, job: jobFor(jobs, r.address) }));
       }
     }
     for (const fold of FOLDS) {

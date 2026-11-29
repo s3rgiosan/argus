@@ -304,3 +304,20 @@ export function prFor(board, branch, folder) {
   if (!pr) return null;
   return { number: pr.number, checks: checksFor(pr.checks) };
 }
+
+/**
+ * Finds the job step that an agent runs, in the jobs of the Jobs mod.
+ * @param {unknown} jobs The `argus-jobs.jobs` shared value, read as it is.
+ * @param {string} address The agent's terminal.
+ * @returns {{job: string, step: string} | null}
+ */
+export function jobFor(jobs, address) {
+  if (!isObject(jobs)) return null;
+  for (const job of Object.values(jobs)) {
+    if (!isObject(job) || typeof job.name !== "string" || !isObject(job.steps)) continue;
+    for (const [step, run] of Object.entries(job.steps)) {
+      if (isObject(run) && run.terminal === address) return { job: job.name, step };
+    }
+  }
+  return null;
+}
