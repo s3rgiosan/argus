@@ -185,6 +185,132 @@ export function agentAccounts(text, home = "") {
   return { accounts, error: null };
 }
 
+/** A step id: a short name that names a tab, a file and a branch. */
+export const JOB_ID = /^[a-z0-9][a-z0-9-]{0,31}$/;
+
+/**
+ * @typedef {{id: string, instruction: string, agent: string, account: string|null, after: string[], wait: boolean, worktree: boolean}} JobStep
+ * @typedef {{name: string, steps: JobStep[]}} JobTemplate
+ */
+
+/**
+ * The job templates in the text of `argus.json`: `{ "jobs": { "templates": [{ name, steps }] } }`.
+ * A step has `id`, `instruction` and `agent`, and optional `account` (a Claude Code account
+ * folder, as written), `after` (step ids), `wait` and `worktree`. A missing key or blank text gives
+ * no templates. A problem gives no templates and an `error` that names it.
+ *
+ * @param {string|null|undefined} text
+ * @returns {{templates: JobTemplate[], error: string|null}}
+ */
+export function jobTemplates(text) {
+  const none = { templates: [], error: null };
+  if (text === null || text === undefined || text.trim() === "") return none;
+  let data;
+  try {
+    data = JSON.parse(text);
+  } catch (error) {
+    return { ...none, error: `argus.json is not valid JSON (${error instanceof Error ? error.message : String(error)})` };
+  }
+  const raw = data?.jobs?.templates;
+  if (raw === undefined || raw === null) return none;
+  if (!Array.isArray(raw)) return { ...none, error: "jobs.templates is not a list" };
+  const templates = [];
+  const names = new Set();
+  for (const [index, entry] of raw.entries()) {
+    const read = readTemplate(entry, `jobs.templates[${index}]`);
+    if (read.error) return { ...none, error: read.error };
+    if (names.has(read.template.name)) return { ...none, error: `jobs.templates has two templates named ${read.template.name}` };
+    names.add(read.template.name);
+    templates.push(read.template);
+  }
+  return { templates, error: null };
+}
+
+function readTemplate(entry, name) {
+  if (!isObject(entry)) return { error: `${name} is not an object` };
+  const title = typeof entry.name === "string" ? entry.name.trim() : "";
+  if (title === "") return { error: `${name}.name is empty` };
+  if (!Array.isArray(entry.steps)) return { error: `${name}.steps is not a list` };
+  if (entry.steps.length === 0) return { error: `${name} has no steps` };
+  const steps = [];
+  for (const [index, raw] of entry.steps.entries()) {
+    const read = readStep(raw, `${name}.steps[${index}]`);
+    if (read.error) return read;
+    if (steps.some((other) => other.id === read.step.id)) return { error: `${name} has two steps named ${read.step.id}` };
+    steps.push(read.step);
+  }
+  for (const [index, current] of steps.entries()) {
+    const missing = current.after.find((id) => !steps.some((other) => other.id === id));
+    if (missing !== undefined) return { error: `${name}.steps[${index}].after names missing step ${missing}` };
+  }
+  const cycle = findCycle(steps);
+  if (cycle) return { error: `${name} has a cycle: ${cycle.join(", ")}` };
+  return { template: { name: title, steps } };
+}
+
+function readStep(raw, name) {
+  if (!isObject(raw)) return { error: `${name} is not an object` };
+  if (typeof raw.id !== "string" || !JOB_ID.test(raw.id)) return { error: `${name}.id is not a short name (a-z, 0-9 and -)` };
+  const texts = {};
+  for (const key of ["instruction", "agent"]) {
+    if (raw[key] !== undefined && typeof raw[key] !== "string") return { error: `${name}.${key} is not text` };
+    texts[key] = (raw[key] ?? "").trim();
+    if (texts[key] === "") return { error: `${name}.${key} is empty` };
+  }
+  if (raw.account !== undefined && raw.account !== null && typeof raw.account !== "string") return { error: `${name}.account is not text` };
+  const account = typeof raw.account === "string" && raw.account.trim() !== "" ? raw.account.trim() : null;
+  const after = raw.after ?? [];
+  if (!Array.isArray(after) || after.some((id) => typeof id !== "string")) return { error: `${name}.after is not a list` };
+  const flags = {};
+  for (const key of ["wait", "worktree"]) {
+    if (raw[key] !== undefined && typeof raw[key] !== "boolean") return { error: `${name}.${key} is not true or false` };
+    flags[key] = raw[key] === true;
+  }
+  return { step: { id: raw.id, instruction: texts.instruction, agent: texts.agent, account, after: [...new Set(after)], wait: flags.wait, worktree: flags.worktree } };
+}
+
+// Walks the `after` links of each step in template order. Returns the ids of the first cycle found, in walk order, or null.
+function findCycle(steps) {
+  const byId = new Map(steps.map((entry) => [entry.id, entry]));
+  const done = new Set();
+  const walk = (id, path) => {
+    const at = path.indexOf(id);
+    if (at >= 0) return path.slice(at);
+    if (done.has(id)) return null;
+    for (const next of byId.get(id).after) {
+      const cycle = walk(next, [...path, id]);
+      if (cycle) return cycle;
+    }
+    done.add(id);
+    return null;
+  };
+  for (const entry of steps) {
+    const cycle = walk(entry.id, []);
+    if (cycle) return cycle;
+  }
+  return null;
+}
+
+/**
+ * The pairs of steps that can run at the same time and both work in the job folder, so both can edit the same files.
+ * Two steps can run at the same time when neither one follows the other through `after`.
+ *
+ * @param {JobTemplate} template A template from `jobTemplates`, so it has no cycle.
+ * @returns {[string, string][]}
+ */
+export function sharedFolderPairs(template) {
+  const byId = new Map(template.steps.map((entry) => [entry.id, entry]));
+  const follows = (id, earlier) => byId.get(id).after.some((before) => before === earlier || follows(before, earlier));
+  const inFolder = template.steps.filter((entry) => !entry.worktree);
+  const pairs = [];
+  for (const [index, first] of inFolder.entries()) {
+    for (const second of inFolder.slice(index + 1)) {
+      if (!follows(first.id, second.id) && !follows(second.id, first.id)) pairs.push([first.id, second.id]);
+    }
+  }
+  return pairs;
+}
+
 /**
  * The problems in the text of `argus.json`, one line each, with the same rules
  * that the mods use when they read the file. Blank text has no problems,
@@ -201,7 +327,7 @@ export function checkArgusFile(text, home) {
   } catch (error) {
     return [`argus.json is not valid JSON (${error instanceof Error ? error.message : String(error)})`];
   }
-  const errors = [toolbarSettings(text).error, reviewInstructions(text, home).error, agentAccounts(text, home).error];
+  const errors = [toolbarSettings(text).error, reviewInstructions(text, home).error, agentAccounts(text, home).error, jobTemplates(text).error];
   return errors.filter((error) => error !== null);
 }
 
