@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.18.0] - 2026-11-30
+
 ### Added
 
 - The Overview panel shows each agent in Needs you, Failed and Finished as a card. A card shows the question and answers of a waiting Claude Code agent, the last screen lines of a failed Claude Code agent, or the recap or last reply of the last turn of a finished Claude Code agent. The panel reads only the screens of Claude Code agents.
@@ -19,7 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Only one open copy of the Overview panel reads the agent screens and git folders. Its read lock lasts 20 seconds, so a new copy reads within 20 seconds after Herdr restarts.
 - A new Jobs mod runs one job with several agents from a template in `argus.json` (`jobs.templates`). Each step's agent starts in its own tab of the job's space, and its result file passes to the steps after it. Steps can run at the same time, each in its own git worktree, and the job stops after the steps marked `wait` until you send it on.
 - The Jobs panel shows each job with a line per step, and buttons to open a step, open and edit its result, send it on, retry a step, mark it done, pause, stop and clean up the job. Clean up keeps a worktree with uncommitted changes. A step whose agent waits for you, for example at Claude Code's folder trust prompt, shows in Needs you until you answer it.
-- The Settings window checks `jobs.templates` and refuses a template with repeated step ids, an unknown `after` step or a cycle.
+- The Settings window checks `jobs.templates` and refuses a template with repeated step ids, an unknown `after` step, a cycle, an unknown key, or an `account` on a step whose agent is not `claude`.
 - Overview cards and working lines show a chip with the job and step of an agent that Jobs started.
 - The generated layout adds a block with no size, `argus-jobs-engine`, to the tab row when the Jobs mod is installed. The block starts the Jobs engine with the window, also when the Jobs panel never shows.
 
@@ -433,7 +435,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `scripts/install.sh` copies the mods into Herdr's mods folder.
 - `lib/ui.js` holds shared building blocks in the sizes of Herdr's own panels, and `argus-claude-usage` uses Lucide icons.
 
-[Unreleased]: https://github.com/s3rgiosan/argus/compare/1.17.2...HEAD
+[Unreleased]: https://github.com/s3rgiosan/argus/compare/1.18.0...HEAD
+[1.18.0]: https://github.com/s3rgiosan/argus/compare/1.17.2...1.18.0
 [1.17.2]: https://github.com/s3rgiosan/argus/compare/1.17.1...1.17.2
 [1.17.1]: https://github.com/s3rgiosan/argus/compare/1.17.0...1.17.1
 [1.17.0]: https://github.com/s3rgiosan/argus/compare/1.16.0...1.17.0
