@@ -1,6 +1,8 @@
 // Pure parsers for `tsk` output. JSON keys are snake_case in `tsk`; the objects
 // built here use camelCase. Bad input yields `[]` / `null`, never a throw.
 
+import { isObject } from "./values.js";
+
 /**
  * @typedef {[number, number]} Timestamp `[seconds, nanos]` since the Unix epoch.
  * @typedef {"open"|"ready"|"started"|"blocked"|"review"|"done"|"unknown"} Status
@@ -29,7 +31,6 @@
  *   | {kind: "unexpected", exit: ?number, message: string}} TskError
  */
 
-const isObject = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 const str = (v) => (typeof v === "string" ? v : null);
 const bool = (v) => v === true;
 const list = (v) => (Array.isArray(v) ? v : []);

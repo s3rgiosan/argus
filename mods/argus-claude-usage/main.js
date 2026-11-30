@@ -6,7 +6,7 @@ import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { exec, home, appHome, readTextFile, checking, theme, shared, setShared, props, closeOverlay, notify } from "herdr";
 import { randomUUID } from "crypto";
-import { discover, visibleProfiles } from "./accounts.js";
+import { USAGE_SETTINGS_KEY, discover, visibleProfiles } from "./accounts.js";
 import { expandHome, tildePath } from "./paths.js";
 import { openInBrowser, openModPane, createInputs } from "./pane.js";
 import { profileIO } from "./profile-io.js";
@@ -20,7 +20,6 @@ import { dueAlerts } from "./alerts.js";
 import { frame, header, subHeader, iconButton, fieldLabel, row, scrollArea, field, button, footer, sectionTitle, note, errorLine, meter, toggle, commandField, intervalPicker } from "./ui.js";
 import { probeIcons, iconResolver } from "./icons.js";
 
-const SETTINGS_KEY = "argus-claude-usage.settings";
 const FOLDED_KEY = "argus-claude-usage.folded";
 const DATA_KEY = "argus-claude-usage.data";
 const LOCK_KEY = "argus-claude-usage.lock";
@@ -298,7 +297,7 @@ export default class ClaudeUsage extends View {
 
   /** Saves settings; `refetch` also asks for fresh usage. */
   saveSettings(next, cx, { refetch = false } = {}) {
-    setShared(SETTINGS_KEY, next);
+    setShared(USAGE_SETTINGS_KEY, next);
     if (refetch) this.requestRefresh(cx);
     cx.notify();
   }
@@ -502,7 +501,7 @@ function moveOldKeys() {
 }
 
 function readSettings() {
-  return normalizeSettings(shared(SETTINGS_KEY));
+  return normalizeSettings(shared(USAGE_SETTINGS_KEY));
 }
 
 /** The usage all copies share. */

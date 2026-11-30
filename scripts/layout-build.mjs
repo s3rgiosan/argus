@@ -11,6 +11,8 @@ export const LAYOUT_NAME = "Argus";
 /** The name earlier versions wrote the layout under. */
 export const LEGACY_NAME = "argus";
 export const STAY_AWAKE_ID = "argus-stay-awake";
+/** The block with no size in the tab row that runs the Jobs engine while the window is open. */
+export const JOBS_ENGINE_ID = "argus-jobs-engine";
 export const PANEL_ID = "argus-panel";
 export const STACK_ID = "argus-panels";
 const ROW_ID = "argus-tabs-row";
@@ -86,14 +88,14 @@ export function panelsFromManifests(entries) {
  *
  * @param {object} main Herdr's layouts/main.json.
  * @param {{ id: string, label: string, icon: string | null }[]} panels
- * @param {{ stayAwake?: boolean, display?: string }} [options] `stayAwake: false` leaves out the
- *   keep-awake button; `display` ("icons", "labels" or "both") sizes the toolbar block.
+ * @param {{ stayAwake?: boolean, jobs?: boolean, display?: string }} [options] `stayAwake: false` leaves out the
+ *   keep-awake button; `jobs: true` adds the Jobs engine block; `display` ("icons", "labels" or "both") sizes the toolbar block.
  * @returns {object}
  * @throws {Error} When `main` has no `tabs` block or no `work-body` row.
  */
-export function buildLayout(main, panels, { stayAwake = true, display = "both" } = {}) {
+export function buildLayout(main, panels, { stayAwake = true, jobs = false, display = "both" } = {}) {
   const out = structuredClone(main);
-  if (find(out, TOOLBAR_ID) || find(out, STAY_AWAKE_ID) || find(out, PANEL_ID)) throw new ArgusBlocksError();
+  if (find(out, TOOLBAR_ID) || find(out, STAY_AWAKE_ID) || find(out, JOBS_ENGINE_ID) || find(out, PANEL_ID)) throw new ArgusBlocksError();
 
   const tabsParent = parentOf(out, "tabs");
   if (!tabsParent) throw new Error("no tabs block");
@@ -117,6 +119,8 @@ export function buildLayout(main, panels, { stayAwake = true, display = "both" }
         content: { mod: TOOLBAR_ID, props: { panel: PANEL_ID, stack: STACK_ID, buttons: panels } },
       },
       ...(stayAwake ? [{ id: STAY_AWAKE_ID, type: "block", size: { px: STAY_AWAKE_WIDTH }, window_drag: true, content: { mod: STAY_AWAKE_ID } }] : []),
+      // A copy starts the first time it shows, so this block starts the engine with the window, also when the Jobs panel never shows.
+      ...(jobs ? [{ id: JOBS_ENGINE_ID, type: "block", size: { px: 0 }, window_drag: true, content: { mod: "argus-jobs", props: { view: "engine" } } }] : []),
     ],
   };
 

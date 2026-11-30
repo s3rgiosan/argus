@@ -118,7 +118,11 @@ if (settings.error !== null) console.error(`build-layout: argus.json: ${settings
 
 let layout;
 try {
-  layout = buildLayout(main, panels, { stayAwake: existsSync(join(modsDir, "argus-stay-awake", "main.js")), display: settings.display });
+  layout = buildLayout(main, panels, {
+    stayAwake: existsSync(join(modsDir, "argus-stay-awake", "main.js")),
+    jobs: existsSync(join(modsDir, "argus-jobs", "main.js")),
+    display: settings.display,
+  });
 } catch (error) {
   const reason = error instanceof ArgusBlocksError ? error.message : `Herdr's main layout changed shape (${error.message})`;
   console.error(`build-layout: ${reason}; nothing written`);

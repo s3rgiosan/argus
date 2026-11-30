@@ -15,11 +15,19 @@ import {
   diffEntry,
   dueDiffs,
   prFor,
+  jobFor,
   normalizeDiffs,
   sameDiff,
   placeOf,
   diffFolders,
   answerKey,
+  answerPlan,
+  sentNotice,
+  newestChange,
+  screenChanged,
+  mergeScreens,
+  mergeDiffs,
+  readsNeeded,
 } from "../mods/argus-agents/details.js";
 
 const NOW = 1_900_000_000_000;
@@ -257,4 +265,104 @@ test("dueReads reads a failed screen only when its state changes", () => {
   const secs = sections({ failed: [row("x", "failed", NOW - 60_000)] });
   assert.deepEqual(dueReads(secs, { x: entry(NOW - 30_000, "failed") }, { x: NOW - 30_000 }, NOW), []);
   assert.equal(dueReads(secs, { x: entry(NOW - 90_000, "failed") }, {}, NOW).length, 1);
+});
+
+test("jobFor finds the job and step of an agent by its terminal", () => {
+  const jobs = {
+    j1: { name: "Example job", steps: { plan: { terminal: "t1" }, api: { terminal: "t2" }, ui: { terminal: null } } },
+    j2: { name: "Other job", steps: { review: { terminal: "t3" } } },
+  };
+  assert.deepEqual(jobFor(jobs, "t2"), { job: "Example job", step: "api" });
+  assert.deepEqual(jobFor(jobs, "t3"), { job: "Other job", step: "review" });
+});
+
+test("jobFor gives null for no key, a bad shape, or an address in no job", () => {
+  assert.equal(jobFor(undefined, "t1"), null);
+  assert.equal(jobFor([], "t1"), null);
+  assert.equal(jobFor({ j1: "x", j2: { name: 5, steps: { a: { terminal: "t1" } } }, j3: { name: "Example job", steps: null } }, "t1"), null);
+  assert.equal(jobFor({ j1: { name: "Example job", steps: { plan: { terminal: "t1" } } } }, "t9"), null);
+});
+
+const screenReply = (text) => ({ code: 0, stdout: JSON.stringify({ text }) });
+
+const permissionText = [
+  "⏺ Write(notes.txt)",
+  "─".repeat(40),
+  " Do you want to create notes.txt?",
+  " ❯ 1. Yes",
+  "   2. No",
+  "",
+  " Esc to cancel · Tab to amend",
+].join("\n");
+
+test("answerPlan gives the key when a fresh read shows the same prompt", () => {
+  const reply = screenReply(permissionText);
+  const shown = screenEntry(reply, "waiting", true, NOW).parsed;
+  assert.equal(shown.numbered, true);
+  assert.deepEqual(answerPlan(shown, reply, 1), { key: "2", notice: null });
+});
+
+test("answerPlan posts a notice when the read fails or the prompt changed", () => {
+  const unread = answerPlan(prompt, { code: 1, stdout: "" }, 0);
+  assert.equal(unread.key, null);
+  assert.deepEqual([unread.notice.title, unread.notice.level], ["Could not read the agent", "error"]);
+  assert.equal(answerPlan(prompt, null, 0).notice.title, "Could not read the agent");
+  assert.equal(answerPlan(prompt, { code: 0, stdout: "not json" }, 0).notice.title, "Could not read the agent");
+  const changed = answerPlan(prompt, screenReply("no prompt here"), 0);
+  assert.equal(changed.key, null);
+  assert.deepEqual([changed.notice.title, changed.notice.level], ["The prompt changed", "warning"]);
+});
+
+test("sentNotice posts a notice only when hc keys failed", () => {
+  assert.equal(sentNotice({ code: 0, stdout: "" }), null);
+  assert.deepEqual([sentNotice({ code: 1 }).title, sentNotice({ code: 1 }).level], ["Could not answer the agent", "error"]);
+  assert.equal(sentNotice(null).title, "Could not answer the agent");
+});
+
+test("newestChange keeps the newest since of each read address in the read sections", () => {
+  const secs = {
+    ...sections({ waiting: [row("a", "waiting", 5)], finished: [row("p", "finished", 9, { read: "a" })], failed: [row("b", "failed", 3)] }),
+    idle: [row("c", "idle", 7)],
+  };
+  assert.deepEqual([...newestChange(secs)].sort(), [["a", 9], ["b", 3]]);
+});
+
+test("screenChanged writes a stale entry or a new parse only", () => {
+  const fresh = entry(NOW, "waiting", { question: "Q?" });
+  assert.equal(screenChanged(undefined, fresh, 0), true);
+  assert.equal(screenChanged(entry(NOW - 10, "waiting", { question: "Q?" }), fresh, NOW - 20), false);
+  assert.equal(screenChanged(entry(NOW - 10, "waiting", { question: "Q?" }), fresh, NOW - 5), true);
+  assert.equal(screenChanged(entry(NOW - 10, "working", { question: "Q?" }), fresh, 0), true);
+  assert.equal(screenChanged(entry(NOW - 10, "waiting", { question: "R?" }), fresh, 0), true);
+});
+
+test("mergeScreens keeps a write of another copy and drops gone addresses", () => {
+  const current = { other: entry(1, "waiting"), gone: entry(1, "waiting"), mine: entry(1, "working") };
+  const got = mergeScreens(current, { mine: entry(2, "working") }, new Set(["other", "mine"]));
+  assert.deepEqual(got.screens, { other: entry(1, "waiting"), mine: entry(2, "working") });
+  assert.equal(got.write, true);
+  assert.equal(mergeScreens({ other: entry(1, "waiting") }, {}, new Set(["other"])).write, false);
+  assert.equal(mergeScreens({ gone: entry(1, "waiting") }, {}, new Set()).write, true);
+});
+
+test("mergeDiffs keeps a write of another copy and drops folders no card uses", () => {
+  const d = (at) => ({ at, added: 1, deleted: 0, files: 1 });
+  const current = { "/home/test/a": d(1), "/home/test/b": d(1), "/home/test/old": d(1) };
+  const got = mergeDiffs(current, { "/home/test/b": d(2) }, new Set(["/home/test/a", "/home/test/b"]));
+  assert.deepEqual(got.diffs, { "/home/test/a": d(1), "/home/test/b": d(2) });
+  assert.equal(got.write, true);
+  assert.equal(mergeDiffs({ "/home/test/a": d(1) }, {}, new Set(["/home/test/a"])).write, false);
+  assert.equal(mergeDiffs({ "/home/test/old": d(1) }, {}, new Set()).write, true);
+});
+
+test("readsNeeded runs the loop for due reads or for dead entries only", () => {
+  const live = new Set(["a"]);
+  const used = new Set(["/home/test/a"]);
+  const screens = { a: entry(1, "waiting") };
+  const diffs = { "/home/test/a": { at: 1, none: true } };
+  assert.equal(readsNeeded([], [], screens, diffs, live, used), false);
+  assert.equal(readsNeeded([{ address: "a", kind: "waiting", claude: true }], [], screens, diffs, live, used), true);
+  assert.equal(readsNeeded([], ["/home/test/a"], screens, diffs, live, used), true);
+  assert.equal(readsNeeded([], [], { ...screens, gone: entry(1, "waiting") }, diffs, live, used), true);
+  assert.equal(readsNeeded([], [], screens, { ...diffs, "/home/test/old": { at: 1, none: true } }, live, used), true);
 });

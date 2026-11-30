@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { discover, discoveryIO, usageSettings, visibleProfiles } from "../lib/accounts.js";
+import { USAGE_SETTINGS_KEY, discover, discoveryIO, usageSettings, visibleProfiles } from "../lib/accounts.js";
 
 const home = "/home/u";
 const files = {
@@ -74,4 +74,8 @@ test("usageSettings keeps names, hidden and extra folders of the right type", ()
     extra: [],
   });
   assert.deepEqual(usageSettings({ names: ["x"] }).names, {});
+});
+
+test("USAGE_SETTINGS_KEY is the shared key of the argus-claude-usage settings", () => {
+  assert.equal(USAGE_SETTINGS_KEY, "argus-claude-usage.settings");
 });

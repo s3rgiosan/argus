@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { agentAccounts, checkArgusFile } from "../lib/argus-file.js";
+import { agentAccounts, checkArgusFile, jobTemplates, sharedFolderPairs } from "../lib/argus-file.js";
 
 const HOME = "/home/test";
 
@@ -62,4 +62,91 @@ test("agentAccounts: refuses bad keys and entries", () => {
   assert.match(String(error({ "~/.claude-work": { program: "" } })), /program is empty/);
   assert.match(String(error({ "~/.claude-work": { program: 3 } })), /program is not text/);
   assert.equal(checkArgusFile('{"agents":{"accounts":{"rel":{"program":"x"}}}}', HOME).length, 1);
+});
+
+const planBuildReview = {
+  name: "Plan, build, review",
+  steps: [
+    { id: "plan", instruction: "Write a plan.", agent: "claude", wait: true },
+    { id: "api", instruction: "Build the API part.", agent: "claude", after: ["plan"], worktree: true },
+    { id: "ui", instruction: "Build the UI part.", agent: "claude", account: "~/.claude-work", after: ["plan"], worktree: true },
+    { id: "review", instruction: "Review both branches.", agent: "claude", after: ["api", "ui"] },
+  ],
+};
+const jobsText = (templates) => JSON.stringify({ jobs: { templates } });
+const jobsError = (templates) => jobTemplates(jobsText(templates)).error;
+const step = (id, extra = {}) => ({ id, instruction: "Example step.", agent: "claude", ...extra });
+
+test("jobTemplates reads a template with parallel steps", () => {
+  const read = jobTemplates(jobsText([planBuildReview]));
+  assert.equal(read.error, null);
+  assert.equal(read.templates.length, 1);
+  assert.equal(read.templates[0].name, "Plan, build, review");
+  assert.deepEqual(read.templates[0].steps, [
+    { id: "plan", instruction: "Write a plan.", agent: "claude", account: null, after: [], wait: true, worktree: false },
+    { id: "api", instruction: "Build the API part.", agent: "claude", account: null, after: ["plan"], wait: false, worktree: true },
+    { id: "ui", instruction: "Build the UI part.", agent: "claude", account: "~/.claude-work", after: ["plan"], wait: false, worktree: true },
+    { id: "review", instruction: "Review both branches.", agent: "claude", account: null, after: ["api", "ui"], wait: false, worktree: false },
+  ]);
+});
+
+test("jobTemplates gives none and no error for a missing key or blank text", () => {
+  for (const text of [null, "", "  ", "{}", '{"jobs":{}}']) assert.deepEqual(jobTemplates(text), { templates: [], error: null });
+});
+
+test("jobTemplates refuses bad templates", () => {
+  assert.equal(jobTemplates('{"jobs":{"templates":{}}}').error, "jobs.templates is not a list");
+  assert.equal(jobsError([{ steps: [step("a")] }]), "jobs.templates[0].name is empty");
+  assert.equal(jobsError([{ name: "Example", steps: [step("a")] }, { name: " Example ", steps: [step("a")] }]), "jobs.templates has two templates named Example");
+  assert.equal(jobsError([{ name: "Example", steps: [step("a"), step("Bad id")] }]), "jobs.templates[0].steps[1].id is not a short name (a-z, 0-9 and -)");
+  assert.equal(jobsError([{ name: "Example", steps: [step("plan"), step("plan")] }]), "jobs.templates[0] has two steps named plan");
+  assert.equal(jobsError([{ name: "Example", steps: [step("plan"), step("api", { after: ["plan"] }), step("review", { after: ["build"] })] }]), "jobs.templates[0].steps[2].after names missing step build");
+  assert.equal(jobsError([{ name: "Example", steps: [step("a", { after: ["b"] }), step("b", { after: ["a"] })] }]), "jobs.templates[0] has a cycle: a, b");
+  assert.equal(jobsError([{ name: "Example", steps: [step("a"), step("b", { after: ["b"] })] }]), "jobs.templates[0] has a cycle: b");
+  assert.equal(jobsError([{ name: "Example", steps: [step("a", { instruction: " " })] }]), "jobs.templates[0].steps[0].instruction is empty");
+  assert.equal(jobsError([{ name: "Example", steps: [step("a", { agent: "" })] }]), "jobs.templates[0].steps[0].agent is empty");
+  assert.equal(jobsError([{ name: "Example", steps: [] }]), "jobs.templates[0] has no steps");
+  assert.equal(jobsError(["Example"]), "jobs.templates[0] is not an object");
+  assert.equal(jobsError([{ name: "Example", steps: [step("a", { after: "b" })] }]), "jobs.templates[0].steps[0].after is not a list");
+  assert.equal(jobsError([{ name: "Example", steps: [step("a", { wait: "yes" })] }]), "jobs.templates[0].steps[0].wait is not true or false");
+  assert.equal(jobsError([{ name: "Example", steps: [step("a", { account: 5 })] }]), "jobs.templates[0].steps[0].account is not text");
+  assert.deepEqual(jobTemplates(jobsText([{ name: "Example", steps: [] }])).templates, []);
+});
+
+test("sharedFolderPairs finds parallel steps in the job folder", () => {
+  const plain = { name: "Example", steps: planBuildReview.steps.map((entry) => ({ ...entry, worktree: false })) };
+  const [inFolder] = jobTemplates(jobsText([plain])).templates;
+  assert.deepEqual(sharedFolderPairs(inFolder), [["api", "ui"]]);
+  const oneTree = { name: "Example", steps: plain.steps.map((entry) => (entry.id === "ui" ? { ...entry, worktree: true } : entry)) };
+  assert.deepEqual(sharedFolderPairs(jobTemplates(jobsText([oneTree])).templates[0]), []);
+  const [trees] = jobTemplates(jobsText([planBuildReview])).templates;
+  assert.deepEqual(sharedFolderPairs(trees), []);
+});
+
+test("checkArgusFile reports a bad jobs.templates", () => {
+  assert.deepEqual(checkArgusFile('{"jobs":{"templates":{}}}', HOME), ["jobs.templates is not a list"]);
+  assert.deepEqual(checkArgusFile(jobsText([planBuildReview]), HOME), []);
+});
+
+test("jobTemplates refuses unknown keys, so a typo cannot turn a gate off", () => {
+  assert.equal(jobsError([{ name: "Example", steps: [step("a", { waits: true })] }]), "jobs.templates[0].steps[0] has an unknown key waits");
+  assert.equal(jobsError([{ name: "Example", step: [], steps: [step("a")] }]), "jobs.templates[0] has an unknown key step");
+  assert.equal(jobTemplates('{"jobs":[]}').error, "jobs is not an object");
+  assert.equal(jobTemplates('{"jobs":"x"}').error, "jobs is not an object");
+});
+
+test("jobTemplates accepts account only on a Claude Code step, as an absolute or ~/ folder", () => {
+  const at = "jobs.templates[0].steps[0]";
+  const one = (extra) => jobsError([{ name: "Example", steps: [step("a", extra)] }]);
+  assert.equal(one({ agent: "codex", account: "~/.claude-work" }), `${at}.account needs agent claude`);
+  assert.equal(one({ account: "claude-work" }), `${at}.account must be an absolute or ~/ folder`);
+  assert.equal(one({ account: "~/.claude-work/" }), null);
+  assert.equal(one({ account: "/home/test/.claude-work" }), null);
+  assert.equal(one({ agent: "codex", account: "  " }), null);
+  assert.equal(checkArgusFile(jobsText([{ name: "Example", steps: [step("a", { account: "rel" })] }]), HOME).length, 1);
+});
+
+test("jobTemplates refuses an unknown key under jobs", () => {
+  assert.equal(jobTemplates('{"jobs":{"tempaltes":[]}}').error, "jobs has an unknown key tempaltes");
+  assert.equal(jobTemplates('{"jobs":{"templates":[]}}').error, null);
 });

@@ -23,8 +23,9 @@ import { createWorktreeRunner, GIT_LONG_TIMEOUT } from "./worktree-runner.js";
 import { createBoardSync } from "./board-sync.js";
 import { createLimiter, mapPool } from "./pool.js";
 import { createForgeRunner, CLI_CONCURRENCY, CLI_TIMEOUT, GIT_TIMEOUT } from "./forge-runner.js";
-import { agentArgv, agentChoices, branchDelete, branchRefusal, dirtyRefusal, removePlan, reviewBranch, accountSettings, prefillNext, reviewPlan, reviewPrompt, reviewRuns, startRefusal, promptFileRefusal, promptFileFor, promptFileReadError, requestFolder, templateUses, goneRefusal, keepRuns, takesRequest, resultFor, withResult, markSeen, startState, startMessage, hidesRemoved, templateRefusal, REVIEW_RUN_MS, REVIEW_TAKE_MS } from "./review.js";
-import { discover, usageSettings } from "./accounts.js";
+import { branchDelete, branchRefusal, dirtyRefusal, removePlan, reviewBranch, accountSettings, prefillNext, reviewPlan, reviewPrompt, reviewRuns, startRefusal, promptFileRefusal, promptFileFor, promptFileReadError, requestFolder, templateUses, goneRefusal, keepRuns, takesRequest, resultFor, withResult, markSeen, startState, startMessage, hidesRemoved, templateRefusal, REVIEW_RUN_MS, REVIEW_TAKE_MS } from "./review.js";
+import { agentArgv, agentChoices } from "./agent-choices.js";
+import { USAGE_SETTINGS_KEY, discover, usageSettings } from "./accounts.js";
 import { expandHome } from "./paths.js";
 import { agentAccounts, reviewInstructions } from "./argus-file.js";
 import { openInBrowser, openModPane, setTitle, shareTitle, createInputs } from "./pane.js";
@@ -48,8 +49,6 @@ const CHECKOUTS_KEY = "argus-pull-requests.checkouts";
 // Worktree path -> {kind, at} for the review worktree removals running in any copy.
 const REMOVALS_KEY = "argus-pull-requests.removals";
 const TITLE_KEY = "argus-pull-requests.paneTitle";
-// The argus-claude-usage settings: account names and hidden accounts, read only.
-const USAGE_SETTINGS_KEY = "argus-claude-usage.settings";
 // A Start request from a Review with agent dialog, run by the pull request pane that opened it:
 // {id, owner, pr, argv, folder, branch, extra}. The pane clears the key when it takes the request, and keeps
 // running it when the dialog closes.

@@ -1,0 +1,249 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createEngine, WARM_TICKS, GONE_TICKS, CLEAN_UP_WAIT_MS } from "../mods/argus-jobs/engine.js";
+import { newJob } from "../mods/argus-jobs/job.js";
+
+const JOBS = "argus-jobs.jobs";
+const ACTIONS = "argus-jobs.actions";
+const LOCK = "argus-jobs.engineLock";
+const NOW = 9_000_000;
+const template = {
+  name: "Example",
+  steps: [
+    { id: "plan", instruction: "Plan.", agent: "claude", account: null, after: [], wait: false, worktree: false },
+    { id: "build", instruction: "Build.", agent: "claude", account: null, after: ["plan"], wait: false, worktree: false },
+  ],
+};
+const makeJob = (id) => {
+  let n = 0;
+  return newJob({ id, template, text: `Example job ${id}`, folder: "/home/test/example-repo", base: "abc123", now: NOW, ids: (prefix) => `${prefix}${id}${(n += 1)}` });
+};
+const withStep = (job, stepId, change) => ({ ...job, steps: { ...job.steps, [stepId]: { ...job.steps[stepId], ...change } } });
+const live = (address, extra = {}) => ({ address, state: "live", status: "working", turn: 0, program: { shell: false }, ...extra });
+
+// A fake Herdr: shared state, terminals, panes and a runner that record what the engine does.
+const world = ({ jobs = {}, actions = [], terminals = [], read = async () => null, choices = [{ id: "claude" }] } = {}) => {
+  const store = { [JOBS]: jobs, [ACTIONS]: actions };
+  const calls = { starts: [], kills: [], runs: [], reports: [], reads: [] };
+  const state = { terminals, choices, now: NOW };
+  const runner = {
+    startStep: async (job, stepId) => {
+      calls.starts.push(`${job.id}/${stepId}`);
+      // The saved state while the agent starts must say starting.
+      calls.startingSaved = store[JOBS][job.id]?.steps[stepId]?.state;
+      return withStep(job, stepId, { state: "running", terminal: `t-${job.id}-${stepId}`, startedAt: state.now });
+    },
+    readResult: async (job, stepId) => {
+      calls.reads.push(`${job.id}/${stepId}`);
+      return read(job, stepId);
+    },
+    killStep: (job, stepId) => {
+      calls.kills.push(job.steps[stepId].terminal);
+      return job.steps[stepId].terminal;
+    },
+    cleanUp: async () => ({ removed: [], kept: [] }),
+  };
+  const engine = createEngine({
+    owner: "me",
+    runner,
+    getShared: (key) => store[key],
+    setShared: (key, value) => {
+      store[key] = value;
+    },
+    terminals: () => state.terminals,
+    panes: () => [],
+    run: (name, args) => calls.runs.push([name, args]),
+    now: () => state.now,
+    loadChoices: async () => state.choices,
+    report: (text) => calls.reports.push(text),
+    random: () => "0123456789abcdef0123456789abcdef",
+  });
+  return { engine, store, calls, state };
+};
+
+test("the engine saves the person's actions before it reads results, and one failing read does not stop other jobs", async () => {
+  const broken = withStep(makeJob("j1"), "plan", { state: "running", terminal: "t1", startedAt: NOW - 60_000 });
+  const fresh = makeJob("j2");
+  const { engine, store, calls } = world({
+    jobs: { j1: broken, j2: fresh },
+    actions: [{ id: "a1", type: "pause", job: "j1" }],
+    terminals: [live("t1", { status: "done", turn: 1 })],
+    read: async (job) => {
+      if (job.id === "j1") throw new Error("file too big");
+      return null;
+    },
+  });
+  await engine.tick();
+  assert.deepEqual(store[ACTIONS], []);
+  assert.equal(store[JOBS].j1.paused, true);
+  assert.equal(store[JOBS].j1.steps.plan.state, "needs-you");
+  assert.equal(store[JOBS].j1.steps.plan.note, "Could not read the result (file too big)");
+  assert.deepEqual(calls.starts, ["j2/plan"]);
+  assert.equal(calls.startingSaved, "starting");
+});
+
+test("the engine waits for Herdr's terminal list after it starts before it starts steps or calls one gone", async () => {
+  const running = withStep(makeJob("j1"), "plan", { state: "running", terminal: "t1", startedAt: NOW - 60_000 });
+  const starting = withStep(makeJob("j2"), "plan", { state: "starting" });
+  const { engine, store, calls, state } = world({ jobs: { j1: running, j2: starting }, terminals: [] });
+  for (let i = 0; i < WARM_TICKS - 1; i += 1) await engine.tick();
+  assert.deepEqual(calls.starts, []);
+  assert.equal(store[JOBS].j1.steps.plan.state, "running");
+  state.terminals = [live("t1")];
+  await engine.tick();
+  assert.deepEqual(calls.starts, ["j2/plan"]);
+});
+
+test("a step's terminal counts as gone only after it is missing on several ticks in a row", async () => {
+  const running = withStep(makeJob("j1"), "plan", { state: "running", terminal: "t1", startedAt: NOW - 60_000 });
+  const { engine, store, state } = world({ jobs: { j1: running }, terminals: [live("t1"), live("t9")] });
+  await engine.tick();
+  state.terminals = [live("t9")];
+  for (let i = 0; i < GONE_TICKS - 1; i += 1) await engine.tick();
+  assert.equal(store[JOBS].j1.steps.plan.state, "running");
+  state.terminals = [live("t1"), live("t9")];
+  await engine.tick();
+  state.terminals = [live("t9")];
+  for (let i = 0; i < GONE_TICKS - 1; i += 1) await engine.tick();
+  assert.equal(store[JOBS].j1.steps.plan.state, "running");
+  await engine.tick();
+  assert.equal(store[JOBS].j1.steps.plan.state, "failed");
+});
+
+test("the engine starts no step while the agent list cannot be read, and tries again next tick", async () => {
+  const { engine, store, calls, state } = world({ jobs: { j1: makeJob("j1") }, terminals: [live("t9")] });
+  state.choices = null;
+  await engine.tick();
+  assert.deepEqual(calls.starts, []);
+  assert.equal(store[JOBS].j1.steps.plan.state, "pending");
+  state.choices = [{ id: "claude" }];
+  await engine.tick();
+  assert.deepEqual(calls.starts, ["j1/plan"]);
+});
+
+test("Stop job and Retry step end the agents that the actions name", async () => {
+  const job = withStep(withStep(makeJob("j1"), "plan", { state: "done", terminal: "t1" }), "build", { state: "running", terminal: "t2" });
+  const { engine, calls, store } = world({ jobs: { j1: job }, actions: [{ id: "a1", type: "stop", job: "j1" }], terminals: [live("t1"), live("t2")] });
+  await engine.tick();
+  assert.deepEqual(calls.kills, ["t1", "t2"]);
+  assert.equal(store[JOBS].j1.stopped, true);
+  store[ACTIONS] = [{ id: "a2", type: "retry", job: "j1", step: "build" }];
+  await engine.tick();
+  assert.deepEqual(calls.kills, ["t1", "t2", "t2"]);
+  assert.equal(store[JOBS].j1.steps.build.attempt, 1);
+});
+
+test("close keeps the lock while a tick runs, and gives it back when none runs", async () => {
+  let release;
+  const { engine, store } = world({ jobs: { j1: makeJob("j1") }, terminals: [live("t9")] });
+  const slow = new Promise((resolve) => {
+    release = resolve;
+  });
+  const original = engine.runner.startStep;
+  engine.runner.startStep = async (...args) => {
+    await slow;
+    return original(...args);
+  };
+  const ticking = engine.tick();
+  await new Promise((resolve) => setImmediate(resolve));
+  engine.close();
+  assert.equal(store[LOCK].owner, "me");
+  assert.ok(store[LOCK].until > NOW);
+  release();
+  await ticking;
+  engine.close();
+  assert.equal(store[LOCK].until, 0);
+});
+
+test("the engine names a step's tab once Herdr shows it, and saves that it did", async () => {
+  const job = withStep(makeJob("j1"), "plan", { state: "running", terminal: "t1", startedAt: NOW });
+  const { engine, calls, store } = world({ jobs: { j1: job }, terminals: [live("t1")] });
+  engine.io.panes = () => [{ tab: job.steps.plan.tab }];
+  await engine.tick();
+  assert.deepEqual(calls.runs.map(([name]) => name), ["space.rename", "tab.rename"]);
+  assert.equal(store[JOBS].j1.steps.plan.named, true);
+  await engine.tick();
+  assert.equal(calls.runs.length, 2);
+});
+
+test("Clean up ends the job's agents and removes the folders only once every agent ended", async () => {
+  const job = withStep(withStep(makeJob("j1"), "plan", { state: "done", terminal: "t1" }), "build", { state: "done", terminal: "t2" });
+  const { engine, calls, store, state } = world({ jobs: { j1: job }, actions: [{ id: "a1", type: "cleanUp", job: "j1" }], terminals: [live("t1"), live("t2")] });
+  const order = [];
+  engine.runner.killStep = (target, stepId) => {
+    order.push(`kill ${target.steps[stepId].terminal}`);
+    return target.steps[stepId].terminal;
+  };
+  engine.runner.cleanUp = async () => {
+    order.push("cleanUp");
+    return { removed: [], kept: [] };
+  };
+  await engine.tick();
+  assert.deepEqual(order, ["kill t1", "kill t2"]);
+  // Herdr still lists t2 as live on the next tick.
+  state.terminals = [live("t1", { state: "finished" }), live("t2")];
+  state.now += 1_000;
+  await engine.tick();
+  assert.deepEqual(order, ["kill t1", "kill t2"]);
+  state.terminals = [live("t1", { state: "finished" })];
+  state.now += 1_000;
+  await engine.tick();
+  assert.deepEqual(order, ["kill t1", "kill t2", "cleanUp"]);
+  assert.equal(store[JOBS].j1, undefined);
+  await engine.tick();
+  assert.deepEqual(order, ["kill t1", "kill t2", "cleanUp"]);
+  assert.deepEqual(calls.reports, []);
+});
+
+test("Clean up removes nothing when an agent is still live after the wait, and says so on the job", async () => {
+  const job = withStep(withStep(makeJob("j1"), "plan", { state: "done", terminal: "t1" }), "build", { state: "done", terminal: "t2", folder: "/home/test/wt/build" });
+  const { engine, store, state } = world({ jobs: { j1: job }, actions: [{ id: "a1", type: "cleanUp", job: "j1" }], terminals: [live("t1"), live("t2")] });
+  let cleaned = 0;
+  engine.runner.cleanUp = async () => {
+    cleaned += 1;
+    return { removed: [], kept: [] };
+  };
+  await engine.tick();
+  state.now += CLEAN_UP_WAIT_MS + 1;
+  await engine.tick();
+  assert.equal(cleaned, 0);
+  const note = "An agent did not end, so Clean up removed nothing";
+  assert.deepEqual(store[JOBS].j1.kept, [
+    { folder: "/home/test/example-repo", note },
+    { folder: "/home/test/wt/build", note },
+  ]);
+  state.terminals = [];
+  await engine.tick();
+  assert.equal(cleaned, 0);
+});
+
+test("Stop job before Herdr lists terminals ends a starting step's agent once it shows, for a bounded time", async () => {
+  const job = withStep(makeJob("j1"), "plan", { state: "starting", terminal: null });
+  const { engine, state } = world({ jobs: { j1: job }, actions: [{ id: "a1", type: "stop", job: "j1" }] });
+  const tries = [];
+  engine.runner.killStep = (target, stepId) => {
+    tries.push(`${target.steps[stepId].state}/${stepId}`);
+    return state.terminals.length > 0 ? state.terminals[0].address : null;
+  };
+  await engine.tick();
+  assert.deepEqual(tries, ["starting/plan"]);
+  await engine.tick();
+  assert.deepEqual(tries, ["starting/plan", "starting/plan"]);
+  state.terminals = [live("t7", { labels: { "argus.job": "j1", "argus.step": "plan", "argus.try": "0" } })];
+  await engine.tick();
+  assert.equal(tries.length, 3);
+  await engine.tick();
+  assert.equal(tries.length, 3);
+
+  const late = world({ jobs: { j1: job }, actions: [{ id: "a1", type: "stop", job: "j1" }] });
+  let count = 0;
+  late.engine.runner.killStep = () => {
+    count += 1;
+    return null;
+  };
+  await late.engine.tick();
+  late.state.now += 10 * 60_000;
+  await late.engine.tick();
+  await late.engine.tick();
+  assert.equal(count, 1);
+});

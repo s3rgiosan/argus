@@ -368,16 +368,53 @@ test("a failed kid raises a parent only when no kid waits", () => {
   assert.equal(buildSections(rows, track, {}, NOW).waiting[0].urgent, null);
 });
 
-test("a snoozed kid does not raise its parent", () => {
+test("a snoozed kid does not raise its parent and puts the row in Snoozed", () => {
   const rows = family();
   const track = {
     t1: { s: "working", at: NOW, gen: 0, turn: null },
     t2: { s: "waiting", at: NOW - MIN, gen: 2, turn: null },
     t3: { s: "working", at: NOW, gen: 0, turn: null },
   };
-  const s = buildSections(rows, track, { t2: { until: null, gen: 2 } }, NOW);
-  assert.deepEqual(s.working.map((r) => [r.address, r.urgent, r.read]), [["t1", null, "t1"]]);
+  const s = buildSections(rows, track, { t2: { until: NOW + HOUR, gen: 2 } }, NOW);
+  assert.deepEqual(s.working, []);
+  assert.deepEqual(s.waiting, []);
+  assert.deepEqual(
+    s.snoozed.map((r) => [r.address, r.kind, r.since, r.urgent, r.until]),
+    [["t1", "waiting", NOW - MIN, null, NOW + HOUR]],
+  );
+  assert.equal(holdTarget(s.snoozed[0]), "t2");
+});
+
+test("Reopen on a row that a snoozed kid holds raises the parent again", () => {
+  const rows = family();
+  const track = {
+    t1: { s: "finished", at: NOW - 10 * MIN, gen: 0, turn: null },
+    t2: { s: "failed", at: NOW - MIN, gen: 1, turn: null },
+    t3: { s: "working", at: NOW, gen: 0, turn: null },
+  };
+  const holds = snoozeHold({}, track, "t2", "change", NOW);
+  const held = buildSections(rows, track, holds, NOW);
+  assert.deepEqual(held.finished, []);
+  assert.deepEqual(held.snoozed.map((r) => [r.address, r.kind, r.until]), [["t1", "failed", null]]);
+  const back = buildSections(rows, track, reopenHold(holds, holdTarget(held.snoozed[0])), NOW);
+  assert.deepEqual(back.snoozed, []);
+  assert.deepEqual(back.failed.map((r) => [r.address, r.urgent?.address]), [["t1", "t2"]]);
+});
+
+test("a kid hold that would not raise the parent leaves the row in its own section", () => {
+  const rows = family();
+  const track = {
+    t1: { s: "waiting", at: NOW - MIN, gen: 0, turn: null },
+    t2: { s: "waiting", at: NOW - MIN, gen: 2, turn: null },
+    t3: { s: "working", at: NOW, gen: 0, turn: null },
+  };
+  const holds = { t2: { until: null, gen: 2 } };
+  assert.deepEqual(buildSections(rows, track, holds, NOW).waiting.map((r) => [r.address, r.urgent]), [["t1", null]]);
+  track.t1 = { s: "failed", at: NOW - MIN, gen: 0, turn: null };
+  track.t2 = { s: "failed", at: NOW - MIN, gen: 2, turn: null };
+  const s = buildSections(rows, track, holds, NOW);
   assert.deepEqual(s.snoozed, []);
+  assert.deepEqual(s.failed.map((r) => [r.address, r.urgent]), [["t1", null]]);
 });
 
 test("a parent hold does not hide a waiting kid", () => {
