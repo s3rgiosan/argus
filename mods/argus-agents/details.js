@@ -120,6 +120,42 @@ export function answerKey(shown, fresh, index) {
   return String(index + 1);
 }
 
+/** @typedef {{title: string, body: string, level: "warning" | "error"}} Notice */
+
+/** The notices of an answer that does not reach the agent. */
+/** @type {Record<string, Notice>} */
+const ANSWER_NOTICES = {
+  unread: { title: "Could not read the agent", body: "Overview did not answer. Open the agent and answer there.", level: "error" },
+  changed: { title: "The prompt changed", body: "Overview did not answer. Look at the card again.", level: "warning" },
+  unsent: { title: "Could not answer the agent", body: "Open the agent and answer there.", level: "error" },
+};
+
+/**
+ * Decides the answer to option `index` from the reply of a fresh
+ * `hc read --json`. It gives the key to send, or the notice to post when the
+ * read failed or the prompt changed.
+ * @param {Parsed} shown The parsed screen the card shows.
+ * @param {{code: number, stdout: string} | null} reply
+ * @param {number} index
+ * @returns {{key: string, notice: null} | {key: null, notice: Notice}}
+ */
+export function answerPlan(shown, reply, index) {
+  const entry = screenEntry(reply, "waiting", true, 0);
+  if (entry === null) return { key: null, notice: ANSWER_NOTICES.unread };
+  const key = answerKey(shown, entry.parsed, index);
+  if (key === null) return { key: null, notice: ANSWER_NOTICES.changed };
+  return { key, notice: null };
+}
+
+/**
+ * Gives the notice to post after `hc keys`, or null when the key went out.
+ * @param {{code: number} | null} sent
+ * @returns {Notice | null}
+ */
+export function sentNotice(sent) {
+  return sent?.code === 0 ? null : ANSWER_NOTICES.unsent;
+}
+
 /**
  * @param {Parsed} a
  * @param {Parsed} b
@@ -144,6 +180,47 @@ export function pruneScreens(screens, live) {
     else changed = true;
   }
   return { screens: kept, changed };
+}
+
+/**
+ * Maps each read address of the waiting, working, failed and finished rows to
+ * its newest change, to tell a stored read that is too old.
+ * @param {{waiting?: any[], working?: any[], failed?: any[], finished?: any[]}} sections
+ * @returns {Map<string, number>}
+ */
+export function newestChange(sections) {
+  const since = new Map();
+  for (const key of ["waiting", "working", "failed", "finished"]) {
+    for (const row of sections[key] ?? []) since.set(row.read, Math.max(since.get(row.read) ?? 0, row.since));
+  }
+  return since;
+}
+
+/**
+ * Tells if a new read must be written: the stored entry is missing, older
+ * than the row's last change (`changedAt`) or of another kind, or the parse changed.
+ * @param {Screens[string] | undefined} stored
+ * @param {Screens[string]} entry
+ * @param {number} changedAt
+ * @returns {boolean}
+ */
+export function screenChanged(stored, entry, changedAt) {
+  if (!stored || stored.at < changedAt || stored.kind !== entry.kind) return true;
+  return !sameParsed(stored.parsed, entry.parsed);
+}
+
+/**
+ * Merges the new reads of this copy into the current shared screens, so a
+ * write by another copy stays, and drops the screens of addresses that are
+ * gone. `write` is true when a screen is new or gone.
+ * @param {Screens} current
+ * @param {Screens} updates
+ * @param {Set<string>} live
+ * @returns {{screens: Screens, write: boolean}}
+ */
+export function mergeScreens(current, updates, live) {
+  const merged = pruneScreens({ ...current, ...updates }, live);
+  return { screens: merged.screens, write: merged.changed || Object.keys(updates).length > 0 };
 }
 
 /**
@@ -200,6 +277,25 @@ export function normalizeDiffs(value) {
     if (isObject(entry) && isTime(entry.at)) out[folder] = /** @type {any} */ (entry);
   }
   return out;
+}
+
+/**
+ * Merges the new diffs of this copy into the current shared diffs, so a write
+ * by another copy stays, and drops the folders that no card uses. `write` is
+ * true when a diff is new or gone.
+ * @param {Record<string, {at: number}>} current
+ * @param {Record<string, {at: number}>} updates
+ * @param {Set<string>} used
+ * @returns {{diffs: Record<string, {at: number}>, write: boolean}}
+ */
+export function mergeDiffs(current, updates, used) {
+  /** @type {Record<string, {at: number}>} */
+  const diffs = {};
+  for (const [folder, entry] of Object.entries({ ...current, ...updates })) {
+    if (used.has(folder)) diffs[folder] = entry;
+  }
+  const dropped = Object.keys(current).some((folder) => !used.has(folder));
+  return { diffs, write: dropped || Object.keys(updates).length > 0 };
 }
 
 /**

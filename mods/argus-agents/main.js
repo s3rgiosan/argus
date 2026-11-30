@@ -28,18 +28,21 @@ import {
   dueReads,
   dueDiffs,
   screenEntry,
-  sameParsed,
-  pruneScreens,
   normalizeScreens,
   normalizeDiffs,
   diffEntry,
   sameDiff,
+  newestChange,
+  screenChanged,
+  mergeScreens,
+  mergeDiffs,
   shownParsed,
   placeOf,
   diffFolders,
   prFor,
   jobFor,
-  answerKey,
+  answerPlan,
+  sentNotice,
 } from "./details.js";
 import { createGate } from "./gate.js";
 import { shouldFetch, takeLock, holdsLock, lockNeedsRenewal, releasedLock } from "./sync.js";
@@ -191,11 +194,7 @@ export default class AgentsBoard extends View {
       if (reads.length === 0 && folderList.length === 0) return;
       if (!this.keepLock()) return;
 
-      // The newest change of each shown address, to tell a stored read that is too old.
-      const since = new Map();
-      for (const key of ["waiting", "working", "failed", "finished"]) {
-        for (const row of sections[key]) since.set(row.read, Math.max(since.get(row.read) ?? 0, row.since));
-      }
+      const since = newestChange(sections);
 
       const screenUpdates = {};
       for (const due of reads) {
@@ -210,10 +209,7 @@ export default class AgentsBoard extends View {
         this.readAt[due.address] = readAt;
         const entry = screenEntry(reply, due.kind, due.claude, readAt);
         if (entry === null) continue;
-        const stored = screens[due.address];
-        const changedAt = since.get(due.address) ?? 0;
-        const stale = !stored || stored.at < changedAt || stored.kind !== due.kind;
-        if (stale || !sameParsed(stored.parsed, entry.parsed)) screenUpdates[due.address] = entry;
+        if (screenChanged(screens[due.address], entry, since.get(due.address) ?? 0)) screenUpdates[due.address] = entry;
       }
 
       const diffUpdates = {};
@@ -235,19 +231,12 @@ export default class AgentsBoard extends View {
       // Another copy can write while the reads run, so merge into the current values.
       if (this.closed) return;
       const live = new Set(items.map((item) => item.address));
-      const merged = pruneScreens({ ...normalizeScreens(shared(SCREENS_KEY)), ...screenUpdates }, live);
-      const screenCount = Object.keys(screenUpdates).length;
-      if (merged.changed || screenCount > 0) setShared(SCREENS_KEY, merged.screens);
+      const nextScreens = mergeScreens(normalizeScreens(shared(SCREENS_KEY)), screenUpdates, live);
+      if (nextScreens.write) setShared(SCREENS_KEY, nextScreens.screens);
 
       const used = new Set(folders.map((item) => item.folder));
-      const currentDiffs = normalizeDiffs(shared(DIFFS_KEY));
-      const nextDiffs = {};
-      for (const [folder, entry] of Object.entries({ ...currentDiffs, ...diffUpdates })) {
-        if (used.has(folder)) nextDiffs[folder] = entry;
-      }
-      const dropped = Object.keys(currentDiffs).some((folder) => !used.has(folder));
-      const diffCount = Object.keys(diffUpdates).length;
-      if (dropped || diffCount > 0) setShared(DIFFS_KEY, nextDiffs);
+      const nextDiffs = mergeDiffs(normalizeDiffs(shared(DIFFS_KEY)), diffUpdates, used);
+      if (nextDiffs.write) setShared(DIFFS_KEY, nextDiffs.diffs);
     } finally {
       const again = this.gate.finish();
       if (again) this.startReads(cx);
@@ -273,24 +262,20 @@ export default class AgentsBoard extends View {
         } catch {
           reply = null;
         }
-        const entry = screenEntry(reply, "waiting", true, Date.now());
-        if (entry === null) {
-          notify({ title: "Could not read the agent", body: "Overview did not answer. Open the agent and answer there.", level: "error" });
-          return;
-        }
-        const key = answerKey(shown, entry.parsed, index);
-        if (key === null) {
-          notify({ title: "The prompt changed", body: "Overview did not answer. Look at the card again.", level: "warning" });
+        const plan = answerPlan(shown, reply, index);
+        if (plan.key === null) {
+          notify(plan.notice);
           return;
         }
         let sent = null;
         try {
-          sent = await hc(["keys", address, key]);
+          sent = await hc(["keys", address, plan.key]);
         } catch {
           sent = null;
         }
-        if (sent?.code !== 0) {
-          notify({ title: "Could not answer the agent", body: "Open the agent and answer there.", level: "error" });
+        const failed = sentNotice(sent);
+        if (failed !== null) {
+          notify(failed);
           return;
         }
         await cx.sleep(ANSWER_HOLD_MS);
