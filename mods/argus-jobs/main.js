@@ -485,14 +485,20 @@ export default class Jobs extends View {
     this.key = typeof given.key === "string" ? given.key : null;
     this.waiting = given.state === "waiting";
     this.reported = false;
+    this.armed = false;
     if (checking() || this.path === null) return;
     this.loadResult(cx);
     // Reports unsaved edits to the board, which has no other way to learn of them.
-    cx.timer.every(DIRTY_TICK, () => this.reportDirty(this.isDirty()));
+    cx.timer.every(DIRTY_TICK, () => {
+      const dirty = this.isDirty();
+      if (!dirty) this.armed = false;
+      this.reportDirty(dirty);
+    });
   }
 
   /** Reads the result file into the editor. */
   loadResult(cx) {
+    this.armed = false;
     cx.spawn(async (cx) => {
       await cx.sleep(0);
       try {
@@ -514,6 +520,7 @@ export default class Jobs extends View {
     if (this.editor === null || this.saving) return;
     const text = this.editor.value();
     const expected = this.base;
+    this.armed = false;
     this.saving = true;
     cx.notify();
     cx.spawn(async (cx) => {
@@ -537,6 +544,16 @@ export default class Jobs extends View {
     });
   }
 
+  /** Reload drops unsaved edits, so the first click on a dirty editor asks and the second reloads. */
+  reloadClick(cx) {
+    if (this.isDirty() && !this.armed) {
+      this.armed = true;
+      cx.notify();
+      return;
+    }
+    this.loadResult(cx);
+  }
+
   renderResult(t) {
     const font = settings();
     // The path from the job folder on, so the title keeps its room.
@@ -557,9 +574,9 @@ export default class Jobs extends View {
       .child(body)
       .child(
         footer(t)
-          .child(div().flex_1().min_w(0).text_size(12).text_color(t.dim).whitespace_normal().child(this.editor === null ? "" : dirty ? "Unsaved changes" : (this.status ?? "")))
+          .child(div().flex_1().min_w(0).text_size(12).text_color(t.dim).whitespace_normal().child(this.editor === null ? "" : dirty ? (this.armed ? "Unsaved changes. Click Reload again to drop them." : "Unsaved changes") : (this.status ?? "")))
           .child(button(t, "result-close", "Close", () => closeOverlay(props()?.overlay)))
-          .child(button(t, "result-reload", "Reload", (_e, cx) => this.loadResult(cx), { enabled: !this.saving && !dirty }))
+          .child(button(t, "result-reload", "Reload", (_e, cx) => this.reloadClick(cx), { enabled: !this.saving }))
           .child(button(t, "result-save", this.saving ? "Saving…" : "Save", (_e, cx) => this.saveResult(cx), { primary: true, enabled: this.editor !== null && !this.saving })),
       );
   }
