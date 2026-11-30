@@ -303,9 +303,13 @@ function chips(t, r, { branch, job, diff, pr }) {
   return out;
 }
 
-/** The job and step that an agent runs for the Jobs mod. */
+/** The job and step that an agent runs for the Jobs mod. A long job name truncates; the step id always shows. */
 function jobChip(t, r, job) {
-  return chip(t, `job-${r.address}`, div().min_w(0).truncate().child(`${job.job} · ${job.step}`), t.muted).flex_shrink(1).min_w(0);
+  const text = h_flex()
+    .min_w(0)
+    .child(div().min_w(0).truncate().child(job.job))
+    .child(div().flex_none().child(` · ${job.step}`));
+  return chip(t, `job-${r.address}`, text, t.muted).flex_shrink(1).min_w(0);
 }
 
 /** The person's last prompt on one line, with a "›" mark. */
