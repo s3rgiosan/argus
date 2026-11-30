@@ -302,7 +302,7 @@ export default class Jobs extends View {
     cx.spawn(async (cx) => {
       await cx.sleep(0);
       try {
-        const read = jobTemplates(await readTextFile(`${appHome()}/argus.json`));
+        const read = jobTemplates(await readTextFile(`${appHome()}/argus.json`), home());
         this.templates = read.templates;
         this.templateError = read.error;
       } catch (error) {
