@@ -51,7 +51,7 @@ test("parseRun gives the address, or the error", () => {
   assert.deepEqual(parseRun({ code: 2, stdout: "", stderr: "" }), { error: "hc run exited with 2" });
 });
 
-test("adopt finds the live agent of a step's attempt by its labels", () => {
+test("adopt finds the terminal of a step's attempt by its labels, the live agent first", () => {
   const labels = (job, step, attempt) => ({ "argus.job": job, "argus.step": step, "argus.try": String(attempt) });
   const terminals = [
     { address: "t1", state: "live", labels: labels("j1", "plan", 0), program: { shell: false } },
@@ -65,10 +65,12 @@ test("adopt finds the live agent of a step's attempt by its labels", () => {
   assert.equal(adopt(terminals, "j1", "api", 0), "t4");
   assert.equal(adopt(terminals, "j1", "plan", 0), "t1");
   assert.equal(adopt(terminals, "j1", "plan", 1), null);
-  assert.equal(adopt(terminals, "j1", "ui", 0), null);
+  assert.equal(adopt(terminals, "j1", "ui", 0), "t6");
   assert.equal(adopt(terminals, "j1", "review", 0), null);
   assert.equal(adopt(terminals, "j1", "review", 1), "t7");
   assert.equal(adopt(null, "j1", "api", 0), null);
+  // The agent of this attempt exited, so its result can be there already.
+  assert.equal(adopt(terminals.filter((entry) => entry.address !== "t4"), "j1", "api", 0), "t2");
 });
 
 test("argvFor picks the agent, or the agent of an account", () => {

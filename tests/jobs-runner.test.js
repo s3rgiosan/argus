@@ -253,3 +253,16 @@ test("startStep adds the worktree on the step's branch when a failed start left 
   assert.equal(next.steps.api.state, "running");
   assert.equal(next.steps.api.folder, WT);
 });
+
+test("startStep after a restart adopts the exited agent of the attempt, so its result stays and no second agent runs", async () => {
+  const shell = [{ address: "t5", state: "live", labels: { "argus.job": "j1", "argus.step": "plan", "argus.try": "0" }, program: { shell: true } }];
+  const { io, calls, store } = fakes({ live: shell, files: { [`${REPO}/.argus-job/j1/plan.md`]: "The plan.\nDONE::j1/plan\n" } });
+  const job = makeJob();
+  const starting = { ...job, steps: { ...job.steps, plan: { ...job.steps.plan, state: "starting" } } };
+  const next = await createRunner(io).startStep(starting, "plan", choices);
+  assert.equal(calls.hc.length, 0);
+  assert.ok(!calls.exec.some((call) => call[0] === "rm"));
+  assert.equal(store[`${REPO}/.argus-job/j1/plan.md`], "The plan.\nDONE::j1/plan\n");
+  assert.equal(next.steps.plan.state, "running");
+  assert.equal(next.steps.plan.terminal, "t5");
+});

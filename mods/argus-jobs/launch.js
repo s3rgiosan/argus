@@ -63,8 +63,9 @@ export function parseRun(reply) {
 }
 
 /**
- * The address of the live agent that this attempt of a step already started, found by its labels.
- * A shell that `--keep` left after the agent exited is not adopted.
+ * The address of the terminal that this attempt of a step already started, found by its labels. The live agent comes first.
+ * A terminal in any other state is adopted too, for example the shell that `--keep` left after the agent exited:
+ * that agent can have written its result, so `observe` reads it and the step does not start again.
  * @param {any[]} terminals `terminals()`.
  * @param {string} jobId
  * @param {string} stepId
@@ -73,14 +74,13 @@ export function parseRun(reply) {
  */
 export function adopt(terminals, jobId, stepId, attempt) {
   if (!Array.isArray(terminals)) return null;
-  const found = terminals.find(
+  const labeled = terminals.filter(
     (entry) =>
-      entry?.state === "live" &&
-      entry.program?.shell !== true &&
-      entry.labels?.["argus.job"] === jobId &&
+      entry?.labels?.["argus.job"] === jobId &&
       entry.labels?.["argus.step"] === stepId &&
       entry.labels?.["argus.try"] === String(attempt),
   );
+  const found = labeled.find((entry) => entry.state === "live" && entry.program?.shell !== true) ?? labeled[0];
   return found ? found.address : null;
 }
 
