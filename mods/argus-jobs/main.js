@@ -49,6 +49,7 @@ import { frame, header, badge, button, errorLine, fieldLabel, footer, hint, menu
 const MOD = "argus-jobs";
 const USAGE_SETTINGS_KEY = "argus-claude-usage.settings";
 const TICK = 1_000;
+const DIRTY_TICK = 500;
 // How often the board draws again, so "working · 4m" stays current.
 const CLOCK = 30_000;
 const GIT_TIMEOUT = 30_000;
@@ -58,6 +59,7 @@ const CONFIRM_WIDTH = 340;
 const CONFIRM_HEIGHT = 140;
 const RESULT_WIDTH = 640;
 const RESULT_HEIGHT = 520;
+const DIRTY_KEY = "argus-jobs.dirtyResults";
 const VIEWS = ["engine", "new", "confirm", "result"];
 
 const AGENTS_FAILED = "Herdr could not list the agents now. Open New job again.";
@@ -122,14 +124,29 @@ export default class Jobs extends View {
         break;
       default:
         if (checking()) break;
-        this.loadIcons(cx);
         cx.timer.every(CLOCK, (cx) => cx.notify());
         break;
     }
   }
 
+  /** True when the editor text differs from the file as last read or saved. */
+  isDirty() {
+    return this.editor !== null && this.editor.value() !== (this.base ?? "");
+  }
+
+  /** Writes this window's unsaved state to shared state, only when it changed. */
+  reportDirty(dirty) {
+    if (this.key === null || dirty === this.reported) return;
+    this.reported = dirty;
+    const next = { ...(shared(DIRTY_KEY) ?? {}) };
+    if (dirty) next[this.key] = true;
+    else delete next[this.key];
+    setShared(DIRTY_KEY, next);
+  }
+
   async close() {
     this.closed = true;
+    if (this.view === "result") this.reportDirty(false);
     this.editor?.release();
     this.editor = null;
     // Gives the engine lock back, so another copy can run the engine at once; a tick that runs keeps it.
@@ -217,17 +234,24 @@ export default class Jobs extends View {
       case "open":
         if (stepRun.terminal !== null) run("pane.focus", { terminal: stepRun.terminal });
         break;
-      case "result":
+      case "result": {
+        const key = `argus-jobs-result-${job.id}-${stepId}`;
+        // Herdr cannot tell whether a window key is open, so the open window reports its unsaved edits.
+        if (shared(DIRTY_KEY)?.[key]) {
+          notify({ title: "Result has unsaved changes", body: "Save or close the open result window first.", level: "warning" });
+          break;
+        }
         openOverlay({
           mod: MOD,
-          props: { view: "result", path: resultPath(stepRun.folder ?? job.folder, job.id, stepId), title: `${job.name} · ${stepId}` },
+          props: { view: "result", key, state: stepRun.state, path: resultPath(stepRun.folder ?? job.folder, job.id, stepId), title: `${job.name} · ${stepId}` },
           kind: "window",
           // One window per result, so opening another result keeps the edits of the first.
-          key: `argus-jobs-result-${job.id}-${stepId}`,
+          key,
           width: RESULT_WIDTH,
           height: RESULT_HEIGHT,
         });
         break;
+      }
       default:
         queue({ type: action, job: job.id, step: stepId });
         break;
@@ -329,7 +353,15 @@ export default class Jobs extends View {
     const folder = this.folder;
     cx.spawn(async (cx) => {
       await cx.sleep(0);
-      const head = await exec("git", headArgs(), { cwd: folder, timeout: GIT_TIMEOUT });
+      let head;
+      try {
+        head = await exec("git", headArgs(), { cwd: folder, timeout: GIT_TIMEOUT });
+      } catch (error) {
+        this.error = `Could not run git in the job folder (${message(error)})`;
+        this.starting = false;
+        if (!this.closed) cx.notify();
+        return;
+      }
       const base = head.code === 0 ? head.stdout.trim() : null;
       if (base === null && template.steps.some((step) => step.worktree)) {
         this.error = "Steps with a worktree need a git repository with a commit in the job folder.";
@@ -348,7 +380,7 @@ export default class Jobs extends View {
     const rows = this.templates.map((entry, index) =>
       menuRow(t, `template-${index}`, {
         label: entry.name,
-        count: `${entry.steps.length} steps`,
+        count: `${entry.steps.length} ${entry.steps.length === 1 ? "step" : "steps"}`,
         current: index === this.pick,
         tick: this.icon("check"),
         onClick: (_e, cx) => {
@@ -450,8 +482,13 @@ export default class Jobs extends View {
     this.base = null;
     this.status = null;
     this.saving = false;
+    this.key = typeof given.key === "string" ? given.key : null;
+    this.waiting = given.state === "waiting";
+    this.reported = false;
     if (checking() || this.path === null) return;
     this.loadResult(cx);
+    // Reports unsaved edits to the board, which has no other way to learn of them.
+    cx.timer.every(DIRTY_TICK, () => this.reportDirty(this.isDirty()));
   }
 
   /** Reads the result file into the editor. */
@@ -484,7 +521,7 @@ export default class Jobs extends View {
       try {
         await writeTextFile(this.path, text, expected);
         this.base = text;
-        this.status = "Saved. The next steps get the file as it is when you send the job on.";
+        this.status = this.waiting ? "Saved. The next steps get the file as it is when you send the job on." : "Saved.";
       } catch (error) {
         let onDisk = expected;
         try {
@@ -505,6 +542,7 @@ export default class Jobs extends View {
     // The path from the job folder on, so the title keeps its room.
     const at = this.path === null ? -1 : this.path.indexOf("/.argus-job/");
     const path = this.path === null ? "" : at >= 0 ? this.path.slice(at + 1) : tildePath(this.path, home());
+    const dirty = this.isDirty();
     const body =
       this.editor === null
         ? v_flex().flex_1().min_h(0).child(note(t, this.status ?? "Loading…"))
@@ -519,9 +557,9 @@ export default class Jobs extends View {
       .child(body)
       .child(
         footer(t)
-          .child(div().flex_1().min_w(0).text_size(12).text_color(t.dim).whitespace_normal().child(this.editor === null ? "" : (this.status ?? "")))
+          .child(div().flex_1().min_w(0).text_size(12).text_color(t.dim).whitespace_normal().child(this.editor === null ? "" : dirty ? "Unsaved changes" : (this.status ?? "")))
           .child(button(t, "result-close", "Close", () => closeOverlay(props()?.overlay)))
-          .child(button(t, "result-reload", "Reload", (_e, cx) => this.loadResult(cx), { enabled: !this.saving }))
+          .child(button(t, "result-reload", "Reload", (_e, cx) => this.loadResult(cx), { enabled: !this.saving && !dirty }))
           .child(button(t, "result-save", this.saving ? "Saving…" : "Save", (_e, cx) => this.saveResult(cx), { primary: true, enabled: this.editor !== null && !this.saving })),
       );
   }
