@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createEngine, WARM_TICKS, GONE_TICKS } from "../mods/argus-jobs/engine.js";
+import { createEngine, WARM_TICKS, GONE_TICKS, CLEAN_UP_WAIT_MS } from "../mods/argus-jobs/engine.js";
 import { newJob } from "../mods/argus-jobs/job.js";
 
 const JOBS = "argus-jobs.jobs";
@@ -37,7 +37,10 @@ const world = ({ jobs = {}, actions = [], terminals = [], read = async () => nul
       calls.reads.push(`${job.id}/${stepId}`);
       return read(job, stepId);
     },
-    killStep: (job, stepId) => calls.kills.push(job.steps[stepId].terminal),
+    killStep: (job, stepId) => {
+      calls.kills.push(job.steps[stepId].terminal);
+      return job.steps[stepId].terminal;
+    },
     cleanUp: async () => ({ removed: [], kept: [] }),
   };
   const engine = createEngine({
@@ -163,18 +166,55 @@ test("the engine names a step's tab once Herdr shows it, and saves that it did",
   assert.equal(calls.runs.length, 2);
 });
 
-test("Clean up ends the job's agents before it removes the folders", async () => {
+test("Clean up ends the job's agents and removes the folders only once every agent ended", async () => {
   const job = withStep(withStep(makeJob("j1"), "plan", { state: "done", terminal: "t1" }), "build", { state: "done", terminal: "t2" });
-  const { engine, calls } = world({ jobs: { j1: job }, actions: [{ id: "a1", type: "cleanUp", job: "j1" }], terminals: [live("t1"), live("t2")] });
+  const { engine, calls, store, state } = world({ jobs: { j1: job }, actions: [{ id: "a1", type: "cleanUp", job: "j1" }], terminals: [live("t1"), live("t2")] });
   const order = [];
-  engine.runner.killStep = (target, stepId) => order.push(`kill ${target.steps[stepId].terminal}`);
+  engine.runner.killStep = (target, stepId) => {
+    order.push(`kill ${target.steps[stepId].terminal}`);
+    return target.steps[stepId].terminal;
+  };
   engine.runner.cleanUp = async () => {
     order.push("cleanUp");
     return { removed: [], kept: [] };
   };
   await engine.tick();
+  assert.deepEqual(order, ["kill t1", "kill t2"]);
+  // Herdr still lists t2 as live on the next tick.
+  state.terminals = [live("t1", { state: "finished" }), live("t2")];
+  state.now += 1_000;
+  await engine.tick();
+  assert.deepEqual(order, ["kill t1", "kill t2"]);
+  state.terminals = [live("t1", { state: "finished" })];
+  state.now += 1_000;
+  await engine.tick();
+  assert.deepEqual(order, ["kill t1", "kill t2", "cleanUp"]);
+  assert.equal(store[JOBS].j1, undefined);
+  await engine.tick();
   assert.deepEqual(order, ["kill t1", "kill t2", "cleanUp"]);
   assert.deepEqual(calls.reports, []);
+});
+
+test("Clean up removes nothing when an agent is still live after the wait, and says so on the job", async () => {
+  const job = withStep(withStep(makeJob("j1"), "plan", { state: "done", terminal: "t1" }), "build", { state: "done", terminal: "t2", folder: "/home/test/wt/build" });
+  const { engine, store, state } = world({ jobs: { j1: job }, actions: [{ id: "a1", type: "cleanUp", job: "j1" }], terminals: [live("t1"), live("t2")] });
+  let cleaned = 0;
+  engine.runner.cleanUp = async () => {
+    cleaned += 1;
+    return { removed: [], kept: [] };
+  };
+  await engine.tick();
+  state.now += CLEAN_UP_WAIT_MS + 1;
+  await engine.tick();
+  assert.equal(cleaned, 0);
+  const note = "An agent did not end, so Clean up removed nothing";
+  assert.deepEqual(store[JOBS].j1.kept, [
+    { folder: "/home/test/example-repo", note },
+    { folder: "/home/test/wt/build", note },
+  ]);
+  state.terminals = [];
+  await engine.tick();
+  assert.equal(cleaned, 0);
 });
 
 test("Stop job before Herdr lists terminals ends a starting step's agent once it shows, for a bounded time", async () => {

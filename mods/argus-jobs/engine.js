@@ -33,6 +33,9 @@ export const ENGINE_LOCK_MS = 120_000;
 export const WARM_TICKS = 10;
 /** A step's terminal counts as gone after it is missing on this many ticks in a row. */
 export const GONE_TICKS = 3;
+/** How long Clean up waits for the agents it ended to stop. After that it removes nothing and notes it on the job. */
+export const CLEAN_UP_WAIT_MS = 10_000;
+const NOT_ENDED = "An agent did not end, so Clean up removed nothing";
 /** How long the engine keeps looking for the agent of a starting step that Stop job ended before Herdr listed it. */
 export const KILL_RETRY_MS = 60_000;
 // How long the list of agents and accounts is kept. `knownAgents()` asks the shell at most once a minute.
@@ -55,6 +58,8 @@ export function createEngine(io) {
     choices: { list: null, at: 0 },
     // The starting steps whose agent a stop could not find yet: the job as it was, the step id, and the time to give up.
     pendingKills: [],
+    // The clean ups that wait for their agents to end: the job id, the ended addresses, and the time to give up.
+    pendingCleanUps: [],
 
     /**
      * Keeps the engine lock for this copy. Returns false when another copy holds it.
@@ -113,24 +118,61 @@ export function createEngine(io) {
           continue;
         }
         next = result.jobs;
+        const addresses = [];
         for (const kill of result.kill) {
           const ended = engine.runner.killStep(before[kill.job], kill.step);
+          if (ended !== null) addresses.push(ended);
           if (ended === null && kill.terminal === null) engine.pendingKills.push({ job: before[kill.job], step: kill.step, until: io.now() + KILL_RETRY_MS });
         }
         if (result.cleanUp === null) continue;
-        const job = next[result.cleanUp];
-        try {
-          const outcome = await engine.runner.cleanUp(job);
-          if (outcome.kept.length === 0) {
-            const { [job.id]: _removed, ...rest } = next;
-            next = rest;
-          } else {
-            next = { ...next, [job.id]: { ...job, kept: outcome.kept } };
-          }
-        } catch (error) {
-          next = { ...next, [job.id]: { ...job, kept: [{ folder: job.folder, note: `Could not clean up (${message(error)})` }] } };
+        if (addresses.length === 0) {
+          next = await engine.cleanUpJob(next, result.cleanUp);
+          continue;
         }
+        // Herdr ends a terminal a moment after terminal.kill, so the folders are removed on a later tick.
+        engine.pendingCleanUps = [...engine.pendingCleanUps.filter((entry) => entry.job !== result.cleanUp), { job: result.cleanUp, addresses, until: io.now() + CLEAN_UP_WAIT_MS }];
       }
+      return next;
+    },
+
+    /** Runs the clean up of a job: drops the job when no folder was kept, else keeps the job with the kept folders. */
+    async cleanUpJob(jobs, jobId) {
+      const job = jobs[jobId];
+      try {
+        const outcome = await engine.runner.cleanUp(job);
+        if (outcome.kept.length === 0) {
+          const { [job.id]: _removed, ...rest } = jobs;
+          return rest;
+        }
+        return { ...jobs, [job.id]: { ...job, kept: outcome.kept } };
+      } catch (error) {
+        return { ...jobs, [job.id]: { ...job, kept: [{ folder: job.folder, note: `Could not clean up (${message(error)})` }] } };
+      }
+    },
+
+    /**
+     * Runs each waiting clean up once none of its ended terminals is live in `list`. When the wait runs out first,
+     * the job keeps every folder with a note, and Clean up can run again.
+     */
+    async finishCleanUps(jobs, list) {
+      let next = jobs;
+      const waiting = [];
+      for (const entry of engine.pendingCleanUps) {
+        const job = next[entry.job];
+        if (job === undefined) continue;
+        const live = entry.addresses.some((address) => list.some((terminal) => terminal?.address === address && terminal.state === "live"));
+        if (!live) {
+          next = await engine.cleanUpJob(next, entry.job);
+          continue;
+        }
+        if (io.now() <= entry.until) {
+          waiting.push(entry);
+          continue;
+        }
+        const folders = [...new Set([job.folder, ...Object.values(job.steps).map((run) => run.folder).filter((folder) => folder !== null)])];
+        next = { ...next, [job.id]: { ...job, kept: folders.map((folder) => ({ folder, note: NOT_ENDED })) } };
+      }
+      engine.pendingCleanUps = waiting;
       return next;
     },
 
@@ -215,6 +257,11 @@ export function createEngine(io) {
         if (!engine.ready) {
           if (list.length === 0 && engine.ticks < WARM_TICKS) return;
           engine.ready = true;
+        }
+        if (engine.pendingCleanUps.length > 0) {
+          jobs = await engine.finishCleanUps(jobs, list);
+          engine.save(jobs);
+          if (!engine.keepLock()) return;
         }
         await engine.settleJobs(jobs, list);
         if (!engine.keepLock()) return;
