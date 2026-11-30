@@ -27,6 +27,7 @@ import {
   screenChanged,
   mergeScreens,
   mergeDiffs,
+  readsNeeded,
 } from "../mods/argus-agents/details.js";
 
 const NOW = 1_900_000_000_000;
@@ -352,4 +353,16 @@ test("mergeDiffs keeps a write of another copy and drops folders no card uses", 
   assert.equal(got.write, true);
   assert.equal(mergeDiffs({ "/home/test/a": d(1) }, {}, new Set(["/home/test/a"])).write, false);
   assert.equal(mergeDiffs({ "/home/test/old": d(1) }, {}, new Set()).write, true);
+});
+
+test("readsNeeded runs the loop for due reads or for dead entries only", () => {
+  const live = new Set(["a"]);
+  const used = new Set(["/home/test/a"]);
+  const screens = { a: entry(1, "waiting") };
+  const diffs = { "/home/test/a": { at: 1, none: true } };
+  assert.equal(readsNeeded([], [], screens, diffs, live, used), false);
+  assert.equal(readsNeeded([{ address: "a", kind: "waiting", claude: true }], [], screens, diffs, live, used), true);
+  assert.equal(readsNeeded([], ["/home/test/a"], screens, diffs, live, used), true);
+  assert.equal(readsNeeded([], [], { ...screens, gone: entry(1, "waiting") }, diffs, live, used), true);
+  assert.equal(readsNeeded([], [], screens, { ...diffs, "/home/test/old": { at: 1, none: true } }, live, used), true);
 });

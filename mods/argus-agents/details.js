@@ -299,6 +299,22 @@ export function mergeDiffs(current, updates, used) {
 }
 
 /**
+ * Tells if the read loop has work: a screen or a diff is due, or a stored
+ * screen or diff belongs to an address or a folder that is gone.
+ * @param {unknown[]} reads The due screens.
+ * @param {string[]} folderList The due diffs.
+ * @param {Screens} screens
+ * @param {Record<string, {at: number}>} diffs
+ * @param {Set<string>} live
+ * @param {Set<string>} used
+ * @returns {boolean}
+ */
+export function readsNeeded(reads, folderList, screens, diffs, live, used) {
+  if (reads.length > 0 || folderList.length > 0) return true;
+  return mergeScreens(screens, {}, live).write || mergeDiffs(diffs, {}, used).write;
+}
+
+/**
  * Tells if two diff entries show the same numbers, or if both show none.
  * @param {{none?: boolean, added?: number, deleted?: number, files?: number}} a
  * @param {{none?: boolean, added?: number, deleted?: number, files?: number}} b

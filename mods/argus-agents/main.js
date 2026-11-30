@@ -36,6 +36,7 @@ import {
   screenChanged,
   mergeScreens,
   mergeDiffs,
+  readsNeeded,
   shownParsed,
   placeOf,
   diffFolders,
@@ -191,7 +192,10 @@ export default class AgentsBoard extends View {
       const folders = diffFolders(sections, placeOf(list, spaces(), panes()));
       const reads = dueReads(sections, screens, this.readAt, now);
       const folderList = dueDiffs(folders, diffs, this.diffAt, now);
-      if (reads.length === 0 && folderList.length === 0) return;
+      const live = new Set(items.map((item) => item.address));
+      const used = new Set(folders.map((item) => item.folder));
+      // With nothing due, the loop still runs once to drop dead entries.
+      if (!readsNeeded(reads, folderList, screens, diffs, live, used)) return;
       if (!this.keepLock()) return;
 
       const since = newestChange(sections);
@@ -230,11 +234,9 @@ export default class AgentsBoard extends View {
 
       // Another copy can write while the reads run, so merge into the current values.
       if (this.closed) return;
-      const live = new Set(items.map((item) => item.address));
       const nextScreens = mergeScreens(normalizeScreens(shared(SCREENS_KEY)), screenUpdates, live);
       if (nextScreens.write) setShared(SCREENS_KEY, nextScreens.screens);
 
-      const used = new Set(folders.map((item) => item.folder));
       const nextDiffs = mergeDiffs(normalizeDiffs(shared(DIFFS_KEY)), diffUpdates, used);
       if (nextDiffs.write) setShared(DIFFS_KEY, nextDiffs.diffs);
     } finally {
