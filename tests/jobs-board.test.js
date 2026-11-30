@@ -116,13 +116,14 @@ test("applyAction runs the step and job actions, and leaves unknown jobs alone",
   assert.deepEqual(applyAction(jobs, { id: "a3", type: "send", job: "j9", step: "plan" }, NOW, null).jobs, jobs);
 });
 
-test("applyAction stop ends every agent of the job, so Clean up never removes a folder under an open agent", () => {
+test("applyAction stop ends every agent of the job, also the one a starting step can have, so Clean up never removes a folder under an open agent", () => {
   const job = withSteps(make("j1"), { plan: { state: "done", terminal: "t1" }, api: { state: "running", terminal: "t2" }, ui: { state: "starting", terminal: null }, review: { state: "needs-you", terminal: "t4" } });
   const result = applyAction({ j1: job }, { id: "a1", type: "stop", job: "j1" }, NOW, null);
   assert.equal(result.jobs.j1.stopped, true);
   assert.deepEqual(result.kill, [
     { job: "j1", step: "plan", terminal: "t1" },
     { job: "j1", step: "api", terminal: "t2" },
+    { job: "j1", step: "ui", terminal: null },
     { job: "j1", step: "review", terminal: "t4" },
   ]);
 });

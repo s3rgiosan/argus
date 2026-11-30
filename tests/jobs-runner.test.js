@@ -266,3 +266,18 @@ test("startStep after a restart adopts the exited agent of the attempt, so its r
   assert.equal(next.steps.plan.state, "running");
   assert.equal(next.steps.plan.terminal, "t5");
 });
+
+test("killStep of a starting step ends the labeled terminal of its attempt", () => {
+  const labels = (attempt) => ({ "argus.job": "j1", "argus.step": "api", "argus.try": String(attempt) });
+  const live = [
+    { address: "t7", state: "live", labels: labels(0), program: { shell: false } },
+    { address: "t8", state: "live", labels: labels(1), program: { shell: false } },
+  ];
+  const { io, calls } = fakes({ live });
+  const job = afterPlan(makeJob());
+  const starting = { ...job, steps: { ...job.steps, api: { ...job.steps.api, state: "starting", attempt: 1 } } };
+  createRunner(io).killStep(starting, "api");
+  const pending = { ...job, steps: { ...job.steps, api: { ...job.steps.api, attempt: 1 } } };
+  createRunner(io).killStep(pending, "api");
+  assert.deepEqual(calls.run, [["terminal.kill", { terminal: "t8" }]]);
+});

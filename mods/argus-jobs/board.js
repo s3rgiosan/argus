@@ -134,9 +134,11 @@ export function queueAction(value, action) {
 
 const ACTIONS = { send, pause, resume, markDone };
 
-// The agents of a job's steps that are still listed, to end them.
+// The agents of a job's steps, to end them. A starting step has no terminal yet, but its agent can run, so the runner finds it by its labels.
 const terminalsOf = (job, ids) =>
-  ids.filter((step) => job.steps[step].terminal !== null).map((step) => ({ job: job.id, step, terminal: job.steps[step].terminal }));
+  ids
+    .filter((step) => job.steps[step].terminal !== null || job.steps[step].state === "starting")
+    .map((step) => ({ job: job.id, step, terminal: job.steps[step].terminal }));
 
 /**
  * Applies one action of the person to the jobs. Returns the terminals to end (Stop job and Clean up end every agent of the job;
@@ -145,7 +147,7 @@ const terminalsOf = (job, ids) =>
  * @param {Action} action
  * @param {number} now
  * @param {{jobId: string, ids: (prefix: "sp"|"tb") => string} | null} fresh The ids of a new job.
- * @returns {{jobs: Record<string, Job>, kill: {job: string, step: string, terminal: string}[], cleanUp: string|null}}
+ * @returns {{jobs: Record<string, Job>, kill: {job: string, step: string, terminal: string|null}[], cleanUp: string|null}}
  */
 export function applyAction(jobs, action, now, fresh) {
   const none = { jobs, kill: [], cleanUp: null };
