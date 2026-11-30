@@ -169,13 +169,16 @@ export function createRunner(io) {
 
     /**
      * Ends the terminal of a step. A starting step has no terminal yet after a restart, so its attempt's labeled terminal is ended.
+     * Returns the address it ended, or null when it found none.
      * @param {Job} job
      * @param {string} stepId
+     * @returns {string|null}
      */
     killStep(job, stepId) {
       const run = job.steps[stepId];
       const terminal = run.terminal ?? (run.state === "starting" ? adopt(io.terminals(), job.id, stepId, run.attempt) : null);
       if (terminal !== null) io.run("terminal.kill", { terminal });
+      return terminal;
     },
 
     /**

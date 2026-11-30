@@ -276,9 +276,9 @@ test("killStep of a starting step ends the labeled terminal of its attempt", () 
   const { io, calls } = fakes({ live });
   const job = afterPlan(makeJob());
   const starting = { ...job, steps: { ...job.steps, api: { ...job.steps.api, state: "starting", attempt: 1 } } };
-  createRunner(io).killStep(starting, "api");
+  assert.equal(createRunner(io).killStep(starting, "api"), "t8");
   const pending = { ...job, steps: { ...job.steps, api: { ...job.steps.api, attempt: 1 } } };
-  createRunner(io).killStep(pending, "api");
+  assert.equal(createRunner(io).killStep(pending, "api"), null);
   assert.deepEqual(calls.run, [["terminal.kill", { terminal: "t8" }]]);
 });
 

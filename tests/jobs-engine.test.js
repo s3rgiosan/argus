@@ -176,3 +176,34 @@ test("Clean up ends the job's agents before it removes the folders", async () =>
   assert.deepEqual(order, ["kill t1", "kill t2", "cleanUp"]);
   assert.deepEqual(calls.reports, []);
 });
+
+test("Stop job before Herdr lists terminals ends a starting step's agent once it shows, for a bounded time", async () => {
+  const job = withStep(makeJob("j1"), "plan", { state: "starting", terminal: null });
+  const { engine, state } = world({ jobs: { j1: job }, actions: [{ id: "a1", type: "stop", job: "j1" }] });
+  const tries = [];
+  engine.runner.killStep = (target, stepId) => {
+    tries.push(`${target.steps[stepId].state}/${stepId}`);
+    return state.terminals.length > 0 ? state.terminals[0].address : null;
+  };
+  await engine.tick();
+  assert.deepEqual(tries, ["starting/plan"]);
+  await engine.tick();
+  assert.deepEqual(tries, ["starting/plan", "starting/plan"]);
+  state.terminals = [live("t7", { labels: { "argus.job": "j1", "argus.step": "plan", "argus.try": "0" } })];
+  await engine.tick();
+  assert.equal(tries.length, 3);
+  await engine.tick();
+  assert.equal(tries.length, 3);
+
+  const late = world({ jobs: { j1: job }, actions: [{ id: "a1", type: "stop", job: "j1" }] });
+  let count = 0;
+  late.engine.runner.killStep = () => {
+    count += 1;
+    return null;
+  };
+  await late.engine.tick();
+  late.state.now += 10 * 60_000;
+  await late.engine.tick();
+  await late.engine.tick();
+  assert.equal(count, 1);
+});

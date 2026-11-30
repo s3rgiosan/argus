@@ -33,6 +33,8 @@ export const ENGINE_LOCK_MS = 120_000;
 export const WARM_TICKS = 10;
 /** A step's terminal counts as gone after it is missing on this many ticks in a row. */
 export const GONE_TICKS = 3;
+/** How long the engine keeps looking for the agent of a starting step that Stop job ended before Herdr listed it. */
+export const KILL_RETRY_MS = 60_000;
 // How long the list of agents and accounts is kept. `knownAgents()` asks the shell at most once a minute.
 const CHOICES_MS = 60_000;
 
@@ -51,6 +53,8 @@ export function createEngine(io) {
     // How many ticks in a row each step terminal was missing, by address.
     missing: new Map(),
     choices: { list: null, at: 0 },
+    // The starting steps whose agent a stop could not find yet: the job as it was, the step id, and the time to give up.
+    pendingKills: [],
 
     /**
      * Keeps the engine lock for this copy. Returns false when another copy holds it.
@@ -109,7 +113,10 @@ export function createEngine(io) {
           continue;
         }
         next = result.jobs;
-        for (const kill of result.kill) engine.runner.killStep(before[kill.job], kill.step);
+        for (const kill of result.kill) {
+          const ended = engine.runner.killStep(before[kill.job], kill.step);
+          if (ended === null && kill.terminal === null) engine.pendingKills.push({ job: before[kill.job], step: kill.step, until: io.now() + KILL_RETRY_MS });
+        }
         if (result.cleanUp === null) continue;
         const job = next[result.cleanUp];
         try {
@@ -125,6 +132,12 @@ export function createEngine(io) {
         }
       }
       return next;
+    },
+
+    /** Ends the agents that a stop could not find, once Herdr lists them. An entry is dropped when its agent ends or its time runs out. */
+    retryKills() {
+      const now = io.now();
+      engine.pendingKills = engine.pendingKills.filter((entry) => now <= entry.until && engine.runner.killStep(entry.job, entry.step) === null);
     },
 
     /**
@@ -193,8 +206,11 @@ export function createEngine(io) {
       try {
         if (!engine.keepLock()) return;
         engine.ticks += 1;
+        const waiting = engine.pendingKills.length > 0;
         let jobs = await engine.applyActions(normalizeJobs(io.getShared(JOBS_KEY)));
         engine.save(jobs);
+        // The stops of this tick tried once already.
+        if (waiting) engine.retryKills();
         const list = io.terminals();
         if (!engine.ready) {
           if (list.length === 0 && engine.ticks < WARM_TICKS) return;
