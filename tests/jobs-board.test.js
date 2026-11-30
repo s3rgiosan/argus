@@ -152,3 +152,16 @@ test("applyAction cleanUp asks for a clean up only of a done or stopped job", ()
   const stopped = { ...running, stopped: true };
   assert.equal(applyAction({ j1: stopped }, { id: "a1", type: "cleanUp", job: "j1" }, NOW, null).cleanUp, "j1");
 });
+
+test("after a clean up that kept a worktree, Open result shows only for the steps in a kept folder", () => {
+  const job = withSteps(make("j1"), {
+    plan: { state: "done", terminal: "t1", folder: "/home/test/example-repo" },
+    api: { state: "done", terminal: "t2", folder: "/home/test/wt/api" },
+    ui: { state: "done", terminal: "t3", folder: "/home/test/wt/ui" },
+  });
+  const cleaned = { ...job, stopped: true, kept: [{ folder: "/home/test/wt/api", note: "Has uncommitted changes, kept" }] };
+  assert.deepEqual(actionsFor(cleaned, "api"), ["open", "result"]);
+  assert.deepEqual(actionsFor(cleaned, "ui"), ["open"]);
+  assert.deepEqual(actionsFor(cleaned, "plan"), ["open"]);
+  assert.deepEqual(actionsFor(job, "ui"), ["open", "result"]);
+});
