@@ -352,8 +352,12 @@ const isClaude = (row) => row?.app === "claude-code" || row?.program?.key === "c
  * is not waiting takes its first waiting kid. A parent that is not waiting or
  * failed then takes its first failed kid. The row then shows the kid's `kind`
  * and `since`, and `urgent` names the kid. `read` is the address whose screen
- * the card shows, and `claude` tells if that agent is Claude Code. The
- * parent's own hold snoozes the row only when no kid raised it.
+ * the card shows, and `claude` tells if that agent is Claude Code.
+ *
+ * When no kid raised the row, a kid that a hold keeps from a raise puts the
+ * row in `snoozed` with that kid's `kind`, `since` and `until`. Else the
+ * parent's own hold snoozes the row. A snoozed row gets `held`, the address
+ * of the hold that snoozes it.
  */
 export function buildSections(rows, track, holds, now) {
   const sections = { waiting: [], failed: [], finished: [], working: [], idle: [], older: [], snoozed: [] };
@@ -376,28 +380,37 @@ export function buildSections(rows, track, holds, now) {
     let kind = entry.s;
     let since = entry.at;
     let urgent = null;
+    let heldKid = null;
     if (kind !== "waiting") {
-      const raised = (want) =>
+      // The first kid in state `want` whose hold is active (`held`) or not.
+      const pick = (want, held) =>
         kids.find((kid) => {
           const kidEntry = track[kid.address];
-          return kidEntry?.s === want && !holdActive(holds[kid.address], kidEntry, now);
+          return kidEntry?.s === want && holdActive(holds[kid.address], kidEntry, now) === held;
         });
-      const kid = raised("waiting") ?? (kind === "failed" ? undefined : raised("failed"));
-      if (kid) {
-        const kidEntry = track[kid.address];
+      const first = (held) => pick("waiting", held) ?? (kind === "failed" ? undefined : pick("failed", held));
+      const kid = first(false);
+      if (kid) urgent = { address: kid.address, pane: kid.pane ?? null, peek: Boolean(kid.peek) };
+      else heldKid = first(true) ?? null;
+      const shownKid = kid ?? heldKid;
+      if (shownKid) {
+        const kidEntry = track[shownKid.address];
         kind = kidEntry.s;
         since = kidEntry.at;
-        urgent = { address: kid.address, pane: kid.pane ?? null, peek: Boolean(kid.peek) };
       }
     }
     const read = urgent?.address ?? row.address;
     const shown = { ...row, kind, since, kids: words, urgent, read, claude: isClaude(byAddress.get(read)) };
+    if (heldKid) {
+      sections.snoozed.push({ ...shown, until: holds[heldKid.address].until, held: heldKid.address });
+      continue;
+    }
     if (kind === "working" || kind === "idle") {
       sections[kind].push(shown);
       continue;
     }
     const hold = holds[row.address];
-    if (urgent === null && holdActive(hold, entry, now)) sections.snoozed.push({ ...shown, until: hold.until });
+    if (urgent === null && holdActive(hold, entry, now)) sections.snoozed.push({ ...shown, until: hold.until, held: row.address });
     else if (kind === "finished" && now - since > OLDER_MS) sections.older.push(shown);
     else sections[kind].push(shown);
   }
@@ -461,13 +474,14 @@ export function boardSummary(working, waited) {
 }
 
 /**
- * The address that the snooze or reopen button of a row acts on. A raised
- * row gives the address of its urgent sub-agent, so the snooze lowers the
- * parent to its own kind. Another row gives its own address. A snoozed row
- * is never raised, so Reopen acts on the row's own hold.
+ * The address that the snooze or reopen button of a row acts on. A snoozed
+ * row gives `held`, the address of its hold, so Reopen removes that hold. A
+ * raised row gives the address of its urgent sub-agent, so the snooze is for
+ * the sub-agent. Another row gives its own address.
  *
- * @param {{ address: string, urgent?: { address: string } | null }} row
+ * @param {{ address: string, urgent?: { address: string } | null, until?: number | null, held?: string }} row
  */
 export function holdTarget(row) {
+  if (row.until !== undefined) return row.held ?? row.address;
   return row.urgent?.address ?? row.address;
 }
