@@ -23,7 +23,9 @@ const makeJob = () => {
 const afterPlan = (job) => ({ ...job, steps: { ...job.steps, plan: { ...job.steps.plan, state: "done", folder: REPO, terminal: "t1", startedAt: NOW } } });
 
 // Fake Herdr functions that record every call. `replies` maps "git <arg> <arg>", "git <arg>" or "hc" to a reply.
-const fakes = ({ files = {}, replies = {}, live = [] } = {}) => {
+// No step branch exists unless a test gives a reply for "git rev-parse --verify".
+const fakes = ({ files = {}, replies: given = {}, live = [] } = {}) => {
+  const replies = { "git rev-parse --verify": { code: 1, stdout: "", stderr: "" }, ...given };
   const calls = { exec: [], hc: [], run: [], writes: [], beats: 0 };
   const store = { ...files };
   const ok = { code: 0, stdout: "", stderr: "" };
@@ -70,6 +72,7 @@ test("startStep for a worktree step makes the worktree, the exclude line and the
   const folder = "/home/test/wt/example-repo/argus-job-example-job-j1-api";
   assert.deepEqual(git(calls), [
     ["worktree", "list", "--porcelain", REPO],
+    ["rev-parse", "--verify", "--quiet", "refs/heads/argus-job/example-job-j1/api", REPO],
     ["worktree", "add", "-b", "argus-job/example-job-j1/api", folder, "abc123", REPO],
     ["rev-parse", "--git-common-dir", folder],
   ]);
@@ -240,4 +243,13 @@ test("startStep reuses the worktree on the step's branch at the path git lists, 
   assert.ok(!git(calls).some((call) => call[1] === "add"));
   assert.equal(next.steps.api.state, "running");
   assert.equal(next.steps.api.folder, listed);
+});
+
+test("startStep adds the worktree on the step's branch when a failed start left the branch with no worktree", async () => {
+  const { io, calls } = fakes({ replies: { "git rev-parse --verify": { code: 0, stdout: "def456\n", stderr: "" } } });
+  const next = await createRunner(io).startStep({ ...afterPlan(makeJob()), base: null }, "api", choices);
+  const adds = git(calls).filter((call) => call[0] === "worktree" && call[1] === "add");
+  assert.deepEqual(adds, [["worktree", "add", WT, "argus-job/example-job-j1/api", REPO]]);
+  assert.equal(next.steps.api.state, "running");
+  assert.equal(next.steps.api.folder, WT);
 });

@@ -129,6 +129,11 @@ export function worktreeAddArgs(path, branch, base) {
   return ["worktree", "add", "-b", branch, path, base];
 }
 
+/** Makes a worktree on a branch that exists already. */
+export function worktreeCheckoutArgs(path, branch) {
+  return ["worktree", "add", path, branch];
+}
+
 /** Removes a worktree. Git refuses when it has changes, so the work stays. */
 export function worktreeRemoveArgs(path) {
   return ["worktree", "remove", path];

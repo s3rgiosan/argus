@@ -2,8 +2,8 @@
 // `io`, so Node can test it with fakes.
 
 import { branchFor, inputPath, jobFolderPath, resultPath, stepMessage } from "./job.js";
-import { adopt, argvFor, commonDirArgs, excludeText, parseRun, removeRefused, runArgs, worktreeAddArgs, worktreeRemoveArgs } from "./launch.js";
-import { findWorktree, gitError, worktreeListArgs, worktreePath, worktreeRoot } from "./worktree.js";
+import { adopt, argvFor, commonDirArgs, excludeText, parseRun, removeRefused, runArgs, worktreeAddArgs, worktreeCheckoutArgs, worktreeRemoveArgs } from "./launch.js";
+import { findWorktree, gitError, tipArgs, worktreeListArgs, worktreePath, worktreeRoot } from "./worktree.js";
 
 /** @typedef {import("./job.js").Job} Job */
 /** @typedef {import("./agent-choices.js").Choice} Choice */
@@ -127,8 +127,11 @@ export function createRunner(io) {
         const argv = argvFor(step, choices, io.home);
         if (argv === null) return failed(`No installed agent ${step.agent}`);
         if (place.fresh) {
-          if (job.base === null) return failed("The job folder is not a git repository");
-          const added = await git(worktreeAddArgs(folder, branch, job.base), job.folder);
+          // A start can fail after git made the branch. No worktree holds that branch, so the worktree is added on it.
+          const branchExists = (await git(tipArgs(branch), job.folder)).code === 0;
+          if (!branchExists && job.base === null) return failed("The job folder is not a git repository");
+          const args = branchExists ? worktreeCheckoutArgs(folder, branch) : worktreeAddArgs(folder, branch, job.base);
+          const added = await git(args, job.folder);
           if (added.code !== 0) return failed(gitError(added));
         }
         known = withRun(job, stepId, { folder, branch });
