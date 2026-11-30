@@ -20,7 +20,7 @@ A Herdr panel of the agents that need the person: a card for each agent that wai
 - Detail: the tab name when someone named the tab (a name that is not only digits), else the agent's title without what Herdr's agents list drops before it (a status glyph or spinner, a "[ ! ] " or "[ . ] " mark, and the marks ✋ and ⏳; another leading emoji stays), else the program name.
 - Folds after the sections: `foldTitle` "Idle · n", "Older · n" and "Snoozed · n" (chevron left of the label, 11.5 px medium `dim`), all closed when the mod starts, kept in the instance as a set of open keys; a click opens or closes one. Their rows use the dot color of their own kind (`idle`, `done`, ...). Idle rows and Working lines show no snooze button. Snoozed rows show "Until 18:00", "Until Thu 09:00" or "Until it changes" in place of the time, and their name at `muted`.
 - Snooze popup: `openOverlay({ mod: "argus-agents", props: { view: "snooze", address }, kind: "popup", width: 250, height })` (the width of Herdr's new-tab menu, so "Tomorrow morning" shows in full next to its wake time), as tall as its four rows (`menuHeight`). Herdr's menu metrics (`menuRow`, 31 px rows, 5 px around): "1 hour", "3 hours", "Tomorrow morning", "Until it changes", each with its wake time at 11 px `dim` ("11:00", "Thu 09:00").
-- Icons: chevron-down, chevron-right, check and clock load from Herdr's `mods/workspace-chrome/` when it has them (probed once in `init`); bot, undo-2, square and the fallbacks are the Lucide copies in `icons/`.
+- Icons: chevron-down, chevron-right, check, clock and square load from Herdr's `mods/workspace-chrome/` when it has them (probed once in `init`); bot, undo-2 and the fallbacks are the Lucide copies in `icons/`.
 
 ## How it behaves
 
