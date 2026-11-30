@@ -311,3 +311,8 @@ test("normalizeJobs fills the newer fields of an older job, and drops a job whos
   assert.deepEqual(normalizeJobs({ j1: old }).j1, job);
   assert.deepEqual(normalizeJobs({ j1: { ...job, folder: "relative/repo" } }), {});
 });
+
+test("retry refuses a step of a job that clean up ran on", () => {
+  const job = { ...stop(withSteps(make(), { plan: "done", api: "running" }), NOW), kept: [{ folder: "/home/test/wt/api", note: "Has uncommitted changes, kept" }] };
+  assert.equal(retry(job, "api", NOW), job);
+});

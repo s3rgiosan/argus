@@ -235,10 +235,12 @@ export function stop(job, now) {
   return next;
 }
 
-/** Starts a step again with a new agent. A worktree step keeps its folder and branch. */
+/** Starts a step again with a new agent. A worktree step keeps its folder and branch. After a clean up, no step starts again. */
 export function retry(job, stepId, now) {
   const state = job.steps[stepId]?.state;
   if (state !== "needs-you" && state !== "failed" && state !== "stopped") return job;
+  // Clean up removed the worktrees and the result files that a new attempt needs.
+  if (job.kept.length > 0) return job;
   const attempt = job.steps[stepId].attempt + 1;
   return { ...withRun(job, stepId, { state: "pending", terminal: null, startedAt: null, endedAt: null, checkedTurn: 0, note: null, attempt }), stopped: false };
 }

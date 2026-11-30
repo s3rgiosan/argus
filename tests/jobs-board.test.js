@@ -165,3 +165,18 @@ test("after a clean up that kept a worktree, Open result shows only for the step
   assert.deepEqual(actionsFor(cleaned, "plan"), ["open"]);
   assert.deepEqual(actionsFor(job, "ui"), ["open", "result"]);
 });
+
+test("after a clean up, no step offers or takes Retry step", () => {
+  const job = withSteps(make("j1"), {
+    plan: { state: "done", terminal: "t1", folder: "/home/test/example-repo" },
+    api: { state: "stopped", terminal: "t2", folder: "/home/test/wt/api" },
+    ui: { state: "failed", terminal: null, folder: "/home/test/wt/ui" },
+  });
+  const cleaned = { ...job, stopped: true, kept: [{ folder: "/home/test/wt/api", note: "Has uncommitted changes, kept" }] };
+  assert.ok(!actionsFor(cleaned, "api").includes("retry"));
+  assert.ok(!actionsFor(cleaned, "ui").includes("retry"));
+  assert.ok(actionsFor({ ...job, stopped: true }, "api").includes("retry"));
+  const result = applyAction({ j1: cleaned }, { id: "a1", type: "retry", job: "j1", step: "api" }, NOW, null);
+  assert.equal(result.jobs.j1, cleaned);
+  assert.deepEqual(result.kill, []);
+});

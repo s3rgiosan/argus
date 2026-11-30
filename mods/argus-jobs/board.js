@@ -70,7 +70,7 @@ export function stepLabel(run, job, stepId, now) {
 
 /**
  * The buttons of a step: Open (its terminal), Open result, Send, Retry step and Mark done, when each fits.
- * After a clean up, Open result shows only for a step whose folder clean up kept.
+ * After a clean up, Open result shows only for a step whose folder clean up kept, and no step shows Retry step.
  * @param {Job} job
  * @param {string} stepId
  * @returns {("open"|"result"|"send"|"retry"|"markDone")[]}
@@ -83,7 +83,7 @@ export function actionsFor(job, stepId) {
   const removed = job.kept.length > 0 && !job.kept.some((entry) => entry.folder === (run.folder ?? job.folder));
   if (["waiting", "done", "needs-you"].includes(run.state) && run.terminal !== null && !removed) out.push("result");
   if (run.state === "waiting") out.push("send");
-  if (["needs-you", "failed", "stopped"].includes(run.state)) out.push("retry");
+  if (["needs-you", "failed", "stopped"].includes(run.state) && job.kept.length === 0) out.push("retry");
   if (["needs-you", "failed"].includes(run.state)) out.push("markDone");
   return out;
 }
