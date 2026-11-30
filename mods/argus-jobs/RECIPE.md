@@ -33,7 +33,7 @@ Runs a job as a graph of agent steps from a template in `argus.json`. Each step'
 
 - `job.js` (model and state machine), `launch.js` (hc and git arguments, `seenFor`, `pendingNames`), `runner.js` (I/O through injected Herdr calls), `engine.js` (the tick, through injected Herdr calls), `board.js` (sections, labels, buttons, action queue, `applyAction`). All tested with `node --test`.
 - `cards.js` (the job card), `main.js` (the engine and the views).
-- From `lib/`: `argus-file.js`, `agent-choices.js`, `accounts.js`, `profile-io.js`, `worktree.js`, `paths.js`, `follow.js`, `sync.js`, `gate.js`, `duration.js`, `ui.js`, `menu.js`, `icons.js`, `pane.js`.
+- From `lib/`: `argus-file.js`, `values.js`, `agent-choices.js`, `accounts.js`, `profile-io.js`, `worktree.js`, `paths.js`, `follow.js`, `sync.js`, `gate.js`, `duration.js`, `ui.js`, `menu.js`, `icons.js`, `pane.js`.
 - `buildLayout` in `scripts/layout-build.mjs` adds the engine block `argus-jobs-engine` (`{ px: 0 }`, `window_drag: true`, props `{ view: "engine" }`) after the stay-awake block when `scripts/build-layout.mjs` finds `argus-jobs` installed.
 
 ## Watch out

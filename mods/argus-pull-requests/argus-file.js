@@ -2,6 +2,7 @@
 // that people edit by hand. No Herdr imports, so Node can test it.
 
 import { expandHome } from "./paths.js";
+import { isObject } from "./values.js";
 
 /** @typedef {{key: string, instructions: string|null, promptFile: string|null}} AccountSettings */
 
@@ -347,8 +348,4 @@ export function checkArgusFile(text, home) {
   }
   const errors = [toolbarSettings(text).error, reviewInstructions(text, home).error, agentAccounts(text, home).error, jobTemplates(text, home).error];
   return errors.filter((error) => error !== null);
-}
-
-function isObject(value) {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }

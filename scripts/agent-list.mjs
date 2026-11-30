@@ -15,6 +15,7 @@ export const AGENT_LIST_FILES = {
   "agent-accounts.js": "lib/agent-accounts.js",
   "argus-file.js": "lib/argus-file.js",
   "paths.js": "lib/paths.js",
+  "values.js": "lib/values.js",
 };
 
 const HOOKS_IMPORT = 'import { argusAccountsInit, argusProgram } from "./agent-accounts-view.js";';

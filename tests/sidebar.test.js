@@ -166,6 +166,7 @@ test("addGroups: the error names the hooks", () => {
 test("GROUP_FILES: the copy's extra files and their repo sources", () => {
   assert.deepEqual(GROUP_FILES, {
     "space-groups.js": "lib/space-groups.js",
+  "values.js": "lib/values.js",
     "space-groups-view.js": "lib/space-groups-view.js",
     "menu.js": "lib/menu.js",
     "ui.js": "lib/ui.js",

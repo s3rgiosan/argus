@@ -98,6 +98,7 @@ export class GroupsError extends Error {
 /** The files the copy with groups needs next to its `main.js`: copy path to repo path. */
 export const GROUP_FILES = {
   "space-groups.js": "lib/space-groups.js",
+  "values.js": "lib/values.js",
   "space-groups-view.js": "lib/space-groups-view.js",
   "menu.js": "lib/menu.js",
   "ui.js": "lib/ui.js",

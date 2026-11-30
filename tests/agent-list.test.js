@@ -65,5 +65,6 @@ test("AGENT_LIST_FILES: the lib files the hooks import", () => {
     "agent-accounts.js": "lib/agent-accounts.js",
     "argus-file.js": "lib/argus-file.js",
     "paths.js": "lib/paths.js",
+  "values.js": "lib/values.js",
   });
 });

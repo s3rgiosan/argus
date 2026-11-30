@@ -3,6 +3,7 @@
 
 import { titleSlug } from "./worktree.js";
 import { JOB_ID } from "./argus-file.js";
+import { isObject } from "./values.js";
 
 /** @typedef {import("./argus-file.js").JobStep} JobStep */
 /** @typedef {import("./argus-file.js").JobTemplate} JobTemplate */
@@ -318,8 +319,4 @@ export function normalizeJobs(value) {
     if (job !== null) jobs[id] = job;
   }
   return jobs;
-}
-
-function isObject(value) {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }

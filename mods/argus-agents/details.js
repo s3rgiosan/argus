@@ -3,6 +3,7 @@
 
 import { parseScreen } from "./screen.js";
 import { checksText } from "./checks.js";
+import { isObject } from "./values.js";
 
 /** @typedef {import("./screen.js").Parsed} Parsed */
 /** @typedef {Record<string, {at: number, kind: string, parsed: Parsed}>} Screens */
@@ -17,7 +18,6 @@ export const FINISH_WINDOW_MS = 600_000;
 export const DIFF_MS = 30_000;
 
 /** @param {unknown} value @returns {value is Record<string, unknown>} */
-const isObject = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 
 /** @param {unknown} value @returns {value is number} */
 const isTime = (value) => typeof value === "number" && Number.isFinite(value);

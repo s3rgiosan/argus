@@ -3,6 +3,7 @@
 
 import { formatDuration, formatMoney, planName } from "./format.js";
 import { compareNames } from "./follow.js";
+import { isObject } from "./values.js";
 
 export const SESSION_MS = 5 * 3_600_000;
 export const WEEK_MS = 7 * 24 * 3_600_000;
@@ -204,8 +205,4 @@ function failed(reason) {
 
 function empty(state) {
   return { state, reason: null, plan: null, windows: [], surfaces: [], extra: null };
-}
-
-function isObject(value) {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
 }
