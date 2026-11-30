@@ -136,6 +136,9 @@ export function discoveryIO({ home, readdir, readers }) {
   };
 }
 
+/** The shared-state key of the argus-claude-usage settings. Other mods read it and never write it. */
+export const USAGE_SETTINGS_KEY = "argus-claude-usage.settings";
+
 /**
  * The argus-claude-usage settings that name and pick profiles: display names
  * by folder (empty names left out), hidden folders and extra folders.

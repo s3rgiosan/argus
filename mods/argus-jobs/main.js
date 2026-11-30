@@ -38,7 +38,7 @@ import { queueAction, sections } from "./board.js";
 import { jobCard } from "./cards.js";
 import { createGate } from "./gate.js";
 import { agentChoices } from "./agent-choices.js";
-import { discover, usageSettings } from "./accounts.js";
+import { USAGE_SETTINGS_KEY, discover, usageSettings } from "./accounts.js";
 import { agentAccounts, jobTemplates, sharedFolderPairs } from "./argus-file.js";
 import { profileIO } from "./profile-io.js";
 import { createInputs } from "./pane.js";
@@ -47,7 +47,6 @@ import { probeIcons, iconResolver } from "./icons.js";
 import { frame, header, badge, button, errorLine, fieldLabel, footer, hint, menuRow, note, scrollArea, sectionTitle, textBox } from "./ui.js";
 
 const MOD = "argus-jobs";
-const USAGE_SETTINGS_KEY = "argus-claude-usage.settings";
 const TICK = 1_000;
 const DIRTY_TICK = 500;
 // How often the board draws again, so "working · 4m" stays current.
