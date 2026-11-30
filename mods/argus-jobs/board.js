@@ -1,7 +1,7 @@
 // What the Jobs panel shows: its sections, the text of each step, the buttons that fit, and the
 // queue of actions that the panel sends to the engine. No Herdr imports, so Node can test it.
 
-import { jobState, newJob, normalizeTemplate, send, pause, resume, stop, retry, markDone } from "./job.js";
+import { agentBlocked, jobState, newJob, normalizeTemplate, send, pause, resume, stop, retry, markDone } from "./job.js";
 import { JOB_ID } from "./argus-file.js";
 import { duration } from "./duration.js";
 
@@ -70,7 +70,7 @@ export function stepLabel(run, job, stepId, now) {
 }
 
 /**
- * The buttons of a step: Open (its terminal), Open result, Send, Retry step and Mark done, when each fits.
+ * The buttons of a step: Open (its terminal), Open result, Send, Retry step and Mark done, when each fits. A blocked step has no Open result.
  * Open shows only while the step's terminal has a pane, because Herdr can focus only a pane.
  * After a clean up, Open result shows only for a step whose folder clean up kept, and no step shows Retry step.
  * @param {Job} job
@@ -84,7 +84,8 @@ export function actionsFor(job, stepId, shown) {
   if (run.terminal !== null && shown.has(run.terminal)) out.push("open");
   // Clean up removed the result files, except in the worktrees it kept.
   const removed = job.kept.length > 0 && !job.kept.some((entry) => entry.folder === (run.folder ?? job.folder));
-  if (["waiting", "done", "needs-you"].includes(run.state) && run.terminal !== null && !removed) out.push("result");
+  // A blocked agent has not finished, so it has no result yet.
+  if (["waiting", "done", "needs-you"].includes(run.state) && run.terminal !== null && !removed && !agentBlocked(run)) out.push("result");
   if (run.state === "waiting") out.push("send");
   if (["needs-you", "failed", "stopped"].includes(run.state) && job.kept.length === 0) out.push("retry");
   if (["needs-you", "failed"].includes(run.state)) out.push("markDone");

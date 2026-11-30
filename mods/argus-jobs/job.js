@@ -21,6 +21,8 @@ const STATES = ["pending", "starting", "running", "waiting", "done", "needs-you"
 export const JOB_DIR = ".argus-job";
 const MAX_NAME = 60;
 const NO_RESULT = "Stopped without a result";
+/** The note of a step whose agent waits for the person, for example at a permission or folder trust prompt. */
+export const BLOCKED_NOTE = "The agent waits for your answer";
 // Herdr lists a new terminal a moment after `hc run` returns, so a step's terminal counts as gone only after this time.
 const GONE_GRACE_MS = 15_000;
 
@@ -152,9 +154,19 @@ const withRun = (job, stepId, change) => ({ ...job, steps: { ...job.steps, [step
 const awaitsAnswer = (run) => run.state === "needs-you" && run.note === NO_RESULT && run.terminal !== null;
 
 /**
+ * True when the step's agent waits for the person. The step goes on running after the answer.
+ * @param {StepRun} run
+ * @returns {boolean}
+ */
+export function agentBlocked(run) {
+  return run.state === "needs-you" && run.note === BLOCKED_NOTE && run.terminal !== null;
+}
+
+/**
  * Compares the running steps with their terminals. Returns the steps whose result file must be read:
  * a step whose agent finished a new turn, and a step whose terminal is gone, because an agent can write its result and exit.
  * A step that stopped without its result is read again after its next turn. Starting steps belong to the runner.
+ * A step whose agent is blocked (it waits for the person) is set to needs-you, and set to running again when the agent goes on.
  * A step with no entry in `seen` is skipped: the engine adds `present: false` only after the terminal was missing on several ticks.
  * @param {Job} job
  * @param {Record<string, Seen>} seen The terminal of each step, by step id.
@@ -165,10 +177,19 @@ export function observe(job, seen, now) {
   const reads = [];
   let next = job;
   for (const step of job.template.steps) {
-    const run = job.steps[step.id];
-    if (run.state !== "running" && !awaitsAnswer(run)) continue;
+    let run = job.steps[step.id];
+    if (run.state !== "running" && !awaitsAnswer(run) && !agentBlocked(run)) continue;
     const terminal = seen[step.id];
     if (terminal === undefined) continue;
+    const blocked = terminal.present && terminal.status === "blocked";
+    if (blocked) {
+      if (!agentBlocked(run)) next = withRun(next, step.id, { state: "needs-you", note: BLOCKED_NOTE });
+      continue;
+    }
+    if (agentBlocked(run)) {
+      next = withRun(next, step.id, { state: "running", endedAt: null, note: null });
+      run = next.steps[step.id];
+    }
     if (!terminal.present) {
       const fresh = run.startedAt !== null && now - run.startedAt < GONE_GRACE_MS;
       if (run.state === "running" && !fresh) reads.push({ step: step.id, gone: true });
@@ -227,12 +248,12 @@ export function resume(job, now) {
   return job.paused ? { ...job, paused: false } : job;
 }
 
-/** Ends the job. Its running and starting steps are stopped; the runner ends their terminals. */
+/** Ends the job. Its running, starting and blocked steps are stopped; the runner ends their terminals. */
 export function stop(job, now) {
   if (job.stopped) return job;
   let next = { ...job, stopped: true };
   for (const [id, run] of Object.entries(job.steps)) {
-    if (run.state === "running" || run.state === "starting") next = withRun(next, id, { state: "stopped", endedAt: now });
+    if (run.state === "running" || run.state === "starting" || agentBlocked(run)) next = withRun(next, id, { state: "stopped", endedAt: now, note: null });
   }
   return next;
 }

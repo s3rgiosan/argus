@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { sections, stepLabel, actionsFor, jobActions, queueAction, readActions, applyAction } from "../mods/argus-jobs/board.js";
-import { newJob } from "../mods/argus-jobs/job.js";
+import { BLOCKED_NOTE, newJob } from "../mods/argus-jobs/job.js";
 
 const NOW = 5_000_000;
 const MIN = 60_000;
@@ -70,6 +70,13 @@ test("actionsFor shows the actions that fit the step", () => {
   assert.deepEqual(actionsFor(done, "plan", SHOWN), ["open", "result"]);
   assert.deepEqual(actionsFor(done, "review", SHOWN), ["open"]);
   assert.deepEqual(actionsFor(withSteps(job, { review: "stopped" }), "review", SHOWN), ["retry"]);
+});
+
+test("a step whose agent is blocked shows in Needs you with Open, Retry step and Mark done", () => {
+  const job = withSteps(make("j1"), { plan: { state: "needs-you", terminal: "t1", note: BLOCKED_NOTE } });
+  assert.deepEqual(actionsFor(job, "plan", SHOWN), ["open", "retry", "markDone"]);
+  assert.equal(stepLabel(job.steps.plan, job, "plan", NOW), "the agent waits for your answer");
+  assert.deepEqual(sections({ j1: job }, NOW).needs.map((entry) => entry.id), ["j1"]);
 });
 
 test("jobActions: Pause or Resume and Stop while it runs, Clean up only when done or stopped", () => {

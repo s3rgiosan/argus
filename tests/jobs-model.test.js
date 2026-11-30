@@ -22,6 +22,8 @@ import {
   retry,
   markDone,
   readFailed,
+  agentBlocked,
+  BLOCKED_NOTE,
 } from "../mods/argus-jobs/job.js";
 
 const NOW = 1_000_000;
@@ -121,15 +123,61 @@ test("observe asks for a read of a step whose terminal is gone", () => {
   assert.deepEqual(observe(job, {}, NOW).reads, []);
 });
 
-test("observe leaves working, blocked and starting steps alone", () => {
+test("observe leaves working and starting steps alone", () => {
   const job = withSteps(make(), { plan: "running" });
-  for (const status of ["working", "blocked"]) {
-    const seen = observe(job, { plan: seenOf(status, 3) }, NOW);
-    assert.deepEqual(seen.reads, []);
-    assert.deepEqual(seen.job, job);
-  }
+  const seen = observe(job, { plan: seenOf("working", 3) }, NOW);
+  assert.deepEqual(seen.reads, []);
+  assert.deepEqual(seen.job, job);
   const starting = withSteps(make(), { plan: "starting" });
   assert.deepEqual(observe(starting, {}, NOW), { job: starting, reads: [] });
+});
+
+test("observe sets a step whose agent is blocked to needs-you, and back to running after the answer", () => {
+  const job = withSteps(make(), { plan: "running" });
+  const blocked = observe(job, { plan: seenOf("blocked", 0) }, NOW);
+  assert.deepEqual(blocked.reads, []);
+  assert.equal(blocked.job.steps.plan.state, "needs-you");
+  assert.equal(blocked.job.steps.plan.note, BLOCKED_NOTE);
+  assert.equal(blocked.job.steps.plan.endedAt, null);
+  assert.equal(agentBlocked(blocked.job.steps.plan), true);
+  assert.equal(jobState(blocked.job), "needs-you");
+  assert.deepEqual(observe(blocked.job, { plan: seenOf("blocked", 0) }, NOW), { job: blocked.job, reads: [] });
+  const answered = observe(blocked.job, { plan: seenOf("working", 0) }, NOW);
+  assert.deepEqual(answered.reads, []);
+  assert.deepEqual(answered.job.steps.plan, job.steps.plan);
+  const finished = observe(answered.job, { plan: seenOf("idle", 1) }, NOW);
+  assert.deepEqual(finished.reads, [{ step: "plan", gone: false }]);
+  assert.equal(finished.job.steps.plan.state, "running");
+});
+
+test("observe reads a blocked step whose agent finished between two ticks", () => {
+  const blocked = observe(withSteps(make(), { plan: "running" }), { plan: seenOf("blocked", 0) }, NOW).job;
+  const seen = observe(blocked, { plan: seenOf("done", 1) }, NOW);
+  assert.deepEqual(seen.reads, [{ step: "plan", gone: false }]);
+  assert.equal(seen.job.steps.plan.state, "running");
+  assert.equal(seen.job.steps.plan.checkedTurn, 1);
+  assert.equal(settle(seen.job, "plan", "no marker", false, NOW).steps.plan.note, "Stopped without a result");
+});
+
+test("observe reads a blocked step whose terminal is gone, and settle fails it", () => {
+  const job = withSteps(make(), { plan: "running" });
+  const blocked = observe({ ...job, steps: { ...job.steps, plan: { ...job.steps.plan, startedAt: NOW - 60_000 } } }, { plan: seenOf("blocked", 0) }, NOW).job;
+  const gone = observe(blocked, { plan: seenOf(null, 0, false) }, NOW);
+  assert.deepEqual(gone.reads, [{ step: "plan", gone: true }]);
+  assert.equal(settle(gone.job, "plan", null, true, NOW).steps.plan.state, "failed");
+});
+
+test("observe sets a needs-you step to blocked when its agent asks the person, and the note goes after the answer", () => {
+  const job = withSteps(make(), { plan: "running" });
+  const stopped = settle(observe(job, { plan: seenOf("done", 1) }, NOW).job, "plan", "no marker", false, NOW);
+  const blocked = observe(stopped, { plan: seenOf("blocked", 2) }, NOW).job;
+  assert.equal(blocked.steps.plan.note, BLOCKED_NOTE);
+  assert.equal(observe(blocked, { plan: seenOf("working", 2) }, NOW).job.steps.plan.state, "running");
+});
+
+test("stop marks a blocked step stopped", () => {
+  const blocked = observe(withSteps(make(), { plan: "running" }), { plan: seenOf("blocked", 0) }, NOW).job;
+  assert.equal(stop(blocked, NOW).steps.plan.state, "stopped");
 });
 
 test("observe reads a needs-you step again after its next finished turn, and leaves it when its terminal is gone", () => {
