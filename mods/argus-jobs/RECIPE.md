@@ -10,7 +10,7 @@ Runs a job as a graph of agent steps from a template in `argus.json`. Each step'
 - Job buttons (`jobActions`): Pause or Resume and Stop job while the job runs; Clean up only when it is done or stopped; Remove from board as well when Clean up kept a worktree.
 - New job: a modal dialog, 400 × 520. Title "New job" (15 px semibold); Template: a `menuRow` per template with "<n> steps" and a check on the picked one (max 140 px, scrolls), or a hint when there are none, or the `jobTemplates` error; Job: a `textBox` with a 6-row `TextareaState` ("What should the job do?"); Folder: the `~` path and Change (`pickFolder`); warnings: a `hint` per `sharedFolderPairs` pair, an `errorLine` for steps with no installed agent (`argvFor` null), the form error. Footer: Cancel, Start (primary, "Starting…").
 - Stop job: a modal dialog, 340 × 140, "Stop this job? Its running agents end." with Cancel and Stop job (primary).
-- Result window: `openOverlay` kind `window`, key `argus-jobs-result-<job>-<step>` (one window per result), 640 × 520. Header "<job> · <step>" with the `~` path, an `Editor` (no language, soft wrap, no line numbers, Herdr's terminal font) that stops the left press so a selection does not drag the window, and a footer with the status, Close, Reload and Save (primary).
+- Result window: `openOverlay` kind `window`, key `argus-jobs-result-<job>-<step>` (one window per result), 640 × 520. Header "<job> · <step>" with the path from `.argus-job/` on (the `~` path when the path has no `.argus-job/`), an `Editor` (no language, soft wrap, no line numbers, Herdr's terminal font) that stops the left press so a selection does not drag the window, and a footer with the status, Close, Reload and Save (primary).
 
 ## How it behaves
 
@@ -34,7 +34,7 @@ Runs a job as a graph of agent steps from a template in `argus.json`. Each step'
 - `job.js` (model and state machine), `launch.js` (hc and git arguments, `seenFor`, `pendingNames`), `runner.js` (I/O through injected Herdr calls), `engine.js` (the tick, through injected Herdr calls), `board.js` (sections, labels, buttons, action queue, `applyAction`). All tested with `node --test`.
 - `cards.js` (the job card), `main.js` (the engine and the views).
 - From `lib/`: `argus-file.js`, `agent-choices.js`, `accounts.js`, `profile-io.js`, `worktree.js`, `paths.js`, `follow.js`, `sync.js`, `gate.js`, `duration.js`, `ui.js`, `menu.js`, `icons.js`, `pane.js`.
-- `scripts/build-layout.mjs` adds the engine block `argus-jobs-engine` (`{ px: 0 }`, `window_drag: true`, props `{ view: "engine" }`) after the stay-awake block when `argus-jobs` is installed.
+- `buildLayout` in `scripts/layout-build.mjs` adds the engine block `argus-jobs-engine` (`{ px: 0 }`, `window_drag: true`, props `{ view: "engine" }`) after the stay-awake block when `scripts/build-layout.mjs` finds `argus-jobs` installed.
 
 ## Watch out
 
