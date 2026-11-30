@@ -52,3 +52,8 @@ test("releasedLock keeps the owner and ends the lock", () => {
   assert.equal(holdsLock(lock, "a", 1), false);
   assert.equal(shouldFetch({ now: 1, fetchedAt: 0, lock, intervalMs: 0, owner: "b" }), true);
 });
+
+test("takeLock uses the given lock time", () => {
+  assert.deepEqual(takeLock("a", now, 20_000), { owner: "a", until: now + 20_000 });
+  assert.deepEqual(takeLock("a", now), { owner: "a", until: now + LOCK_MS });
+});

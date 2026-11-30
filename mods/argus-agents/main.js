@@ -1,14 +1,17 @@
-// The agents board in Herdr: the agents that wait on you, failed or finished,
-// and folded lists of the working, idle and older ones, with snooze and reopen. One mod with two views, picked by `props().view`:
-// the board (the layout's panel) and the snooze menu (a popup).
+// The agents board in Herdr: a card for each agent that waits on you, failed
+// or finished, one line for each working agent, and folded lists of the idle,
+// older and snoozed ones, with snooze and reopen. One mod with two views,
+// picked by `props().view`: the board (the layout's panel) and the snooze
+// menu (a popup).
 
-import { View, div, image, svg } from "gpui-kit";
-import { h_flex } from "gpui-base";
-import { agents, terminals, spaces, theme, shared, setShared, props, run, openOverlay, closeOverlay, checking, readTextFile, appHome } from "herdr";
+import { View, div } from "gpui-kit";
+import { agents, terminals, spaces, theme, shared, setShared, props, openOverlay, closeOverlay, checking, readTextFile, appHome, hc, exec, panes, notify } from "herdr";
+import { randomUUID } from "crypto";
 import {
   SNOOZES,
   advance,
   boardItems,
+  boardSummary,
   buildSections,
   duration,
   normalizeHolds,
@@ -20,14 +23,48 @@ import {
   untilLabel,
   wakeLabel,
 } from "./model.js";
-import { frame, header, badge, iconButton, row, scrollArea, sectionTitle, note, menuRow, menuPopup, foldTitle } from "./ui.js";
+import { normalizeHistory, recordHistory, stripSpans, waitedMs } from "./history.js";
+import {
+  dueReads,
+  dueDiffs,
+  screenEntry,
+  sameParsed,
+  pruneScreens,
+  normalizeScreens,
+  normalizeDiffs,
+  diffEntry,
+  sameDiff,
+  shownParsed,
+  placeOf,
+  diffFolders,
+  prFor,
+  answerKey,
+} from "./details.js";
+import { createGate } from "./gate.js";
+import { shouldFetch, takeLock, holdsLock, lockNeedsRenewal, releasedLock } from "./sync.js";
+import { frame, header, badge, row, scrollArea, sectionTitle, note, menuRow, menuPopup, foldTitle } from "./ui.js";
 import { probeIcons, iconResolver } from "./icons.js";
 import { menuKey, menuHeight } from "./menu.js";
 import { argusAccountsInit, argusProgram } from "./agent-accounts-view.js";
+import { card, colorOf, focusRow, line, nameParts, programIcon, rowAction, trackHover } from "./cards.js";
 
 const MOD = "argus-agents";
 const TRACK_KEY = "argus-agents.track";
 const HOLDS_KEY = "argus-agents.holds";
+const HISTORY_KEY = "argus-agents.history";
+const SCREENS_KEY = "argus-agents.screens";
+const DIFFS_KEY = "argus-agents.diffs";
+const LOCK_KEY = "argus-agents.readLock";
+// How long the read lock lasts. A copy that ends without close() blocks the reads of the other copies for at most this time.
+const READ_LOCK_MS = 20_000;
+// The board of the pull requests mod, for the PR chip of a card.
+const PR_BOARD_KEY = "argus-pull-requests.board";
+// How long one git diff may run.
+const DIFF_TIMEOUT = 10_000;
+// How many screen lines a read takes.
+const READ_LINES = "60";
+// How long the options of a card stay off after an answer, so a second click does not answer the next prompt.
+const ANSWER_HOLD_MS = 5_000;
 // How often the tracker looks at the agents, and how often the times redraw.
 const TICK = 1_000;
 const CLOCK = 30_000;
@@ -35,15 +72,15 @@ const CLOCK = 30_000;
 const SNOOZE_WIDTH = 250;
 const SNOOZE_HEIGHT = menuHeight(SNOOZES.length);
 
+// The sections that show cards, in this order.
 const SECTIONS = [
-  { key: "waiting", title: "Needs you", color: (t) => t.blocked },
-  { key: "failed", title: "Failed", color: (t) => t.ansi1 },
-  { key: "finished", title: "Finished", color: (t) => t.done },
+  { key: "waiting", title: "Needs you" },
+  { key: "failed", title: "Failed" },
+  { key: "finished", title: "Finished" },
 ];
 
 // Folded at first, in this order. A row's dot uses the color of its own kind.
 const FOLDS = [
-  { key: "working", title: "Working" },
   { key: "idle", title: "Idle" },
   { key: "older", title: "Older" },
   { key: "snoozed", title: "Snoozed" },
@@ -60,6 +97,17 @@ export default class AgentsBoard extends View {
     // The snooze menu's highlighted row; null until a key moves it.
     this.at = null;
     this.handle = cx.focus_handle();
+    // The name of this copy in the read lock, and the gate for one read at a time.
+    // The two maps hold the last read time of each screen (by address) and diff (by folder).
+    // `closed` is true after close() runs, and then this copy starts no read.
+    this.closed = false;
+    this.owner = randomUUID();
+    this.gate = createGate();
+    this.readAt = {};
+    this.diffAt = {};
+    // The addresses with an answer or a stop that runs now.
+    this.answering = new Set();
+    this.stopping = new Set();
 
     if (checking()) return;
     cx.spawn(async (cx) => {
@@ -75,9 +123,212 @@ export default class AgentsBoard extends View {
     cx.spawn(async (cx) => {
       await cx.sleep(0);
       tick();
+      this.startReads(cx);
     });
-    cx.timer.every(TICK, () => tick());
+    cx.timer.every(TICK, (cx) => {
+      if (this.closed) return;
+      tick();
+      this.startReads(cx);
+    });
     cx.timer.every(CLOCK, (cx) => cx.notify());
+  }
+
+  /** Gives the read lock back when this copy goes, so another copy can read at once. */
+  async close() {
+    this.closed = true;
+    if (!holdsLock(shared(LOCK_KEY), this.owner, Date.now())) return;
+    setShared(LOCK_KEY, releasedLock(this.owner));
+  }
+
+  /** Starts a read in a task. */
+  startReads(cx) {
+    if (this.closed) return;
+    cx.spawn(async (cx) => {
+      await cx.sleep(0);
+      await this.reads(cx);
+    });
+  }
+
+  /**
+   * Keeps the read lock for this copy. Returns false when another copy holds
+   * it, or when this copy is closed. The lock stays with this copy between
+   * runs. This copy writes it again only when less than half of its time is left.
+   */
+  keepLock() {
+    if (this.closed) return false;
+    const now = Date.now();
+    const lock = shared(LOCK_KEY);
+    if (!holdsLock(lock, this.owner, now)) {
+      if (!shouldFetch({ now, lock, intervalMs: 0, owner: this.owner, force: true })) return false;
+      setShared(LOCK_KEY, takeLock(this.owner, now, READ_LOCK_MS));
+      return holdsLock(shared(LOCK_KEY), this.owner, Date.now());
+    }
+    if (lockNeedsRenewal(lock, this.owner, now, READ_LOCK_MS)) setShared(LOCK_KEY, takeLock(this.owner, now, READ_LOCK_MS));
+    return true;
+  }
+
+  /**
+   * Reads the screens and git diffs that are due and writes them to `shared`.
+   * Only the copy that holds the read lock reads; the other copies draw what
+   * it wrote.
+   */
+  async reads(cx) {
+    if (checking() || !this.gate.start()) return;
+    try {
+      const now = Date.now();
+      const list = agents();
+      const items = boardItems(list, terminals(), spaces());
+      const track = advance(readTrack(), items, now).track;
+      const sections = buildSections(items, track, readHolds(), now);
+      const screens = normalizeScreens(shared(SCREENS_KEY));
+      const diffs = normalizeDiffs(shared(DIFFS_KEY));
+      const folders = diffFolders(sections, placeOf(list, spaces(), panes()));
+      const reads = dueReads(sections, screens, this.readAt, now);
+      const folderList = dueDiffs(folders, diffs, this.diffAt, now);
+      if (reads.length === 0 && folderList.length === 0) return;
+      if (!this.keepLock()) return;
+
+      // The newest change of each shown address, to tell a stored read that is too old.
+      const since = new Map();
+      for (const key of ["waiting", "working", "failed", "finished"]) {
+        for (const row of sections[key]) since.set(row.read, Math.max(since.get(row.read) ?? 0, row.since));
+      }
+
+      const screenUpdates = {};
+      for (const due of reads) {
+        if (!this.keepLock()) return;
+        let reply = null;
+        try {
+          reply = await hc(["read", "--json", "--lines", READ_LINES, due.address]);
+        } catch {
+          reply = null;
+        }
+        const readAt = Date.now();
+        this.readAt[due.address] = readAt;
+        const entry = screenEntry(reply, due.kind, due.claude, readAt);
+        if (entry === null) continue;
+        const stored = screens[due.address];
+        const changedAt = since.get(due.address) ?? 0;
+        const stale = !stored || stored.at < changedAt || stored.kind !== due.kind;
+        if (stale || !sameParsed(stored.parsed, entry.parsed)) screenUpdates[due.address] = entry;
+      }
+
+      const diffUpdates = {};
+      for (const folder of folderList) {
+        if (!this.keepLock()) return;
+        let reply = null;
+        try {
+          reply = await exec("git", ["diff", "HEAD", "--numstat", "--no-renames"], { cwd: folder, timeout: DIFF_TIMEOUT });
+        } catch {
+          reply = null;
+        }
+        const readAt = Date.now();
+        this.diffAt[folder] = readAt;
+        const entry = diffEntry(reply, readAt);
+        const stored = diffs[folder];
+        if (!stored || !sameDiff(stored, entry)) diffUpdates[folder] = entry;
+      }
+
+      // Another copy can write while the reads run, so merge into the current values.
+      if (this.closed) return;
+      const live = new Set(items.map((item) => item.address));
+      const merged = pruneScreens({ ...normalizeScreens(shared(SCREENS_KEY)), ...screenUpdates }, live);
+      const screenCount = Object.keys(screenUpdates).length;
+      if (merged.changed || screenCount > 0) setShared(SCREENS_KEY, merged.screens);
+
+      const used = new Set(folders.map((item) => item.folder));
+      const currentDiffs = normalizeDiffs(shared(DIFFS_KEY));
+      const nextDiffs = {};
+      for (const [folder, entry] of Object.entries({ ...currentDiffs, ...diffUpdates })) {
+        if (used.has(folder)) nextDiffs[folder] = entry;
+      }
+      const dropped = Object.keys(currentDiffs).some((folder) => !used.has(folder));
+      const diffCount = Object.keys(diffUpdates).length;
+      if (dropped || diffCount > 0) setShared(DIFFS_KEY, nextDiffs);
+    } finally {
+      const again = this.gate.finish();
+      if (again) this.startReads(cx);
+    }
+  }
+
+  /**
+   * Answers option `index` of the prompt that the card of `r` shows. It reads
+   * the screen again first and presses the option's number key only when the
+   * screen still shows the same prompt. Else it posts a warning.
+   */
+  answerAgent(r, shown, index, cx) {
+    const address = r.read;
+    if (this.closed || checking() || this.answering.has(address)) return;
+    this.answering.add(address);
+    cx.notify();
+    cx.spawn(async (cx) => {
+      await cx.sleep(0);
+      try {
+        let reply = null;
+        try {
+          reply = await hc(["read", "--json", "--lines", READ_LINES, address]);
+        } catch {
+          reply = null;
+        }
+        const entry = screenEntry(reply, "waiting", true, Date.now());
+        if (entry === null) {
+          notify({ title: "Could not read the agent", body: "Overview did not answer. Open the agent and answer there.", level: "error" });
+          return;
+        }
+        const key = answerKey(shown, entry.parsed, index);
+        if (key === null) {
+          notify({ title: "The prompt changed", body: "Overview did not answer. Look at the card again.", level: "warning" });
+          return;
+        }
+        let sent = null;
+        try {
+          sent = await hc(["keys", address, key]);
+        } catch {
+          sent = null;
+        }
+        if (sent?.code !== 0) {
+          notify({ title: "Could not answer the agent", body: "Open the agent and answer there.", level: "error" });
+          return;
+        }
+        await cx.sleep(ANSWER_HOLD_MS);
+      } finally {
+        this.answering.delete(address);
+        cx.notify();
+      }
+    });
+  }
+
+  /** Presses the stop key of the working agent `r`. "Stopping…" shows until hc reports what happened. */
+  stopAgent(r, cx) {
+    const address = r.address;
+    if (this.closed || checking() || this.stopping.has(address)) return;
+    this.stopping.add(address);
+    this.hovered = null;
+    cx.notify();
+    cx.spawn(async (cx) => {
+      await cx.sleep(0);
+      try {
+        const reply = await hc(["interrupt", address]);
+        if (reply.code !== 0) notify({ title: "Could not stop the agent", body: "Open the agent and stop it there.", level: "error" });
+      } catch {
+        notify({ title: "Could not stop the agent", body: "Open the agent and stop it there.", level: "error" });
+      } finally {
+        this.stopping.delete(address);
+        cx.notify();
+      }
+    });
+  }
+
+  /** Opens the snooze menu for the agent at `address`. */
+  snoozeAgent(address) {
+    openSnooze(address);
+  }
+
+  /** Removes the snooze of the agent at `address`. */
+  reopenAgent(address, cx) {
+    reopen(address);
+    this.hovered = null;
+    cx.notify();
   }
 
   /** The path to load for icon `name`: Herdr's file when it has one, else this mod's copy. */
@@ -99,18 +350,47 @@ export default class AgentsBoard extends View {
     const sections = buildSections(items, track, readHolds(), now);
     const count = sections.waiting.length + sections.failed.length + sections.finished.length;
 
-    const actions = [];
-    if (sections.working.length > 0) actions.push(div().flex_none().text_size(11).text_color(t.dim).child(`${sections.working.length} working`));
+    // Shared state and live lists only: the read loop writes the screens and diffs.
+    const history = normalizeHistory(shared(HISTORY_KEY));
+    const screens = normalizeScreens(shared(SCREENS_KEY));
+    const diffs = normalizeDiffs(shared(DIFFS_KEY));
+    const prBoard = shared(PR_BOARD_KEY);
+    const place = placeOf(list, spaces(), panes());
+
+    const summary = boardSummary(sections.working.length, waitedMs(history, now));
+    const actions = summary === "" ? [] : [div().flex_none().text_size(11).text_color(t.dim).child(summary)];
     const head = header(t, "Overview", actions, { badge: badge(t, String(count)) });
 
     const parts = [];
     for (const section of SECTIONS) {
       const rows = sections[section.key];
       if (rows.length === 0) continue;
-      parts.push(sectionTitle(t, `${section.title} · ${rows.length}`).text_color(section.color(t)));
-      for (const r of rows) parts.push(this.agentRow(t, r, now, section.color(t)));
+      const color = colorOf(t, section.key);
+      parts.push(sectionTitle(t, `${section.title} · ${rows.length}`).text_color(color));
+      for (const r of rows) {
+        const { branch, folder, local } = place(r);
+        const diff = local && folder !== null ? (diffs[folder] ?? null) : null;
+        parts.push(
+          card(t, this, r, {
+            parsed: shownParsed(r, screens),
+            // A raised card shows the history of its urgent sub-agent, as its pill and question do.
+            spans: stripSpans(history[r.read] ?? [], now),
+            branch,
+            diff,
+            pr: prFor(prBoard, branch, folder),
+            now,
+            color,
+          }),
+        );
+      }
     }
     if (count === 0) parts.push(note(t, list.length === 0 ? "No agent reports a status yet." : "Nothing needs you now."));
+    if (sections.working.length > 0) {
+      parts.push(sectionTitle(t, `Working · ${sections.working.length}`).text_color(colorOf(t, "working")));
+      for (const r of sections.working) {
+        parts.push(line(t, this, r, { parsed: shownParsed(r, screens), spans: stripSpans(history[r.address] ?? [], now), now }));
+      }
+    }
     for (const fold of FOLDS) {
       const rows = sections[fold.key];
       if (rows.length === 0) continue;
@@ -137,61 +417,23 @@ export default class AgentsBoard extends View {
   }
 
   /**
-   * One agent: its program icon, space and detail, then the time in its state
-   * (or the snooze's end) and a dot in the section's color. On hover the time
-   * gives way to the snooze button, or Reopen on a snoozed row.
+   * One agent in a fold: its program icon, space and detail, then the time in
+   * its state (or the snooze's end) and a dot in the color of its kind. On
+   * hover the time gives way to the snooze button, or Reopen on a snoozed row.
    */
   agentRow(t, r, now, color) {
-    const id = `${r.until !== undefined ? "snoozed" : r.kind}-${r.address}`;
     const snoozed = r.until !== undefined;
+    const id = `${snoozed ? "snoozed" : r.kind}-${r.address}`;
     const hovered = this.hovered === id;
     const pic = programIcon(argusProgram(this, r), 16, t.foreground);
     const when = snoozed ? untilLabel(r.until, now) : duration(now - r.since);
-    const action = r.kind === "working" || r.kind === "idle"
-      ? null
-      : snoozed
-      ? iconButton(
-          t,
-          `reopen-${r.address}`,
-          this.icon("undo-2"),
-          (_e, cx) => {
-            cx.stop_propagation();
-            reopen(r.address);
-            this.hovered = null;
-            cx.notify();
-          },
-          { tooltip: "Reopen" },
-        )
-      : iconButton(
-          t,
-          `snooze-${r.address}`,
-          this.icon("clock"),
-          (_e, cx) => {
-            cx.stop_propagation();
-            openSnooze(r.address);
-          },
-          { tooltip: "Snooze" },
-        );
-    const name = r.space || r.detail;
-    const detail = r.space ? r.detail : "";
+    const action = rowAction(t, this, r);
     return row(t, id, { selected: r.focused })
       .cursor_pointer()
-      .on_hover((on, cx) => {
-        if (on) this.hovered = id;
-        else if (this.hovered === id) this.hovered = null;
-        cx.notify();
-      })
+      .on_hover(trackHover(this, id))
       .on_click(() => focusRow(r))
       .when(Boolean(pic), (el) => el.child(pic))
-      .child(
-        h_flex()
-          .flex_1()
-          .min_w(0)
-          .gap(5)
-          .items_center()
-          .child(div().min_w(0).max_w(detail ? 120 : 240).truncate().text_color(snoozed ? t.muted : t.foreground).child(name))
-          .when(Boolean(detail), (el) => el.child(div().flex_1().min_w(0).truncate().text_color(t.dim).child(`· ${detail}`))),
-      )
+      .child(nameParts(t, r, { muted: snoozed }))
       .when(hovered && action !== null, (el) => el.child(div().id(`act-${id}`).on_mouse_down("left", (_e, cx) => cx.stop_propagation()).child(action)))
       .when(!hovered || action === null, (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child(when)))
       .child(div().size(7).mx(3).flex_none().rounded(4).bg(color));
@@ -244,35 +486,14 @@ function readHolds() {
  */
 function tick() {
   const now = Date.now();
-  const next = advance(readTrack(), boardItems(agents(), terminals(), spaces()), now);
+  const items = boardItems(agents(), terminals(), spaces());
+  const next = advance(readTrack(), items, now);
   if (next.changed) setShared(TRACK_KEY, next.track);
+  const history = recordHistory(normalizeHistory(shared(HISTORY_KEY)), next.track, new Set(items.map((item) => item.address)), now);
+  if (history.changed) setShared(HISTORY_KEY, history.history);
   const pruned = pruneHolds(readHolds(), next.track, now);
   if (pruned.changed) setShared(HOLDS_KEY, pruned.holds);
   return next.track;
-}
-
-function colorOf(t, kind) {
-  switch (kind) {
-    case "working":
-      return t.working ?? t.dim;
-    case "idle":
-      // A theme can leave out the idle color.
-      return t.idle ?? t.dim;
-    default:
-      return SECTIONS.find((section) => section.key === kind)?.color(t) ?? t.dim;
-  }
-}
-
-/** The program's icon from Herdr's program table: a one-color glyph or a picture. */
-function programIcon(program, size, color) {
-  if (!program?.icon) return null;
-  return program.tint ? svg(program.icon).size(size).flex_none().text_color(color) : image(program.icon).w(size).h(size).flex_none();
-}
-
-/** Shows the agent: its pane, or a peek for a terminal without one. */
-function focusRow(r) {
-  if (r.peek) run("terminal.peek", { terminal: r.address });
-  else run("pane.focus", { pane: r.pane });
 }
 
 function openSnooze(address) {

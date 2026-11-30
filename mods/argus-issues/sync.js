@@ -19,13 +19,14 @@ export function shouldFetch({ now, fetchedAt, lock, intervalMs, owner, force }) 
 }
 
 /**
- * A lock for `owner`, valid for LOCK_MS from `now`.
+ * A lock for `owner`, valid for `lockMs` from `now`.
  *
  * @param {string} owner
  * @param {number} now
+ * @param {number} [lockMs]
  */
-export function takeLock(owner, now) {
-  return { owner, until: now + LOCK_MS };
+export function takeLock(owner, now, lockMs = LOCK_MS) {
+  return { owner, until: now + lockMs };
 }
 
 /**
