@@ -231,3 +231,13 @@ test("cleanUp refuses a job folder that is not absolute", async () => {
   await assert.rejects(createRunner(io).cleanUp({ ...makeJob(), folder: "relative/repo" }), /not an absolute folder/);
   assert.deepEqual(calls.exec, []);
 });
+
+test("startStep reuses the worktree on the step's branch at the path git lists, which can differ from the configured path", async () => {
+  const listed = `/private${WT}`;
+  const porcelain = `worktree ${REPO}\nHEAD abc\nbranch refs/heads/main\n\nworktree ${listed}\nHEAD def\nbranch refs/heads/argus-job/example-job-j1/api\n`;
+  const { io, calls } = fakes({ replies: { "git worktree list": { code: 0, stdout: porcelain, stderr: "" } } });
+  const next = await createRunner(io).startStep(afterPlan(makeJob()), "api", choices);
+  assert.ok(!git(calls).some((call) => call[1] === "add"));
+  assert.equal(next.steps.api.state, "running");
+  assert.equal(next.steps.api.folder, listed);
+});

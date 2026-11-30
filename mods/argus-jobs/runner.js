@@ -3,7 +3,7 @@
 
 import { branchFor, inputPath, jobFolderPath, resultPath, stepMessage } from "./job.js";
 import { adopt, argvFor, commonDirArgs, excludeText, parseRun, removeRefused, runArgs, worktreeAddArgs, worktreeRemoveArgs } from "./launch.js";
-import { gitError, parseWorktrees, worktreeListArgs, worktreePath, worktreeRoot } from "./worktree.js";
+import { findWorktree, gitError, worktreeListArgs, worktreePath, worktreeRoot } from "./worktree.js";
 
 /** @typedef {import("./job.js").Job} Job */
 /** @typedef {import("./agent-choices.js").Choice} Choice */
@@ -55,11 +55,11 @@ export function createRunner(io) {
     if (run.folder !== null) return { folder: run.folder, branch, fresh: false };
     const root = worktreeRoot(await io.readTextFile(`${io.appHome}/settings.json`), io.home);
     if ("error" in root) return { error: root.error };
-    const folder = worktreePath(root.root, job.folder, branch);
-    // A worktree that a start made before Herdr closed is used again.
+    // A worktree that a start made before Herdr closed is used again. The branch names it, and git lists its real path.
     const list = await git(worktreeListArgs(), job.folder);
-    const made = list.code === 0 && parseWorktrees(list.stdout).some((entry) => entry.path === folder && entry.branch === branch);
-    return { folder, branch, fresh: !made };
+    const made = list.code === 0 ? findWorktree(list.stdout, branch).path : null;
+    if (made !== null) return { folder: made, branch, fresh: false };
+    return { folder: worktreePath(root.root, job.folder, branch), branch, fresh: true };
   };
 
   // Puts `.argus-job/` in git's shared exclude file, so no worktree shows the job files as changes.
