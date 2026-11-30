@@ -139,8 +139,8 @@ const terminalsOf = (job, ids) =>
   ids.filter((step) => job.steps[step].terminal !== null).map((step) => ({ job: job.id, step, terminal: job.steps[step].terminal }));
 
 /**
- * Applies one action of the person to the jobs. Returns the terminals to end (Stop job ends every agent of the job;
- * Retry step ends the step's old agent) and the job that Clean up removes; the engine runs both.
+ * Applies one action of the person to the jobs. Returns the terminals to end (Stop job and Clean up end every agent of the job;
+ * Retry step ends the step's old agent) and the job that Clean up removes; the engine ends the terminals first.
  * @param {Record<string, Job>} jobs
  * @param {Action} action
  * @param {number} now
@@ -174,7 +174,9 @@ export function applyAction(jobs, action, now, fresh) {
     }
     case "cleanUp": {
       const state = jobState(job);
-      return { ...none, cleanUp: state === "done" || state === "stopped" ? job.id : null };
+      if (state !== "done" && state !== "stopped") return none;
+      // An agent that is still open in its tab would work on in a removed folder.
+      return { ...none, kill: terminalsOf(job, Object.keys(job.steps)), cleanUp: job.id };
     }
     default: {
       const apply = ACTIONS[action.type];

@@ -180,3 +180,15 @@ test("after a clean up, no step offers or takes Retry step", () => {
   assert.equal(result.jobs.j1, cleaned);
   assert.deepEqual(result.kill, []);
 });
+
+test("applyAction cleanUp ends the agents of the job, so Clean up never removes a folder under an open agent", () => {
+  const job = withSteps(make("j1"), { plan: { state: "done", terminal: "t1" }, api: { state: "done", terminal: "t2" }, ui: { state: "done", terminal: null }, review: { state: "done", terminal: "t4" } });
+  const result = applyAction({ j1: job }, { id: "a1", type: "cleanUp", job: "j1" }, NOW, null);
+  assert.equal(result.cleanUp, "j1");
+  assert.deepEqual(result.kill, [
+    { job: "j1", step: "plan", terminal: "t1" },
+    { job: "j1", step: "api", terminal: "t2" },
+    { job: "j1", step: "review", terminal: "t4" },
+  ]);
+  assert.deepEqual(applyAction({ j1: make("j1") }, { id: "a2", type: "cleanUp", job: "j1" }, NOW, null).kill, []);
+});

@@ -162,3 +162,17 @@ test("the engine names a step's tab once Herdr shows it, and saves that it did",
   await engine.tick();
   assert.equal(calls.runs.length, 2);
 });
+
+test("Clean up ends the job's agents before it removes the folders", async () => {
+  const job = withStep(withStep(makeJob("j1"), "plan", { state: "done", terminal: "t1" }), "build", { state: "done", terminal: "t2" });
+  const { engine, calls } = world({ jobs: { j1: job }, actions: [{ id: "a1", type: "cleanUp", job: "j1" }], terminals: [live("t1"), live("t2")] });
+  const order = [];
+  engine.runner.killStep = (target, stepId) => order.push(`kill ${target.steps[stepId].terminal}`);
+  engine.runner.cleanUp = async () => {
+    order.push("cleanUp");
+    return { removed: [], kept: [] };
+  };
+  await engine.tick();
+  assert.deepEqual(order, ["kill t1", "kill t2", "cleanUp"]);
+  assert.deepEqual(calls.reports, []);
+});
