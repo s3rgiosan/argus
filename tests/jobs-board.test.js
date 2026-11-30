@@ -92,6 +92,18 @@ test("queueAction adds an action, and readActions keeps only good ones", () => {
   assert.deepEqual(readActions([{ ...fresh, text: 5 }]), []);
 });
 
+test("readActions drops a new job whose template has bad step ids, and a step action with a bad step id", () => {
+  const fresh = { id: "a1", type: "new", template, text: "Example job", folder: "/home/test/example-repo", base: null };
+  const steps = template.steps;
+  const pathId = { ...fresh, template: { ...template, steps: [{ ...steps[0], id: "../x" }, ...steps.slice(1)] } };
+  const twice = { ...fresh, template: { ...template, steps: [...steps, steps[0]] } };
+  const missing = { ...fresh, template: { ...template, steps: [...steps.slice(0, 3), { ...steps[3], after: ["api", "nope"] }] } };
+  const empty = { ...fresh, template: { ...template, steps: [] } };
+  assert.deepEqual(readActions([pathId, twice, missing, empty]), []);
+  assert.deepEqual(readActions([{ id: "a2", type: "retry", job: "j1", step: "../x" }]), []);
+  assert.deepEqual(applyAction({}, missing, NOW, { jobId: "k1", ids: counterIds() }).jobs, {});
+});
+
 const counterIds = () => {
   let n = 0;
   return (prefix) => `${prefix}${String((n += 1)).padStart(32, "0")}`;

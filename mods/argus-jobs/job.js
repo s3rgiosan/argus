@@ -2,6 +2,7 @@
 // actions of the person. No Herdr imports, so Node can test it.
 
 import { titleSlug } from "./worktree.js";
+import { JOB_ID } from "./argus-file.js";
 
 /** @typedef {import("./argus-file.js").JobStep} JobStep */
 /** @typedef {import("./argus-file.js").JobTemplate} JobTemplate */
@@ -257,9 +258,25 @@ const isTextOrNull = (value) => value === null || typeof value === "string";
 const isNumberOrNull = (value) => value === null || Number.isFinite(value);
 
 function normalizeStep(raw) {
-  if (!isObject(raw) || !isText(raw.id) || !isText(raw.instruction) || !isText(raw.agent) || !isTextOrNull(raw.account)) return null;
+  if (!isObject(raw) || !isText(raw.id) || !JOB_ID.test(raw.id) || !isText(raw.instruction) || !isText(raw.agent) || !isTextOrNull(raw.account)) return null;
   if (!Array.isArray(raw.after) || !raw.after.every(isText) || typeof raw.wait !== "boolean" || typeof raw.worktree !== "boolean") return null;
   return { id: raw.id, instruction: raw.instruction, agent: raw.agent, account: raw.account, after: [...raw.after], wait: raw.wait, worktree: raw.worktree };
+}
+
+/**
+ * The template of a job or a new-job action, or null when it is bad: a step id must be a short name (`JOB_ID`),
+ * no two steps share an id, and each `after` id names a step.
+ * @param {unknown} raw
+ * @returns {JobTemplate|null}
+ */
+export function normalizeTemplate(raw) {
+  if (!isObject(raw) || !isText(raw.name) || !Array.isArray(raw.steps)) return null;
+  const steps = raw.steps.map(normalizeStep);
+  if (steps.length === 0 || steps.includes(null)) return null;
+  const ids = new Set(steps.map((step) => step.id));
+  if (ids.size !== steps.length) return null;
+  if (!steps.every((step) => step.after.every((id) => ids.has(id)))) return null;
+  return { name: raw.name, steps };
 }
 
 function normalizeRun(raw) {
@@ -275,18 +292,17 @@ function normalizeRun(raw) {
 function normalizeJob(id, raw) {
   if (!isObject(raw) || raw.id !== id || !isText(raw.name) || !isText(raw.text) || !isText(raw.folder) || !raw.folder.startsWith("/") || !isText(raw.space)) return null;
   if (!isTextOrNull(raw.base) || !Number.isFinite(raw.createdAt) || typeof raw.paused !== "boolean" || typeof raw.stopped !== "boolean") return null;
-  if (!isObject(raw.template) || !isText(raw.template.name) || !Array.isArray(raw.template.steps) || !isObject(raw.steps)) return null;
-  const steps = raw.template.steps.map(normalizeStep);
-  if (steps.length === 0 || steps.includes(null)) return null;
+  const template = normalizeTemplate(raw.template);
+  if (template === null || !isObject(raw.steps)) return null;
   const runs = {};
-  for (const step of steps) {
+  for (const step of template.steps) {
     const run = normalizeRun(raw.steps[step.id]);
     if (run === null) return null;
     runs[step.id] = run;
   }
   const { name, text, folder, base, space, createdAt, paused, stopped } = raw;
   const kept = Array.isArray(raw.kept) ? raw.kept.filter((entry) => isObject(entry) && isText(entry.folder) && isText(entry.note)).map(({ folder: at, note }) => ({ folder: at, note })) : [];
-  return { id, name, template: { name: raw.template.name, steps }, text, folder, base, space, createdAt, paused, stopped, steps: runs, kept, named: raw.named === true };
+  return { id, name, template, text, folder, base, space, createdAt, paused, stopped, steps: runs, kept, named: raw.named === true };
 }
 
 /**

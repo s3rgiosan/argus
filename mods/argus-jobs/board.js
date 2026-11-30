@@ -1,7 +1,8 @@
 // What the Jobs panel shows: its sections, the text of each step, the buttons that fit, and the
 // queue of actions that the panel sends to the engine. No Herdr imports, so Node can test it.
 
-import { jobState, newJob, send, pause, resume, stop, retry, markDone } from "./job.js";
+import { jobState, newJob, normalizeTemplate, send, pause, resume, stop, retry, markDone } from "./job.js";
+import { JOB_ID } from "./argus-file.js";
 import { duration } from "./duration.js";
 
 /** @typedef {import("./job.js").Job} Job */
@@ -106,10 +107,10 @@ function isAction(value) {
   if (typeof value !== "object" || value === null || !isText(value.id) || !isText(value.type)) return false;
   if (value.type === "new") {
     const base = value.base === null || value.base === undefined || isText(value.base);
-    return typeof value.template === "object" && value.template !== null && isText(value.text) && isText(value.folder) && base;
+    return normalizeTemplate(value.template) !== null && isText(value.text) && isText(value.folder) && base;
   }
   if (!isText(value.job)) return false;
-  if (STEP_ACTIONS.includes(value.type)) return isText(value.step);
+  if (STEP_ACTIONS.includes(value.type)) return isText(value.step) && JOB_ID.test(value.step);
   return JOB_ACTIONS.includes(value.type);
 }
 
@@ -152,8 +153,9 @@ const terminalsOf = (job, ids) =>
 export function applyAction(jobs, action, now, fresh) {
   const none = { jobs, kill: [], cleanUp: null };
   if (action.type === "new") {
-    if (fresh === null) return none;
-    const job = newJob({ id: fresh.jobId, template: action.template, text: action.text, folder: action.folder, base: action.base ?? null, now, ids: fresh.ids });
+    const template = normalizeTemplate(action.template);
+    if (fresh === null || template === null) return none;
+    const job = newJob({ id: fresh.jobId, template, text: action.text, folder: action.folder, base: action.base ?? null, now, ids: fresh.ids });
     return { ...none, jobs: { ...jobs, [job.id]: job } };
   }
   const job = jobs[action.job];

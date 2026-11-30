@@ -316,3 +316,14 @@ test("retry refuses a step of a job that clean up ran on", () => {
   const job = { ...stop(withSteps(make(), { plan: "done", api: "running" }), NOW), kept: [{ folder: "/home/test/wt/api", note: "Has uncommitted changes, kept" }] };
   assert.equal(retry(job, "api", NOW), job);
 });
+
+test("normalizeJobs drops a job whose step ids are not short names, repeat, or whose after names no step", () => {
+  const job = make();
+  const withTemplateSteps = (id, change) => ({ ...job, id, template: { ...job.template, steps: change(job.template.steps) } });
+  const pathId = withTemplateSteps("j2", (steps) => [{ ...steps[0], id: "../x" }, ...steps.slice(1)]);
+  const badPath = { ...pathId, steps: { ...job.steps, "../x": job.steps.plan } };
+  const twice = withTemplateSteps("j3", (steps) => [...steps, steps[0]]);
+  const missing = withTemplateSteps("j4", (steps) => [...steps.slice(0, 3), { ...steps[3], after: ["api", "nope"] }]);
+  const read = normalizeJobs({ j1: job, j2: badPath, j3: twice, j4: missing });
+  assert.deepEqual(Object.keys(read), ["j1"]);
+});
