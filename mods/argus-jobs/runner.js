@@ -24,7 +24,8 @@ import { findWorktree, gitError, tipArgs, worktreeListArgs, worktreePath, worktr
  * `beat` runs between the slow calls of a start, so the engine can renew its lock.
  */
 
-const GIT_TIMEOUT = 30_000;
+/** The time limit of each git and file command of a job. */
+export const GIT_TIMEOUT = 30_000;
 const PLAIN_ID = /^[a-z0-9][a-z0-9-]*$/;
 
 // The first line that a command printed on stderr, or its exit code.

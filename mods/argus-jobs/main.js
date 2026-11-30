@@ -32,7 +32,7 @@ import {
 import { randomUUID } from "crypto";
 import { normalizeJobs, resultPath } from "./job.js";
 import { argvFor, headArgs } from "./launch.js";
-import { createRunner } from "./runner.js";
+import { GIT_TIMEOUT, createRunner } from "./runner.js";
 import { createEngine, ACTIONS_KEY, JOBS_KEY } from "./engine.js";
 import { queueAction, sections } from "./board.js";
 import { jobCard } from "./cards.js";
@@ -51,7 +51,6 @@ const TICK = 1_000;
 const DIRTY_TICK = 500;
 // How often the board draws again, so "working · 4m" stays current.
 const CLOCK = 30_000;
-const GIT_TIMEOUT = 30_000;
 const NEW_WIDTH = 400;
 const NEW_HEIGHT = 520;
 const CONFIRM_WIDTH = 340;
