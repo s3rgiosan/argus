@@ -40,7 +40,7 @@ The Settings window refuses a template with two steps of the same id, an `after`
 ## A job
 
 - New job (panel header): pick a template, describe the job, and check the folder (the focused terminal's folder; Change picks another). A template with a `worktree` step needs a git repository with a commit.
-- Jobs makes one space per job and one tab per step, named after the step.
+- Jobs makes one space per job and one tab per step, named after the step. A step's Open button shows the step's tab while its terminal has a pane.
 - Each step's agent starts with one message: the job text, its instruction, the result files of the steps before it (copied into its folder), the branches of the worktree steps before it, its own branch for a worktree step, and where to write its result: `.argus-job/<job id>/<step>.md`, ending with the line `DONE::<job id>/<step>`. Jobs adds `.argus-job/` to git's `info/exclude`, so the files never show as changes.
 - A step is done when its agent stops and its result file ends with that line. A `wait` step then waits for you: Open result shows the file, where you can edit it, and Send to … starts the next steps with the file as it is then. Other steps hand off by themselves.
 - A step whose agent waits for you needs you, for example at a permission prompt or at Claude Code's folder trust prompt. The step says "the agent waits for your answer". Open its tab and answer; the step then runs on and hands off as usual. Retry step and Mark done work here too.

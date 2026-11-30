@@ -36,7 +36,7 @@ GitHub issues and GitLab issues as a Herdr panel, with one issue in a pane besid
 - `main.js`: the `View`; `exec`, `home`, `appHome`, `readTextFile`, `checking`, `theme`, `shared`, `setShared`, `props`, `run`, `openOverlay`, `closeOverlay`, `panes`, `spaces`, `focused` from `herdr`; `h_flex` from `gpui-base`; `randomUUID` from `crypto`.
 - `forge.js` (issue argv and GraphQL text), `model.js` (CLI output to the `Issue` and `Detail` shapes), `board.js` (board, scopes, groups, filter, row text, empty text, the pane signature and the New worktree target), `detail.js` (state text, names, comment order). All pure, tested with `node --test` (`tests/issues-*.test.js`).
 - `detail-view.js` draws the pane with the `lib/ui.js` pane blocks.
-- Copies of the files in `lib/`: `ui.js`, `icons.js`, `menu.js`, `pane.js`, `pool.js`, `gate.js`, `sync.js`, `follow.js`, `paths.js`, `remote.js`, `forge-cli.js`, `forge-settings.js`, `forge-runner.js`, `forge-board.js`, `board-sync.js`, `worktree.js` and `worktree-runner.js`.
+- Copies of the files in `lib/`: `ui.js`, `icons.js`, `menu.js`, `pane.js`, `pool.js`, `gate.js`, `sync.js`, `follow.js`, `paths.js`, `remote.js`, `forge-cli.js`, `forge-settings.js`, `forge-runner.js`, `forge-board.js`, `board-sync.js`, `worktree.js`, `worktree-runner.js` and `values.js`.
 - Icons: Lucide `circle-dot`, `chevron-down`, `chevron-left`, `chevron-right`, `check`, `refresh-cw`, `settings`, `external-link`, `arrow-up`, `arrow-down`, `github`, `gitlab`, with `LICENSE-Lucide.txt`. On the board, `chevron-down`, `chevron-left`, `check` and `settings` load from Herdr's `workspace-chrome` when it has them (`lib/icons.js`); the pane uses the mod's own copies.
 
 ## Watch out

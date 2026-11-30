@@ -28,7 +28,7 @@ The popups of the space groups in Argus's sidebar copy (`argus-spaces`): the gro
 
 - `main.js`: the `View`, with `menuPopup`, `menuRow`, `field` and `errorLine` from `ui.js`, `menuKey` and `menuHeight` from `menu.js`, `createInputs` from `pane.js`, and the icon loader of `icons.js`; `spaces`, `theme`, `shared`, `setShared`, `props`, `openOverlay`, `closeOverlay`, `checking`, `readTextFile`, `appHome` from `herdr`; `View` from `gpui-kit`; `v_flex` from `gpui-base`.
 - `space-groups.js`: the store, the order, the sections, the checklist, the group menu and the fight guard. Pure, tested with `node --test` (`tests/space-groups.test.js`).
-- `ui.js`, `menu.js`, `pane.js`, `icons.js` and `space-groups.js` are copies of the files in `lib/`.
+- `ui.js`, `menu.js`, `pane.js`, `icons.js`, `values.js` and `space-groups.js` are copies of the files in `lib/`.
 
 ## Watch out
 
