@@ -197,12 +197,14 @@ export const JOB_ID = /^[a-z0-9][a-z0-9-]{0,31}$/;
  * The job templates in the text of `argus.json`: `{ "jobs": { "templates": [{ name, steps }] } }`.
  * A step has `id`, `instruction` and `agent`, and optional `account` (a Claude Code account
  * folder, as written), `after` (step ids), `wait` and `worktree`. A missing key or blank text gives
- * no templates. A problem gives no templates and an `error` that names it.
+ * no templates. A problem gives no templates and an `error` that names it. An `account` needs
+ * `agent` to be `claude` and a folder that is absolute once `~` is expanded with `home`.
  *
  * @param {string|null|undefined} text
+ * @param {string} [home]
  * @returns {{templates: JobTemplate[], error: string|null}}
  */
-export function jobTemplates(text) {
+export function jobTemplates(text, home) {
   const none = { templates: [], error: null };
   if (text === null || text === undefined || text.trim() === "") return none;
   let data;
@@ -212,13 +214,15 @@ export function jobTemplates(text) {
     return { ...none, error: `argus.json is not valid JSON (${error instanceof Error ? error.message : String(error)})` };
   }
   if (data?.jobs !== undefined && data?.jobs !== null && !isObject(data.jobs)) return { ...none, error: "jobs is not an object" };
+  const extraJobs = isObject(data?.jobs) ? unknownKey(data.jobs, JOBS_KEYS) : undefined;
+  if (extraJobs !== undefined) return { ...none, error: `jobs has an unknown key ${extraJobs}` };
   const raw = data?.jobs?.templates;
   if (raw === undefined || raw === null) return none;
   if (!Array.isArray(raw)) return { ...none, error: "jobs.templates is not a list" };
   const templates = [];
   const names = new Set();
   for (const [index, entry] of raw.entries()) {
-    const read = readTemplate(entry, `jobs.templates[${index}]`);
+    const read = readTemplate(entry, `jobs.templates[${index}]`, home);
     if (read.error) return { ...none, error: read.error };
     if (names.has(read.template.name)) return { ...none, error: `jobs.templates has two templates named ${read.template.name}` };
     names.add(read.template.name);
@@ -227,13 +231,14 @@ export function jobTemplates(text) {
   return { templates, error: null };
 }
 
+const JOBS_KEYS = ["templates"];
 const TEMPLATE_KEYS = ["name", "steps"];
 const STEP_KEYS = ["id", "instruction", "agent", "account", "after", "wait", "worktree"];
 
 // The first key of an entry that the format does not know.
 const unknownKey = (entry, keys) => Object.keys(entry).find((key) => !keys.includes(key));
 
-function readTemplate(entry, name) {
+function readTemplate(entry, name, home) {
   if (!isObject(entry)) return { error: `${name} is not an object` };
   const extra = unknownKey(entry, TEMPLATE_KEYS);
   if (extra !== undefined) return { error: `${name} has an unknown key ${extra}` };
@@ -243,7 +248,7 @@ function readTemplate(entry, name) {
   if (entry.steps.length === 0) return { error: `${name} has no steps` };
   const steps = [];
   for (const [index, raw] of entry.steps.entries()) {
-    const read = readStep(raw, `${name}.steps[${index}]`);
+    const read = readStep(raw, `${name}.steps[${index}]`, home);
     if (read.error) return read;
     if (steps.some((other) => other.id === read.step.id)) return { error: `${name} has two steps named ${read.step.id}` };
     steps.push(read.step);
@@ -257,7 +262,7 @@ function readTemplate(entry, name) {
   return { template: { name: title, steps } };
 }
 
-function readStep(raw, name) {
+function readStep(raw, name, home) {
   if (!isObject(raw)) return { error: `${name} is not an object` };
   const extra = unknownKey(raw, STEP_KEYS);
   if (extra !== undefined) return { error: `${name} has an unknown key ${extra}` };
@@ -270,6 +275,8 @@ function readStep(raw, name) {
   }
   if (raw.account !== undefined && raw.account !== null && typeof raw.account !== "string") return { error: `${name}.account is not text` };
   const account = typeof raw.account === "string" && raw.account.trim() !== "" ? raw.account.trim() : null;
+  if (account !== null && texts.agent !== "claude") return { error: `${name}.account needs agent claude` };
+  if (account !== null && !expandHome(account, home).startsWith("/")) return { error: `${name}.account must be an absolute or ~/ folder` };
   const after = raw.after ?? [];
   if (!Array.isArray(after) || after.some((id) => typeof id !== "string")) return { error: `${name}.after is not a list` };
   const flags = {};
@@ -338,7 +345,7 @@ export function checkArgusFile(text, home) {
   } catch (error) {
     return [`argus.json is not valid JSON (${error instanceof Error ? error.message : String(error)})`];
   }
-  const errors = [toolbarSettings(text).error, reviewInstructions(text, home).error, agentAccounts(text, home).error, jobTemplates(text).error];
+  const errors = [toolbarSettings(text).error, reviewInstructions(text, home).error, agentAccounts(text, home).error, jobTemplates(text, home).error];
   return errors.filter((error) => error !== null);
 }
 

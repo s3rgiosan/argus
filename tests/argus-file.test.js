@@ -69,7 +69,7 @@ const planBuildReview = {
   steps: [
     { id: "plan", instruction: "Write a plan.", agent: "claude", wait: true },
     { id: "api", instruction: "Build the API part.", agent: "claude", after: ["plan"], worktree: true },
-    { id: "ui", instruction: "Build the UI part.", agent: "codex", account: "~/.claude-work", after: ["plan"], worktree: true },
+    { id: "ui", instruction: "Build the UI part.", agent: "claude", account: "~/.claude-work", after: ["plan"], worktree: true },
     { id: "review", instruction: "Review both branches.", agent: "claude", after: ["api", "ui"] },
   ],
 };
@@ -85,7 +85,7 @@ test("jobTemplates reads a template with parallel steps", () => {
   assert.deepEqual(read.templates[0].steps, [
     { id: "plan", instruction: "Write a plan.", agent: "claude", account: null, after: [], wait: true, worktree: false },
     { id: "api", instruction: "Build the API part.", agent: "claude", account: null, after: ["plan"], wait: false, worktree: true },
-    { id: "ui", instruction: "Build the UI part.", agent: "codex", account: "~/.claude-work", after: ["plan"], wait: false, worktree: true },
+    { id: "ui", instruction: "Build the UI part.", agent: "claude", account: "~/.claude-work", after: ["plan"], wait: false, worktree: true },
     { id: "review", instruction: "Review both branches.", agent: "claude", account: null, after: ["api", "ui"], wait: false, worktree: false },
   ]);
 });
@@ -133,4 +133,20 @@ test("jobTemplates refuses unknown keys, so a typo cannot turn a gate off", () =
   assert.equal(jobsError([{ name: "Example", step: [], steps: [step("a")] }]), "jobs.templates[0] has an unknown key step");
   assert.equal(jobTemplates('{"jobs":[]}').error, "jobs is not an object");
   assert.equal(jobTemplates('{"jobs":"x"}').error, "jobs is not an object");
+});
+
+test("jobTemplates accepts account only on a Claude Code step, as an absolute or ~/ folder", () => {
+  const at = "jobs.templates[0].steps[0]";
+  const one = (extra) => jobsError([{ name: "Example", steps: [step("a", extra)] }]);
+  assert.equal(one({ agent: "codex", account: "~/.claude-work" }), `${at}.account needs agent claude`);
+  assert.equal(one({ account: "claude-work" }), `${at}.account must be an absolute or ~/ folder`);
+  assert.equal(one({ account: "~/.claude-work/" }), null);
+  assert.equal(one({ account: "/home/test/.claude-work" }), null);
+  assert.equal(one({ agent: "codex", account: "  " }), null);
+  assert.equal(checkArgusFile(jobsText([{ name: "Example", steps: [step("a", { account: "rel" })] }]), HOME).length, 1);
+});
+
+test("jobTemplates refuses an unknown key under jobs", () => {
+  assert.equal(jobTemplates('{"jobs":{"tempaltes":[]}}').error, "jobs has an unknown key tempaltes");
+  assert.equal(jobTemplates('{"jobs":{"templates":[]}}').error, null);
 });
