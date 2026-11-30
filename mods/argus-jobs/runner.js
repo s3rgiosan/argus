@@ -1,7 +1,7 @@
 // Starts, reads, ends and cleans up the steps of a job. Every Herdr call comes in through
 // `io`, so Node can test it with fakes.
 
-import { branchFor, inputPath, jobFolderPath, resultPath, stepMessage } from "./job.js";
+import { JOB_DIR, branchFor, inputPath, jobFolderPath, resultPath, stepMessage } from "./job.js";
 import { adopt, argvFor, commonDirArgs, excludeText, parseRun, removeRefused, runArgs, worktreeAddArgs, worktreeCheckoutArgs, worktreeRemoveArgs } from "./launch.js";
 import { findWorktree, gitError, tipArgs, worktreeListArgs, worktreePath, worktreeRoot } from "./worktree.js";
 
@@ -26,6 +26,12 @@ import { findWorktree, gitError, tipArgs, worktreeListArgs, worktreePath, worktr
 
 const GIT_TIMEOUT = 30_000;
 const PLAIN_ID = /^[a-z0-9][a-z0-9-]*$/;
+
+// The first line that a command printed on stderr, or its exit code.
+const commandError = (command, reply) => {
+  const line = String(reply.stderr ?? "").split("\n").map((entry) => entry.trim()).find((entry) => entry !== "");
+  return line ?? `${command} exited with ${reply.code}`;
+};
 
 const withRun = (job, stepId, change) => ({ ...job, steps: { ...job.steps, [stepId]: { ...job.steps[stepId], ...change } } });
 
@@ -137,7 +143,8 @@ export function createRunner(io) {
         known = withRun(job, stepId, { folder, branch });
         await excludeJobFiles(folder);
         // A retried step starts with no result file, so the old one cannot finish the new attempt.
-        await io.exec("rm", ["-f", "--", resultPath(folder, job.id, stepId)], { timeout: GIT_TIMEOUT });
+        const cleared = await io.exec("rm", ["-f", "--", resultPath(folder, job.id, stepId)], { timeout: GIT_TIMEOUT });
+        if (cleared.code !== 0) return failed(`Could not remove the old result (${commandError("rm", cleared)})`);
         const inputs = await writeInputs(job, step, folder);
         beat();
         const message = stepMessage(job, step, { inputs, branch, branches: branchesBefore(job, step) });
@@ -189,11 +196,16 @@ export function createRunner(io) {
         if (note === null) removed.push(folder);
         else kept.push({ folder, note });
       }
+      // A folder whose job files stay is kept, so the board still shows it.
+      const left = [];
       for (const folder of [job.folder, ...removed]) {
         const path = jobFolderPath(folder, job.id);
-        await io.exec("rm", ["-rf", "--", path]);
+        const reply = await io.exec("rm", ["-rf", "--", path]);
+        if (reply.code === 0) continue;
+        left.push(folder);
+        kept.push({ folder, note: `Could not remove ${JOB_DIR}/${job.id} (${commandError("rm", reply)})` });
       }
-      return { removed, kept };
+      return { removed: removed.filter((folder) => !left.includes(folder)), kept };
     },
   };
 }

@@ -281,3 +281,25 @@ test("killStep of a starting step ends the labeled terminal of its attempt", () 
   createRunner(io).killStep(pending, "api");
   assert.deepEqual(calls.run, [["terminal.kill", { terminal: "t8" }]]);
 });
+
+test("startStep fails with the error when the old result cannot be removed, and runs no hc run", async () => {
+  const refused = { code: 1, stdout: "", stderr: "rm: /home/test/example-repo/.argus-job/j1/plan.md: Permission denied\n" };
+  const { io, calls } = fakes({ replies: { "rm -f": refused } });
+  const next = await createRunner(io).startStep(makeJob(), "plan", choices);
+  assert.equal(calls.hc.length, 0);
+  assert.equal(next.steps.plan.state, "failed");
+  assert.equal(next.steps.plan.note, "Could not remove the old result (rm: /home/test/example-repo/.argus-job/j1/plan.md: Permission denied)");
+});
+
+test("cleanUp keeps a folder whose job files cannot be removed, with the error", async () => {
+  const refused = { code: 1, stdout: "", stderr: "rm: /home/test/example-repo/.argus-job/j1: Permission denied\n" };
+  const { io } = fakes({ replies: { "rm -rf": refused } });
+  const job = afterPlan(makeJob());
+  const ran = { ...job, steps: { ...job.steps, api: { ...job.steps.api, state: "done", folder: "/home/test/wt/x", branch: "argus-job/x/api" } } };
+  const result = await createRunner(io).cleanUp(ran);
+  assert.deepEqual(result.removed, []);
+  assert.deepEqual(result.kept, [
+    { folder: REPO, note: "Could not remove .argus-job/j1 (rm: /home/test/example-repo/.argus-job/j1: Permission denied)" },
+    { folder: "/home/test/wt/x", note: "Could not remove .argus-job/j1 (rm: /home/test/example-repo/.argus-job/j1: Permission denied)" },
+  ]);
+});
