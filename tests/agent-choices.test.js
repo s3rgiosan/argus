@@ -47,6 +47,7 @@ test("agentArgv: --model only for agents that take it, and only when set", () =>
   assert.deepEqual(agentArgv(claude, ""), ["claude"]);
   assert.deepEqual(agentArgv(codex, "o3"), ["codex"]);
 });
+
 test("agentChoices: every Claude account hidden leaves Claude Code out", () => {
   const choices = agentChoices(known, profiles, { names: {}, hidden: ["~/.claude", "~/.claude-work"] }, "/home/test");
   assert.deepEqual(choices.map((c) => c.label), ["Codex"]);
