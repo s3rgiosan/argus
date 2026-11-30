@@ -78,10 +78,11 @@ const JOB_BUTTONS = { pause: "Pause", resume: "Resume", stop: "Stop job", cleanU
  * @param {Job} job
  * @param {string} stepId
  * @param {number} now
+ * @param {Set<string>} shown The addresses of the terminals that have a pane.
  */
-function stepLine(t, view, job, stepId, now) {
+function stepLine(t, view, job, stepId, now, shown) {
   const run = job.steps[stepId];
-  const buttons = actionsFor(job, stepId).map((action) =>
+  const buttons = actionsFor(job, stepId, shown).map((action) =>
     button(
       t,
       `step-${job.id}-${stepId}-${action}`,
@@ -114,8 +115,9 @@ function stepLine(t, view, job, stepId, now) {
  * @param {{ onStep: Function, onJob: (job: Job, action: string, cx: object) => void }} view
  * @param {Job} job
  * @param {number} now
+ * @param {Set<string>} shown The addresses of the terminals that have a pane.
  */
-export function jobCard(t, view, job, now) {
+export function jobCard(t, view, job, now, shown) {
   const state = jobState(job);
   const head = h_flex()
     .min_w(0)
@@ -149,7 +151,7 @@ export function jobCard(t, view, job, now) {
     .border_1()
     .border_color(state === "waiting" || state === "needs-you" ? t.blocked : t.border)
     .child(v_flex().gap(2).child(head).child(div().text_size(11).text_color(t.dim).truncate().child(job.template.name)))
-    .children(job.template.steps.map((step) => stepLine(t, view, job, step.id, now)))
+    .children(job.template.steps.map((step) => stepLine(t, view, job, step.id, now, shown)))
     .children(kept)
     .child(h_flex().gap(6).flex_wrap().children(buttons));
 }

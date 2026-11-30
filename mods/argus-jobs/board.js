@@ -71,15 +71,17 @@ export function stepLabel(run, job, stepId, now) {
 
 /**
  * The buttons of a step: Open (its terminal), Open result, Send, Retry step and Mark done, when each fits.
+ * Open shows only while the step's terminal has a pane, because Herdr can focus only a pane.
  * After a clean up, Open result shows only for a step whose folder clean up kept, and no step shows Retry step.
  * @param {Job} job
  * @param {string} stepId
+ * @param {Set<string>} shown The addresses of the terminals that have a pane, from `panes()`.
  * @returns {("open"|"result"|"send"|"retry"|"markDone")[]}
  */
-export function actionsFor(job, stepId) {
+export function actionsFor(job, stepId, shown) {
   const run = job.steps[stepId];
   const out = [];
-  if (run.terminal !== null) out.push("open");
+  if (run.terminal !== null && shown.has(run.terminal)) out.push("open");
   // Clean up removed the result files, except in the worktrees it kept.
   const removed = job.kept.length > 0 && !job.kept.some((entry) => entry.folder === (run.folder ?? job.folder));
   if (["waiting", "done", "needs-you"].includes(run.state) && run.terminal !== null && !removed) out.push("result");

@@ -268,13 +268,15 @@ export default class Jobs extends View {
   renderBoard(t) {
     const now = Date.now();
     const parts = sections(normalizeJobs(shared(JOBS_KEY)), now);
+    // Open focuses a step's pane, so it shows only for a terminal that still has one.
+    const shown = new Set(panes().flatMap((pane) => (pane.terminal === null ? [] : [pane.terminal])));
     const newJob = button(t, "argus-jobs-new", "New job", () => openOverlay({ mod: MOD, props: { view: "new" }, kind: "dialog", modal: true, width: NEW_WIDTH, height: NEW_HEIGHT }), { small: true });
     const head = header(t, "Jobs", [newJob], { badge: badge(t, String(parts.needs.length)) });
     const body = [];
     for (const [key, title] of [["needs", "Needs you"], ["running", "Running"], ["done", "Done"]]) {
       if (parts[key].length === 0) continue;
       body.push(sectionTitle(t, `${title} · ${parts[key].length}`));
-      for (const job of parts[key]) body.push(jobCard(t, this, job, now));
+      for (const job of parts[key]) body.push(jobCard(t, this, job, now, shown));
     }
     if (body.length === 0) body.push(note(t, "No jobs. New job starts one from a template in jobs.templates of argus.json."));
     return frame(t, MOD).child(head).child(scrollArea("argus-jobs-board", body, { padding: 6 }));

@@ -18,6 +18,8 @@ const make = (id, createdAt = NOW) => {
   let n = 0;
   return newJob({ id, template, text: `Example job ${id}`, folder: "/home/test/example-repo", base: "abc123", now: createdAt, ids: (prefix) => `${prefix}${id}${(n += 1)}` });
 };
+// The terminals that have a pane, so Open can focus them.
+const SHOWN = new Set(["t1", "t2", "t3", "t4"]);
 const withSteps = (job, states) => {
   const steps = { ...job.steps };
   for (const [id, change] of Object.entries(states)) steps[id] = { ...steps[id], ...(typeof change === "string" ? { state: change } : change) };
@@ -60,14 +62,14 @@ test("actionsFor shows the actions that fit the step", () => {
     api: { state: "needs-you", terminal: "t2" },
     ui: { state: "failed", terminal: null },
   });
-  assert.deepEqual(actionsFor(job, "plan"), ["open", "result", "send"]);
-  assert.deepEqual(actionsFor(job, "api"), ["open", "result", "retry", "markDone"]);
-  assert.deepEqual(actionsFor(job, "ui"), ["retry", "markDone"]);
-  assert.deepEqual(actionsFor(job, "review"), []);
+  assert.deepEqual(actionsFor(job, "plan", SHOWN), ["open", "result", "send"]);
+  assert.deepEqual(actionsFor(job, "api", SHOWN), ["open", "result", "retry", "markDone"]);
+  assert.deepEqual(actionsFor(job, "ui", SHOWN), ["retry", "markDone"]);
+  assert.deepEqual(actionsFor(job, "review", SHOWN), []);
   const done = withSteps(job, { plan: { state: "done", terminal: "t1" }, review: { state: "running", terminal: "t4" } });
-  assert.deepEqual(actionsFor(done, "plan"), ["open", "result"]);
-  assert.deepEqual(actionsFor(done, "review"), ["open"]);
-  assert.deepEqual(actionsFor(withSteps(job, { review: "stopped" }), "review"), ["retry"]);
+  assert.deepEqual(actionsFor(done, "plan", SHOWN), ["open", "result"]);
+  assert.deepEqual(actionsFor(done, "review", SHOWN), ["open"]);
+  assert.deepEqual(actionsFor(withSteps(job, { review: "stopped" }), "review", SHOWN), ["retry"]);
 });
 
 test("jobActions: Pause or Resume and Stop while it runs, Clean up only when done or stopped", () => {
@@ -173,10 +175,10 @@ test("after a clean up that kept a worktree, Open result shows only for the step
     ui: { state: "done", terminal: "t3", folder: "/home/test/wt/ui" },
   });
   const cleaned = { ...job, stopped: true, kept: [{ folder: "/home/test/wt/api", note: "Has uncommitted changes, kept" }] };
-  assert.deepEqual(actionsFor(cleaned, "api"), ["open", "result"]);
-  assert.deepEqual(actionsFor(cleaned, "ui"), ["open"]);
-  assert.deepEqual(actionsFor(cleaned, "plan"), ["open"]);
-  assert.deepEqual(actionsFor(job, "ui"), ["open", "result"]);
+  assert.deepEqual(actionsFor(cleaned, "api", SHOWN), ["open", "result"]);
+  assert.deepEqual(actionsFor(cleaned, "ui", SHOWN), ["open"]);
+  assert.deepEqual(actionsFor(cleaned, "plan", SHOWN), ["open"]);
+  assert.deepEqual(actionsFor(job, "ui", SHOWN), ["open", "result"]);
 });
 
 test("after a clean up, no step offers or takes Retry step", () => {
@@ -186,9 +188,9 @@ test("after a clean up, no step offers or takes Retry step", () => {
     ui: { state: "failed", terminal: null, folder: "/home/test/wt/ui" },
   });
   const cleaned = { ...job, stopped: true, kept: [{ folder: "/home/test/wt/api", note: "Has uncommitted changes, kept" }] };
-  assert.ok(!actionsFor(cleaned, "api").includes("retry"));
-  assert.ok(!actionsFor(cleaned, "ui").includes("retry"));
-  assert.ok(actionsFor({ ...job, stopped: true }, "api").includes("retry"));
+  assert.ok(!actionsFor(cleaned, "api", SHOWN).includes("retry"));
+  assert.ok(!actionsFor(cleaned, "ui", SHOWN).includes("retry"));
+  assert.ok(actionsFor({ ...job, stopped: true }, "api", SHOWN).includes("retry"));
   const result = applyAction({ j1: cleaned }, { id: "a1", type: "retry", job: "j1", step: "api" }, NOW, null);
   assert.equal(result.jobs.j1, cleaned);
   assert.deepEqual(result.kill, []);
@@ -204,4 +206,12 @@ test("applyAction cleanUp ends the agents of the job, so Clean up never removes 
     { job: "j1", step: "review", terminal: "t4" },
   ]);
   assert.deepEqual(applyAction({ j1: make("j1") }, { id: "a2", type: "cleanUp", job: "j1" }, NOW, null).kill, []);
+});
+
+test("actionsFor shows Open only while the step's terminal has a pane, and keeps Open result", () => {
+  const job = withSteps(make("j1"), { plan: { state: "done", terminal: "t1" }, api: { state: "stopped", terminal: "t2" } });
+  const stopped = { ...job, stopped: true };
+  assert.deepEqual(actionsFor(stopped, "plan", new Set()), ["result"]);
+  assert.deepEqual(actionsFor(stopped, "api", new Set(["t1"])), ["retry"]);
+  assert.deepEqual(actionsFor(stopped, "plan", new Set(["t1"])), ["open", "result"]);
 });
