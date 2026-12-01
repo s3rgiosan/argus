@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { branchSlug, findWorktree, gitError, parseWorktrees, spaceFor, worktreeListArgs, worktreePath, worktreeRoot, titleSlug, defaultBranchArgs, defaultBranchOf, tipArgs, remoteHeadsArgs, parseRemoteHeads, remoteBranchPlan, issueBranch, issuePlan, filterItems, aheadBehind, localBranchStep, branchNote, fastForwardArgs, remoteBranchArgs, remoteHasBranch, refspecMissing, branchNameError, folderExistsMessage } from "../lib/worktree.js";
+import { branchSlug, findWorktree, gitError, parseWorktrees, spaceFor, worktreeListArgs, worktreePath, repoFolderName, worktreeRoot, titleSlug, defaultBranchArgs, defaultBranchOf, tipArgs, remoteHeadsArgs, parseRemoteHeads, remoteBranchPlan, issueBranch, issuePlan, filterItems, aheadBehind, localBranchStep, branchNote, fastForwardArgs, remoteBranchArgs, remoteHasBranch, refspecMissing, branchNameError, folderExistsMessage } from "../lib/worktree.js";
 
 
 const SHA = "a".repeat(40);
@@ -329,4 +329,27 @@ test("findWorktree gives the path of the branch's worktree, or a prune for a gon
 test("tipArgs and defaultBranchArgs", () => {
   assert.deepEqual(tipArgs("feature/a"), ["rev-parse", "--verify", "--quiet", "refs/heads/feature/a"]);
   assert.deepEqual(defaultBranchArgs(), ["symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"]);
+});
+
+test("repoFolderName takes the repo name from the origin URL", () => {
+  assert.equal(repoFolderName("git@github.com:example-org/example-site.git"), "example-site");
+  assert.equal(repoFolderName("https://github.com/example-org/example-site"), "example-site");
+  assert.equal(repoFolderName("ssh://git@gitlab.example.com:2222/group/sub/example-site.git/"), "example-site");
+  assert.equal(repoFolderName("/home/test/bare/example-site.git"), "example-site");
+  for (const bad of [null, "", "   ", "git@github.com:example-org/.git", "https://github.com/example-org/..", "https://github.com/example-org/-x"]) assert.equal(repoFolderName(bad), null, String(bad));
+});
+
+test("worktreePath names the folder after the origin repo, else after the checkout folder", () => {
+  assert.equal(worktreePath("/w", "/home/test/site/wp-content", "feature/a", "git@github.com:example-org/example-site.git"), "/w/example-site/feature-a");
+  assert.equal(worktreePath("/w", "/home/test/site/wp-content", "feature/a", null), "/w/wp-content/feature-a");
+  assert.equal(worktreePath("/w", "/home/test/site/wp-content", "feature/a", "not a url"), "/w/wp-content/feature-a");
+});
+
+test("the plans put a new worktree in the origin repo's folder", () => {
+  const remote = "git@github.com:example-org/example-site.git";
+  const main = "worktree /home/test/site/wp-content\nHEAD abc\nbranch refs/heads/main\n";
+  const branch = remoteBranchPlan({ branch: "feature/a", localPath: "/home/test/site/wp-content", root: "/w", porcelain: main, localExists: false, remote });
+  assert.equal(branch.path, "/w/example-site/feature-a");
+  const issue = issuePlan({ number: 5, title: "Fix it", defaultBranch: "main", localPath: "/home/test/site/wp-content", root: "/w", porcelain: main, localExists: false, remote });
+  assert.equal(issue.path, "/w/example-site/5-fix-it");
 });

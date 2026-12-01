@@ -51,12 +51,12 @@ export function branchRefusal(branch, number) {
 
 /**
  * The worktree of a review: a new branch from the main checkout's HEAD, in the
- * worktree folder of the repo, named after the branch.
- * @param {{localPath: string, root: string, branch: string}} input
+ * worktree folder of the repo (the forge repo's name, `owner/name`, when given), named after the branch.
+ * @param {{localPath: string, root: string, branch: string, repo?: string|null}} input
  * @returns {{path: string, cwd: string, check: string[], add: string[]}}
  */
-export function reviewPlan({ localPath, root, branch }) {
-  const path = worktreePath(root, localPath, branch);
+export function reviewPlan({ localPath, root, branch, repo = null }) {
+  const path = worktreePath(root, localPath, branch, repo);
   return {
     path,
     cwd: localPath,

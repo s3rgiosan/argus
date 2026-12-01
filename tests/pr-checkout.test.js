@@ -72,3 +72,10 @@ test("aheadRefusal names the branch and the commit count", () => {
   assert.match(aheadRefusal("mr/7", 3), /^The local branch mr\/7 has 3 commits that are not on the pull request\./);
 });
 
+
+test("checkoutPlan names the worktree folder after the forge repo, not the checkout folder", () => {
+  const pr = { provider: "github", number: 42, headRef: "main", repo: "example-org/example-site", host: "github.com" };
+  const porcelain = "worktree /home/test/example-site/wp-content\nHEAD abc\nbranch refs/heads/main\n";
+  const plan = checkoutPlan({ pr, localPath: "/home/test/example-site/wp-content", root: "/wt", porcelain });
+  assert.equal(plan.path, "/wt/example-site/pr-42");
+});

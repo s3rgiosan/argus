@@ -25,7 +25,8 @@ export function checkoutPlan({ pr, localPath, root, porcelain }) {
   const branch = checkoutBranch(pr);
   const existing = findWorktree(porcelain, branch);
   if (existing.path !== null) return { kind: "open", path: existing.path };
-  const path = worktreePath(root, localPath, branch);
+  // The folder is named after the forge repo, so two checkouts that share a folder name do not share it.
+  const path = worktreePath(root, localPath, branch, pr.repo);
   const ref = fetchRef(pr.provider, pr.number);
   return {
     kind: "create",

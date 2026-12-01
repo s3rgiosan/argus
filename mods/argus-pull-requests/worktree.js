@@ -264,15 +264,42 @@ export function refspecMissing(stdout, branch) {
 }
 
 /**
- * The worktree path for `branch` of the repo at `localPath`: `<root>/<repo folder>/<branch slug>`.
+ * The repository name in a git remote URL (scp-style, ssh://, http(s)://, or a path): its last path
+ * part without `.git`. Null when there is none, or when it could not be a plain folder name.
+ * @param {string|null|undefined} url
+ * @returns {string|null}
+ */
+export function repoFolderName(url) {
+  if (typeof url !== "string") return null;
+  const text = url.trim().replace(/\/+$/, "");
+  if (text === "") return null;
+  const name = text.split(/[/:]/).pop().replace(/\.git$/i, "");
+  if (name === "" || name === "." || name === ".." || name.startsWith("-") || !/^[A-Za-z0-9._-]+$/.test(name)) return null;
+  return name;
+}
+
+/**
+ * The folder of one repo's worktrees: the repo name in `remote` (the origin URL), else the checkout
+ * folder's name. Several checkouts can share a folder name (for example `wp-content`), but not a repo.
+ * @param {string} localPath
+ * @param {string|null} [remote]
+ */
+function repoFolder(localPath, remote = null) {
+  return repoFolderName(remote) ?? localPath.replace(/\/+$/, "").split("/").pop();
+}
+
+/**
+ * The worktree path for `branch` of the repo at `localPath`: `<root>/<repo>/<branch slug>`, where
+ * `<repo>` is the origin repo's name when `remote` gives one, else the checkout folder's name.
+ * Worktrees made before at another path are found through `git worktree list`, so they keep working.
  * @param {string} root
  * @param {string} localPath
  * @param {string} branch
+ * @param {string|null} [remote] The origin URL, or null.
  * @returns {string}
  */
-export function worktreePath(root, localPath, branch) {
-  const folder = localPath.replace(/\/+$/, "").split("/").pop();
-  return `${root}/${folder}/${branchSlug(branch)}`;
+export function worktreePath(root, localPath, branch, remote = null) {
+  return `${root}/${repoFolder(localPath, remote)}/${branchSlug(branch)}`;
 }
 
 /**
@@ -280,13 +307,13 @@ export function worktreePath(root, localPath, branch) {
  * as it is, and `compare` tells how it differs from the fetched remote branch. Without one, `add` makes the
  * branch with no tracking (a single-branch clone cannot track), then `track` sets its upstream, and `refspec`
  * is added to the remote when `refspecs` output shows none stores the branch. `prune` clears a stale entry.
- * @param {{branch: string, localPath: string, root: string, porcelain: string, localExists: boolean}} input
+ * @param {{branch: string, localPath: string, root: string, porcelain: string, localExists: boolean, remote?: string|null}} input
  * @returns {{kind: "open", path: string}|{kind: "create", path: string, branch: string, prune: string[]|null, check: string[], fetch: string[], compare: string[]|null, add: string[], newBranch: boolean, track: string[][]|null, refspecs: string[], refspec: string}}
  */
-export function remoteBranchPlan({ branch, localPath, root, porcelain, localExists }) {
+export function remoteBranchPlan({ branch, localPath, root, porcelain, localExists, remote = null }) {
   const existing = findWorktree(porcelain, branch);
   if (existing.path !== null) return { kind: "open", path: existing.path };
-  const path = worktreePath(root, localPath, branch);
+  const path = worktreePath(root, localPath, branch, remote);
   const remoteRef = `refs/remotes/origin/${branch}`;
   const refspec = `+refs/heads/${branch}:${remoteRef}`;
   return {
@@ -326,14 +353,14 @@ export function issueBranch(number, title) {
  * Opens the worktree of an issue branch, else plans a new worktree. A new branch is cut from the fetched
  * default branch with no upstream. An existing local branch gets a worktree with no fetch and no reset.
  * `check` validates the branch name first; `fetch` is null when no fetch is needed; `prune` clears a stale entry.
- * @param {{number: number, title: string, defaultBranch: string, localPath: string, root: string, porcelain: string, localExists: boolean}} input
+ * @param {{number: number, title: string, defaultBranch: string, localPath: string, root: string, porcelain: string, localExists: boolean, remote?: string|null}} input
  * @returns {{kind: "open", path: string}|{kind: "create", path: string, branch: string, prune: string[]|null, check: string[], fetch: string[]|null, add: string[], newBranch: boolean}}
  */
-export function issuePlan({ number, title, defaultBranch, localPath, root, porcelain, localExists }) {
+export function issuePlan({ number, title, defaultBranch, localPath, root, porcelain, localExists, remote = null }) {
   const branch = issueBranch(number, title);
   const existing = findWorktree(porcelain, branch);
   if (existing.path !== null) return { kind: "open", path: existing.path };
-  const path = worktreePath(root, localPath, branch);
+  const path = worktreePath(root, localPath, branch, remote);
   const check = ["check-ref-format", "--branch", branch];
   const prune = existing.prune;
   if (localExists) return { kind: "create", path, branch, prune, check, fetch: null, add: ["worktree", "add", path, branch], newBranch: false };

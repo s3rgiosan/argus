@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- New worktrees made by Argus (`argus-issues` New worktree, `argus-pull-requests` New worktree, Check out and Review with agent, and `argus-jobs` worktree steps) go in a folder named after the origin repo, for example `<worktrees>/example-site/<branch>`, not after the checkout folder. Two checkouts with the same folder name, such as two `wp-content` repos, no longer share a worktree folder and clash on a branch name. Without an origin, the checkout folder's name is used as before. Worktrees made earlier keep working where they are.
+
 ## [1.18.0] - 2026-11-30
 
 ### Added

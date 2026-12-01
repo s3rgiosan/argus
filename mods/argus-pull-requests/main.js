@@ -763,7 +763,7 @@ export default class PullRequests extends View {
     // Only a prompt that uses {{base}} puts the base branch in a command.
     const refusal = startRefusal(detail, { checksBase: template === null || templateUses(template, "base") });
     if (refusal !== null) return refusal;
-    const plan = reviewPlan({ localPath: pr.localPath, root: resolved.root, branch });
+    const plan = reviewPlan({ localPath: pr.localPath, root: resolved.root, branch, repo: pr.repo });
     const checked = await exec("git", plan.check, { cwd: plan.cwd, timeout: GIT_TIMEOUT });
     if (checked.code !== 0) return gitError(checked);
     const added = await exec("git", plan.add, { cwd: plan.cwd, timeout: GIT_LONG_TIMEOUT });

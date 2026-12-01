@@ -66,7 +66,10 @@ export function createRunner(io) {
     const list = await git(worktreeListArgs(), job.folder);
     const made = list.code === 0 ? findWorktree(list.stdout, branch).path : null;
     if (made !== null) return { folder: made, branch, fresh: false };
-    return { folder: worktreePath(root.root, job.folder, branch), branch, fresh: true };
+    // The folder is named after the origin repo, else the job folder's name.
+    const origin = await git(["remote", "get-url", "origin"], job.folder);
+    const remote = origin.code === 0 && origin.stdout.trim() !== "" ? origin.stdout.trim() : null;
+    return { folder: worktreePath(root.root, job.folder, branch, remote), branch, fresh: true };
   };
 
   // Puts `.argus-job/` in git's shared exclude file, so no worktree shows the job files as changes.

@@ -41,6 +41,11 @@ test("reviewPlan: a worktree on a new branch from the main checkout HEAD", () =>
   });
 });
 
+test("reviewPlan: the folder is the forge repo's name when one is given", () => {
+  const plan = reviewPlan({ localPath: "/home/test/site/wp-content", root: "/w", branch: "argus/review-12-fix-0f59ec2c", repo: "example-org/example-site" });
+  assert.equal(plan.path, "/w/example-site/argus-review-12-fix-0f59ec2c");
+});
+
 const pr = (provider, host, repo) => ({
   provider, host, repo, number: 12, title: "Example title", url: "", author: "octo-user", headRef: "feature/example", baseRef: "main",
   isDraft: false, state: "open", reviewDecision: null, checks: { passed: 0, failed: 0, running: 0, total: 0 }, mergeable: "mergeable",

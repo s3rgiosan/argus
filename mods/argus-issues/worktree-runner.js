@@ -57,13 +57,18 @@ export function createWorktreeRunner({ exec, readTextFile, appHome, home, run, s
     return worktreeRoot(await readTextFile(`${appHome()}/settings.json`), home());
   }
 
-  /** The worktrees folder and the worktree list of a clone; an error text instead when either fails. */
+  /**
+   * The worktrees folder, the worktree list and the origin URL of a clone (null without one, so new
+   * worktrees go under the checkout folder's name); an error text instead when the folder or list fails.
+   */
   async function context(localPath) {
     const resolved = await root();
     if ("error" in resolved) return { error: resolved.error };
     const list = await exec("git", worktreeListArgs(), { cwd: localPath, timeout: GIT_TIMEOUT });
     if (list.code !== 0) return { error: gitError(list) };
-    return { root: resolved.root, porcelain: list.stdout };
+    const origin = await exec("git", ["remote", "get-url", "origin"], { cwd: localPath, timeout: GIT_TIMEOUT });
+    const remote = origin.code === 0 && origin.stdout.trim() !== "" ? origin.stdout.trim() : null;
+    return { root: resolved.root, porcelain: list.stdout, remote };
   }
 
   /** Whether something is at `path`, a dangling link included. */
@@ -122,7 +127,7 @@ export function createWorktreeRunner({ exec, readTextFile, appHome, home, run, s
     const found = await context(project.localPath);
     if ("error" in found) return fail(found.error);
     const exists = await exec("git", tipArgs(branch), { cwd: project.localPath, timeout: GIT_TIMEOUT });
-    const plan = remoteBranchPlan({ branch, localPath: project.localPath, root: found.root, porcelain: found.porcelain, localExists: exists.code === 0 });
+    const plan = remoteBranchPlan({ branch, localPath: project.localPath, root: found.root, porcelain: found.porcelain, localExists: exists.code === 0, remote: found.remote });
     if (plan.kind === "open") {
       openWorktreeSpace(plan.path);
       return { error: null, note: null };
@@ -192,7 +197,7 @@ export function createWorktreeRunner({ exec, readTextFile, appHome, home, run, s
       if (remote.code !== 0) return fail(gitError(remote));
       if (remoteHasBranch(remote.stdout, branch)) return branchWorktree(project, branch);
     }
-    const planInput = { number: issue.number, title: issue.title, defaultBranch: "", localPath: project.localPath, root: found.root, porcelain: found.porcelain, localExists: exists.code === 0 };
+    const planInput = { number: issue.number, title: issue.title, defaultBranch: "", localPath: project.localPath, root: found.root, porcelain: found.porcelain, localExists: exists.code === 0, remote: found.remote };
     let plan = issuePlan(planInput);
     if (plan.kind === "create" && plan.newBranch) {
       const base = await defaultBranch(project);

@@ -171,8 +171,16 @@ test("branchWorktree notes a local branch that has commits of its own", async ()
 
 test("context gives the worktrees folder and the list, and openWorktreeSpace opens a new space when none shows the folder", async () => {
   const { worktrees, runs } = harness({ git: freshClone });
-  assert.deepEqual(await worktrees.context(project.localPath), { root: "/home/test/worktrees", porcelain: MAIN });
+  assert.deepEqual(await worktrees.context(project.localPath), { root: "/home/test/worktrees", porcelain: MAIN, remote: null });
   worktrees.openWorktreeSpace("/w/example-repo/feature-a");
   assert.deepEqual(runs, [["space.new", { folder: "/w/example-repo/feature-a" }]]);
   assert.equal(await worktrees.folderTaken("/w/example-repo/feature-a"), false);
+});
+
+test("the runner names new worktrees after the origin repo", async () => {
+  const git = (args, options) => (args[0] === "remote" ? ok("git@github.com:example-org/example-site.git\n") : freshClone(args, options));
+  const { worktrees, runs } = harness({ git });
+  assert.equal((await worktrees.context(project.localPath)).remote, "git@github.com:example-org/example-site.git");
+  await worktrees.createIssueWorktree(project, { number: 12, title: "Example title" });
+  assert.deepEqual(runs.at(-1), ["space.new", { folder: "/home/test/worktrees/example-site/12-example-title" }]);
 });
