@@ -29,3 +29,5 @@ From the repo root:
 sh scripts/install.sh argus-space-groups
 node scripts/build-layout.mjs
 ```
+
+The layout build adds the groups to the sidebar only when this mod is installed. After you remove the mod, run `node scripts/build-layout.mjs` again to take the groups and the New group button out of the sidebar.

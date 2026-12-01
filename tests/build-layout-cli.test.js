@@ -284,8 +284,12 @@ const SHIPPED_SIDEBAR = `export default class Spaces {
   }
 }
 `;
-function withSidebar(source = SHIPPED_SIDEBAR) {
+function withSidebar(source = SHIPPED_SIDEBAR, { groups = true } = {}) {
   const dir = home({ main: SIDEBAR_MAIN });
+  if (groups) {
+    mkdirSync(join(dir, "mods", "argus-space-groups"));
+    writeFileSync(join(dir, "mods", "argus-space-groups", "main.js"), "");
+  }
   mkdirSync(join(dir, "mods", "spaces"));
   writeFileSync(join(dir, "mods", "spaces", "main.js"), source);
   writeFileSync(join(dir, "mods", "spaces", "mod.json"), JSON.stringify({ place: "none", title: "Spaces" }));
@@ -335,6 +339,18 @@ test("sidebar: writes the groups files with the copy", () => {
     assert.equal(readFileSync(join(dir, "mods", "argus-spaces", copy), "utf8"), repoFile(source), copy);
   }
   assert.match(readFileSync(join(dir, "mods", "argus-spaces", "main.js"), "utf8"), /from "\.\/space-groups-view\.js";/);
+  assert.equal(sidebarMod(dir), "argus-spaces");
+});
+
+test("sidebar: without argus-space-groups installed the copy has no groups and no warning", () => {
+  const dir = withSidebar(GROUPS_SIDEBAR, { groups: false });
+  const r = run(dir);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stderr, "");
+  const main = readFileSync(join(dir, "mods", "argus-spaces", "main.js"), "utf8");
+  assert.doesNotMatch(main, /space-groups-view/);
+  assert.doesNotMatch(main, /argusNewGroupButton/);
+  assert.equal(existsSync(join(dir, "mods", "argus-spaces", "space-groups-view.js")), false);
   assert.equal(sidebarMod(dir), "argus-spaces");
 });
 
