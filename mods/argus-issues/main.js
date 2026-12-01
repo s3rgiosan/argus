@@ -9,7 +9,7 @@ import { exec, home, appHome, readTextFile, checking, theme, shared, setShared, 
 import { randomUUID } from "crypto";
 import { localFolders, followProjectKey } from "./remote.js";
 import { GH_MISSING, GLAB_MISSING, cliError, glabArgs, issuesOffList, limitNote, missingNotes } from "./forge-cli.js";
-import { INTERVALS, ageText, followStatus, normalizeSettings, positionIn, rereadDue, scopeCuts, scopeReads, scopeRepos, searchRead } from "./forge-board.js";
+import { INTERVALS, ageText, followStatus, readAgeLine, normalizeSettings, positionIn, rereadDue, scopeCuts, scopeReads, scopeRepos, searchRead } from "./forge-board.js";
 import { createForgeRunner, CLI_CONCURRENCY, CLI_TIMEOUT } from "./forge-runner.js";
 import { createBoardSync } from "./board-sync.js";
 import { createWorktreeRunner } from "./worktree-runner.js";
@@ -22,7 +22,7 @@ import { SECTIONS, namesOf, commentItems, sectionSummaries } from "./detail.js";
 import { issuePane } from "./detail-view.js";
 import { followFolder } from "./follow.js";
 import { openInBrowser, openModPane, setTitle, shareTitle, createInputs } from "./pane.js";
-import { frame, header, subHeader, badge, iconButton, dropdownButton, errorLine, scrollArea, field, footer, sectionTitle, note, segmented, menuRow, forgeCommandFields, intervalPicker, menuPopup, twoLineRow } from "./ui.js";
+import { frame, header, subHeader, badge, iconButton, dropdownButton, errorLine, readAgeRow, scrollArea, field, footer, sectionTitle, note, segmented, menuRow, forgeCommandFields, intervalPicker, menuPopup, twoLineRow } from "./ui.js";
 import { probeIcons, iconResolver } from "./icons.js";
 import { menuKey, menuHeight, startAt } from "./menu.js";
 
@@ -310,6 +310,8 @@ export default class Issues extends View {
     return frame(t, "argus-issues")
       .child(head)
       .child(scrollArea("argus-issues-board", parts, { padding: 6 }))
+      // Says when the board was read, so a board whose reads stopped does not look current.
+      .child(readAgeRow(t, readAgeLine(board.readAt, now, readSettings().interval * 60_000)))
       .child(footer(t).child(field(t, "filter", this.filterInput, this.focused === "filter")));
   }
 

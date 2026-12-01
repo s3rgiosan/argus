@@ -15,7 +15,7 @@ import { parseGhSearch, parseGhList, parseGhDetail, parseGhThreads, mergeThreads
 import { answerFromList, candidates, candidateSignature, mergedHeadsFresh, countMerged, freshForReview, rowsFor, branchStep, statusArgs, ignoredArgs, ignoredOf, tickedByDefault, readsOnOpen, recheck, reflogArgs, reflogShas, unsavedArgs, hasOutput, submoduleArgs, worktreesInSpaces } from "./cleanup.js";
 import { prSignature, assembleBoard, normalizeBoard, emptyMessage, openBranches, mergedCounts, mergedInScope, mergedText, mergedListRead, markStale, fetchedAtOf, keepStale, pickPairs, withoutFailedRepos, keptLists, changesRequested, normalizeScope, prsInScope, scopeItems, scopeTitle, buildGroups, matchesFilter, checksText, prPaneTitle, reviewLabel, shortRepo } from "./board.js";
 import { followFolder } from "./follow.js";
-import { INTERVALS, ageText, displayName, followStatus, normalizeSettings, positionIn, rereadDue, scopeCuts, scopeProjects, scopeReads, scopeRepos, scopeWhereTitle, searchRead } from "./forge-board.js";
+import { INTERVALS, ageText, displayName, readAgeLine, followStatus, normalizeSettings, positionIn, rereadDue, scopeCuts, scopeProjects, scopeReads, scopeRepos, scopeWhereTitle, searchRead } from "./forge-board.js";
 import { branchRead, issueRead, noticeFor, emptyText, defaultProjectKey, holdsWorktree } from "./newworktree.js";
 import { checkoutBranch, checkoutPlan, aheadCount, aheadRefusal } from "./checkout.js";
 import { gitError, defaultBranchArgs, defaultBranchOf, tipArgs, remoteHeadsArgs, parseRemoteHeads, issueBranch, filterItems, folderExistsMessage, worktreeListArgs } from "./worktree.js";
@@ -33,7 +33,7 @@ import { readForge, saveForge } from "./forge-settings.js";
 import { profileIO } from "./profile-io.js";
 import { checkLayout, conversationItems, ghMergeMethods, glMergeMethods, mergeAllowed, mergeMenuNote, openByDefault, sectionOpen, sectionSummaries, shownOrder, verdictOf } from "./detail.js";
 import { prPane } from "./detail-view.js";
-import { frame, header, subHeader, badge, iconButton, dropdownButton, fieldLabel, hint, errorLine, row as listRow, scrollArea, field, textBox, footer, sectionTitle, note, button, segmented, menuRow, MENU_PAD, forgeCommandFields, intervalPicker, menuPopup, twoLineRow } from "./ui.js";
+import { frame, header, subHeader, badge, iconButton, dropdownButton, readAgeRow, fieldLabel, hint, errorLine, row as listRow, scrollArea, field, textBox, footer, sectionTitle, note, button, segmented, menuRow, MENU_PAD, forgeCommandFields, intervalPicker, menuPopup, twoLineRow } from "./ui.js";
 import { probeIcons, iconResolver } from "./icons.js";
 import { menuKey, menuHeight, startAt } from "./menu.js";
 
@@ -557,6 +557,8 @@ export default class PullRequests extends View {
     return frame(t, "argus-pull-requests")
       .child(head)
       .child(scrollArea("argus-pull-requests-board", parts, { padding: 6 }))
+      // Says when the board was read, so a board whose reads stopped does not look current.
+      .child(readAgeRow(t, readAgeLine(board.readAt, now, readSettings().interval * 60_000)))
       .child(
         footer(t)
           .child(field(t, "filter", this.filterInput, this.focused === "filter"))

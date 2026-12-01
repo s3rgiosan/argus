@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- The Pull requests and Issues panels show when the board was last read, in a line above the filter ("Read 5m ago"). The line turns red and asks for a refresh once the board is older than twice the refresh interval, so a board that stopped reading no longer looks current.
+- `lib/forge-board.js` has `readAgeLine` and `intervalLabel`, and `lib/ui.js` has `readAgeRow`, which draws that line.
+
 ## [1.18.0] - 2026-11-30
 
 ### Added

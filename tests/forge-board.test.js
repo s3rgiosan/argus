@@ -7,6 +7,8 @@ import {
   KEEP_LIST_MS,
   KNOWN_BOTS,
   ageText,
+  intervalLabel,
+  readAgeLine,
   displayName,
   emptyMessage,
   followStatus,
@@ -404,4 +406,30 @@ test("searchRead and scopeReads name a search per Show when asked", () => {
   assert.deepEqual(scopeReads(makeBoard({ projects: [] }), { show: "mentions", where: "all" }, null, true), ["gh:mentions"]);
   assert.deepEqual(scopeReads(board, { show: "created", where: "project", key: lab.key }, null, true), ["glab (gitlab.example.com)"]);
   assert.deepEqual(scopeReads(board, { show: "all", where: "all" }, null, true), [project.key, lab.key]);
+});
+
+test("intervalLabel: minutes, then hours", () => {
+  assert.equal(intervalLabel(5), "5 min");
+  assert.equal(intervalLabel(60), "1 hour");
+  assert.equal(intervalLabel(120), "2 hours");
+});
+
+test("readAgeLine says nothing before the first read", () => {
+  assert.equal(readAgeLine(0, 1_000_000, 5 * 60_000), null);
+});
+
+test("readAgeLine gives the age of the read", () => {
+  const now = Date.parse("2026-01-10T12:00:00Z");
+  const interval = 5 * 60_000;
+  assert.deepEqual(readAgeLine(now - 20_000, now, interval), { text: "Read just now", stale: false });
+  assert.deepEqual(readAgeLine(now - 5 * 60_000, now, interval), { text: "Read 5m ago", stale: false });
+  assert.deepEqual(readAgeLine(now - 90 * 60_000, now, 60 * 60_000), { text: "Read 1h ago", stale: false });
+});
+
+test("readAgeLine marks a board older than twice the interval as stale", () => {
+  const now = Date.parse("2026-01-10T12:00:00Z");
+  const interval = 5 * 60_000;
+  assert.equal(readAgeLine(now - 10 * 60_000, now, interval).stale, false);
+  assert.deepEqual(readAgeLine(now - 11 * 60_000, now, interval), { text: "Read 11m ago, longer than the 5 min interval. Refresh to read now.", stale: true });
+  assert.deepEqual(readAgeLine(now - 4 * 24 * 60 * 60_000, now, 15 * 60_000), { text: "Read 4d ago, longer than the 15 min interval. Refresh to read now.", stale: true });
 });
