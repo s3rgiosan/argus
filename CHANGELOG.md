@@ -12,6 +12,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The Pull requests and Issues panels show when the board was last read, in a line above the filter ("Read 5m ago"). The line turns red and asks for a refresh once the board is older than twice the refresh interval, so a board that stopped reading no longer looks current. The age counts from the last read that gave data, so reads that all fail (offline, `gh` signed out) do not make the board look current.
 - `lib/forge-board.js` has `readAgeLine`, `intervalLabel`, `workedAtOf` and `normalizeWorkedAt`, the boards keep `workedAt`, and `lib/ui.js` has `readAgeRow`, which draws that line.
 
+### Fixed
+
+- The Argus sidebar shows the New group button and the group headers only when `argus-space-groups` is installed. Without that mod the button opened nothing. Props to [@kdo](https://github.com/kdo) for this fix ([#37](https://github.com/s3rgiosan/argus/pull/37)).
+
 ## [1.18.0] - 2026-11-30
 
 ### Added
