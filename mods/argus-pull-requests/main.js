@@ -763,7 +763,7 @@ export default class PullRequests extends View {
     // Only a prompt that uses {{base}} puts the base branch in a command.
     const refusal = startRefusal(detail, { checksBase: template === null || templateUses(template, "base") });
     if (refusal !== null) return refusal;
-    const plan = reviewPlan({ localPath: pr.localPath, root: resolved.root, branch });
+    const plan = reviewPlan({ localPath: pr.localPath, root: resolved.root, branch, repo: pr.repo });
     const checked = await exec("git", plan.check, { cwd: plan.cwd, timeout: GIT_TIMEOUT });
     if (checked.code !== 0) return gitError(checked);
     const added = await exec("git", plan.add, { cwd: plan.cwd, timeout: GIT_LONG_TIMEOUT });
@@ -1787,7 +1787,8 @@ export default class PullRequests extends View {
 
   /** Runs the check out plan; gives an error text, or null on success. */
   async runCheckout(pr, localPath) {
-    const found = await this.worktrees.context(localPath);
+    // checkoutPlan names the folder after pr.repo, so the origin read is not needed.
+    const found = await this.worktrees.context(localPath, { origin: false });
     if ("error" in found) return found.error;
     const plan = checkoutPlan({ pr, localPath, root: found.root, porcelain: found.porcelain });
     if (plan.kind === "create") {

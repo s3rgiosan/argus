@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- New worktrees made by Argus (`argus-issues` New worktree, `argus-pull-requests` New worktree, Check out and Review with agent, and `argus-jobs` worktree steps) go in a folder named after the owner and name of the origin repo, for example `<worktrees>/example-org/example-site/<branch>`, not after the checkout folder. Two checkouts with the same folder name, such as two `wp-content` repos, or a fork and its upstream, no longer share a worktree folder and clash on a branch name. A GitLab subgroup gives one folder per group. Without an origin, the checkout folder's name is used as before. Worktrees made earlier keep working where they are.
 - The Argus sidebar shows the New group button and the group headers only when `argus-space-groups` is installed. Without that mod the button opened nothing. Props to [@kdo](https://github.com/kdo) for this fix ([#37](https://github.com/s3rgiosan/argus/pull/37)).
 
 ## [1.18.0] - 2026-11-30

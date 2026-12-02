@@ -72,6 +72,7 @@ test("startStep for a worktree step makes the worktree, the exclude line and the
   const folder = "/home/test/wt/example-repo/argus-job-example-job-j1-api";
   assert.deepEqual(git(calls), [
     ["worktree", "list", "--porcelain", REPO],
+    ["remote", "get-url", "origin", REPO],
     ["rev-parse", "--verify", "--quiet", "refs/heads/argus-job/example-job-j1/api", REPO],
     ["worktree", "add", "-b", "argus-job/example-job-j1/api", folder, "abc123", REPO],
     ["rev-parse", "--git-common-dir", folder],
@@ -302,4 +303,10 @@ test("cleanUp keeps a folder whose job files cannot be removed, with the error",
     { folder: REPO, note: "Could not remove .argus-job/j1 (rm: /home/test/example-repo/.argus-job/j1: Permission denied)" },
     { folder: "/home/test/wt/x", note: "Could not remove .argus-job/j1 (rm: /home/test/example-repo/.argus-job/j1: Permission denied)" },
   ]);
+});
+
+test("startStep names a new worktree's folder after the origin repo", async () => {
+  const { io } = fakes({ replies: { "git remote get-url": { code: 0, stdout: "git@github.com:example-org/example-site.git\n", stderr: "" } } });
+  const next = await createRunner(io).startStep(afterPlan(makeJob()), "api", choices);
+  assert.equal(next.steps.api.folder, "/home/test/.herdr/worktrees/example-org/example-site/argus-job-example-job-j1-api");
 });

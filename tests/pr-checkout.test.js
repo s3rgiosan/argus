@@ -25,7 +25,7 @@ test("checkoutPlan creates a worktree", () => {
   const porcelain = "worktree /home/test/example-repo\nHEAD abc\nbranch refs/heads/main\n";
   assert.deepEqual(checkoutPlan({ pr, localPath: "/home/test/example-repo", root: "/wt", porcelain }), {
     kind: "create",
-    path: "/wt/example-repo/pr-42",
+    path: "/wt/example-org/example-repo/pr-42",
     cwd: "/home/test/example-repo",
     branch: "pr/42",
     prune: null,
@@ -33,13 +33,13 @@ test("checkoutPlan creates a worktree", () => {
     peek: ["fetch", "--no-tags", "origin", "refs/pull/42/head"],
     ahead: ["rev-list", "--count", "FETCH_HEAD..refs/heads/pr/42"],
     fetch: ["fetch", "--no-tags", "origin", "+refs/pull/42/head:refs/heads/pr/42"],
-    add: ["worktree", "add", "/wt/example-repo/pr-42", "pr/42"],
+    add: ["worktree", "add", "/wt/example-org/example-repo/pr-42", "pr/42"],
   });
   const mr = { provider: "gitlab", number: 12, headRef: "x", repo: "example-group/example-sub/example-project", host: "gitlab.example.com" };
   const plan = checkoutPlan({ pr: mr, localPath: "/home/test/example-project/", root: "/wt", porcelain });
   assert.equal(plan.fetch[3], "+refs/merge-requests/12/head:refs/heads/mr/12");
   assert.equal(plan.peek[3], "refs/merge-requests/12/head");
-  assert.equal(plan.path, "/wt/example-project/mr-12");
+  assert.equal(plan.path, "/wt/example-group/example-sub/example-project/mr-12");
 });
 
 
@@ -72,3 +72,10 @@ test("aheadRefusal names the branch and the commit count", () => {
   assert.match(aheadRefusal("mr/7", 3), /^The local branch mr\/7 has 3 commits that are not on the pull request\./);
 });
 
+
+test("checkoutPlan names the worktree folder after the forge repo, not the checkout folder", () => {
+  const pr = { provider: "github", number: 42, headRef: "main", repo: "example-org/example-site", host: "github.com" };
+  const porcelain = "worktree /home/test/example-site/wp-content\nHEAD abc\nbranch refs/heads/main\n";
+  const plan = checkoutPlan({ pr, localPath: "/home/test/example-site/wp-content", root: "/wt", porcelain });
+  assert.equal(plan.path, "/wt/example-org/example-site/pr-42");
+});

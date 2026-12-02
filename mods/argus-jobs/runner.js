@@ -3,7 +3,7 @@
 
 import { JOB_DIR, branchFor, inputPath, jobFolderPath, resultPath, stepMessage } from "./job.js";
 import { adopt, argvFor, commonDirArgs, excludeText, parseRun, removeRefused, runArgs, worktreeAddArgs, worktreeCheckoutArgs, worktreeRemoveArgs } from "./launch.js";
-import { findWorktree, gitError, tipArgs, worktreeListArgs, worktreePath, worktreeRoot } from "./worktree.js";
+import { findWorktree, gitError, originArgs, originOf, tipArgs, worktreeListArgs, worktreePath, worktreeRoot } from "./worktree.js";
 
 /** @typedef {import("./job.js").Job} Job */
 /** @typedef {import("./agent-choices.js").Choice} Choice */
@@ -66,7 +66,9 @@ export function createRunner(io) {
     const list = await git(worktreeListArgs(), job.folder);
     const made = list.code === 0 ? findWorktree(list.stdout, branch).path : null;
     if (made !== null) return { folder: made, branch, fresh: false };
-    return { folder: worktreePath(root.root, job.folder, branch), branch, fresh: true };
+    // The folder is named after the origin repo, else the job folder's name.
+    const remote = originOf(await git(originArgs(), job.folder));
+    return { folder: worktreePath(root.root, job.folder, branch, remote), branch, fresh: true };
   };
 
   // Puts `.argus-job/` in git's shared exclude file, so no worktree shows the job files as changes.
