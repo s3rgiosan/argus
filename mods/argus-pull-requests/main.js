@@ -35,6 +35,7 @@ import { checkLayout, conversationItems, ghMergeMethods, glMergeMethods, mergeAl
 import { prPane } from "./detail-view.js";
 import { frame, header, subHeader, badge, iconButton, dropdownButton, readAgeRow, fieldLabel, hint, errorLine, row as listRow, scrollArea, field, textBox, footer, sectionTitle, note, button, segmented, menuRow, MENU_PAD, forgeCommandFields, intervalPicker, menuPopup, twoLineRow } from "./ui.js";
 import { probeIcons, iconResolver } from "./icons.js";
+import { createFilterWatch, FILTER_TICK } from "./filter-watch.js";
 import { menuKey, menuHeight, startAt } from "./menu.js";
 
 const BOARD_KEY = "argus-pull-requests.board";
@@ -141,6 +142,7 @@ export default class PullRequests extends View {
     this.handle = cx.focus_handle();
     this.filterInput = this.input("filter", { placeholder: "Filter by title, number, author or branch" }, () => {});
     this.filterInput.on("change", (_e, cx) => cx.notify());
+    this.watchFilter = createFilterWatch(MOD, this.filterInput, readScope);
     this.worktreeFilter = this.input("worktree-filter", { placeholder: "Filter" }, (cx) => this.pickOnlyWorktreeRow(cx));
     this.worktreeFilter.on("change", (_e, cx) => cx.notify());
     this.ghInput = this.input("gh", { placeholder: "gh (from PATH)", value: forge.gh }, (cx) => this.saveSettings(cx), { saveOnBlur: true });
@@ -186,6 +188,8 @@ export default class PullRequests extends View {
       this.boardSync.watchFolders(cx);
       this.boardSync.start(cx);
     });
+    // A hidden board does not render, so this timer sees the hide that a re-open clears the filter after.
+    cx.timer.every(FILTER_TICK, (cx) => this.watchFilter(cx));
     cx.timer.every(AGE_TICK, (cx) => cx.notify());
   }
 
@@ -502,6 +506,7 @@ export default class PullRequests extends View {
       case "newWorktree":
         return this.renderNewWorktree(t);
       default:
+        this.watchFilter(cx);
         return this.renderBoard(t);
     }
   }

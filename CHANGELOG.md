@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The Pull requests and Issues panels empty their filter field when the scope changes, when the focused space changes, and when the panel shows again after it was hidden or another panel was shown. A filter typed for one project no longer hides the rows of the next one.
+- `lib/filter-watch.js` has `createFilterWatch`, which runs that check for a board. `lib/forge-board.js` has `clearsFilter`, and `lib/layout-tree.js` has `modShown`, which tells whether a mod's block is on screen in the shown layout.
+
 ## [1.19.0] - 2026-12-02
 
 ### Added
