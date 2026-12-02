@@ -16,7 +16,7 @@ GitHub and GitLab issues in Herdr. Board in a panel on the right, one issue in a
   - Follow space uses the project that holds the focused space's folder. A new space shows "Reading this space…" until the board knows its folder.
   - The default is Assigned to me in All repos. A project is a GitHub or GitLab repo found in an open space.
 - Mentions me is GitHub only: GitLab has no search for mentions. When the scope holds a GitLab project, a line says so.
-- Filter field at the bottom: matches the title, the number (`#12` or `12`), the author, a label and an assignee. Above it, a line says when the board was last read ("Read 5m ago"). It turns red and asks for a refresh once the board is older than twice the refresh interval, so a board that stopped reading does not look current.
+- Filter field at the bottom: matches the title, the number (`#12` or `12`), the author, a label and an assignee. Above it, a line says when a read last gave data ("Read 5m ago"). A read where every call fails does not count. It turns red and asks for a refresh once the board is older than twice the refresh interval, so a board whose reads stopped or keep failing does not look current.
 - Click a row: the issue opens in a pane on the right of the current tab, or the tab's open issue pane shows it.
 - Issue pane:
   - Header: repo and number, its place in the board's list (`3 of 9`) with ↑ and ↓ to show the previous or next issue (the filter does not apply here; an issue in several groups counts once, at its first place), and Open in browser. Then the title, the state (Open, or Closed with GitHub's reason: completed, not planned or duplicate), "confidential" on a confidential GitLab issue, and who opened it and when it changed last.
