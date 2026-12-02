@@ -8,7 +8,9 @@ import {
   KNOWN_BOTS,
   ageText,
   intervalLabel,
+  normalizeWorkedAt,
   readAgeLine,
+  workedAtOf,
   displayName,
   emptyMessage,
   followStatus,
@@ -408,10 +410,23 @@ test("searchRead and scopeReads name a search per Show when asked", () => {
   assert.deepEqual(scopeReads(board, { show: "all", where: "all" }, null, true), [project.key, lab.key]);
 });
 
-test("intervalLabel: minutes, then hours", () => {
+test("intervalLabel gives the minutes", () => {
   assert.equal(intervalLabel(5), "5 min");
-  assert.equal(intervalLabel(60), "1 hour");
-  assert.equal(intervalLabel(120), "2 hours");
+});
+
+test("workedAtOf moves only when a read worked", () => {
+  assert.equal(workedAtOf({ workedAt: 100 }, ["gh"], 500), 500);
+  // Offline or signed out: every call failed, so the board keeps the time of its last data.
+  assert.equal(workedAtOf({ workedAt: 100 }, [], 500), 100);
+  assert.equal(workedAtOf({}, [], 500), 0);
+});
+
+test("normalizeWorkedAt keeps a good time and fills one for an older board", () => {
+  assert.equal(normalizeWorkedAt({ readAt: 500, workedAt: 100 }, []), 100);
+  assert.equal(normalizeWorkedAt({ readAt: 500 }, ["gh"]), 500);
+  assert.equal(normalizeWorkedAt({ readAt: 500 }, []), 0);
+  assert.equal(normalizeWorkedAt({ readAt: 500, workedAt: -1 }, ["gh"]), 500);
+  assert.equal(normalizeWorkedAt({ readAt: 500, workedAt: "x" }, []), 0);
 });
 
 test("readAgeLine says nothing before the first read", () => {
@@ -423,7 +438,7 @@ test("readAgeLine gives the age of the read", () => {
   const interval = 5 * 60_000;
   assert.deepEqual(readAgeLine(now - 20_000, now, interval), { text: "Read just now", stale: false });
   assert.deepEqual(readAgeLine(now - 5 * 60_000, now, interval), { text: "Read 5m ago", stale: false });
-  assert.deepEqual(readAgeLine(now - 90 * 60_000, now, 60 * 60_000), { text: "Read 1h ago", stale: false });
+  assert.deepEqual(readAgeLine(now - 25 * 60_000, now, 15 * 60_000), { text: "Read 25m ago", stale: false });
 });
 
 test("readAgeLine marks a board older than twice the interval as stale", () => {

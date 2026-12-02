@@ -6,7 +6,7 @@ import { checksText } from "./checks.js";
 import { localPathFor, projectKey } from "./remote.js";
 import { KEEP_RUNS_MS } from "./review.js";
 import { isObject, isStringArray } from "./forge-cli.js";
-import { emptyMessage as emptyText, itemsByKeys, keptLists as keptItems, normalizeCuts, normalizeScope as normalizeShowWhere, paneTitle, rowSignature, scopeItems as scopeRows, scopeProjects, scopeTitle as titleOf, whereKey } from "./forge-board.js";
+import { emptyMessage as emptyText, itemsByKeys, keptLists as keptItems, normalizeCuts, normalizeWorkedAt, normalizeScope as normalizeShowWhere, paneTitle, rowSignature, scopeItems as scopeRows, scopeProjects, scopeTitle as titleOf, whereKey } from "./forge-board.js";
 
 
 /**
@@ -14,10 +14,11 @@ import { emptyMessage as emptyText, itemsByKeys, keptLists as keptItems, normali
  * @typedef {import("./remote.js").Project} Project
  * @typedef {"needsReview" | "mine" | "all"} Show
  * @typedef {{show: Show, where: "all" | "follow"} | {show: Show, where: "project", key: string}} Scope
- * @typedef {{prs: Pr[], scopes: {needsReview: string[], mine: string[], projects: Record<string, string[]>}, projects: Project[], folders: string[], readAt: number, notes: string[], staleAt?: number, reviews: Record<string, Run[]>, merged?: Record<string, number>, mergedSeen?: Record<string, number>, listedAt?: Record<string, number>, worked?: string[], cuts?: Cut[]}} Board
+ * @typedef {{prs: Pr[], scopes: {needsReview: string[], mine: string[], projects: Record<string, string[]>}, projects: Project[], folders: string[], readAt: number, workedAt?: number, notes: string[], staleAt?: number, reviews: Record<string, Run[]>, merged?: Record<string, number>, mergedSeen?: Record<string, number>, listedAt?: Record<string, number>, worked?: string[], cuts?: Cut[]}} Board
  * `reviews` holds the review runs of each pull request, keyed by `prKey`. `listedAt` holds the time
  * of the last successful pull request list of each repo, keyed by `projectKey`. `worked` holds the
  * ids of the reads that worked in the last read: the key of a repo list, `searchRead` of a search.
+ * `workedAt` is the start time of the last read where a read worked (`workedAtOf`).
  * `cuts` holds the notes of the lists cut at their limit, which show only in the scopes they belong to.
  * @typedef {import("./forge-board.js").Cut} Cut
  * @typedef {{path: string, branch: string}} Run
@@ -42,6 +43,7 @@ function emptyBoard() {
     projects: [],
     folders: [],
     readAt: 0,
+    workedAt: 0,
     notes: [],
     reviews: {},
     worked: [],
@@ -52,7 +54,7 @@ function emptyBoard() {
 /**
  * Builds the shared board from one read. Pull requests are deduplicated by key and carry the
  * local checkout path of their repository.
- * @param {{projects: Project[], folders: string[], needsReview: Pr[], mine: Pr[], projectPrs: Record<string, Pr[]>, notes: string[], readAt: number, reviews?: Record<string, Run[]>, merged?: Record<string, number>, mergedSeen?: Record<string, number>, listedAt?: Record<string, number>, worked?: string[], cuts?: Cut[]}} input
+ * @param {{projects: Project[], folders: string[], needsReview: Pr[], mine: Pr[], projectPrs: Record<string, Pr[]>, notes: string[], readAt: number, workedAt?: number, reviews?: Record<string, Run[]>, merged?: Record<string, number>, mergedSeen?: Record<string, number>, listedAt?: Record<string, number>, worked?: string[], cuts?: Cut[]}} input
  * @returns {Board}
  */
 export function assembleBoard(input) {
@@ -73,7 +75,7 @@ export function assembleBoard(input) {
   for (const project of projects) {
     scopes.projects[project.key] = keysOf(projectPrs[project.key] ?? []);
   }
-  return { prs: [...byKey.values()], scopes, projects, folders, readAt, notes, reviews: input.reviews ?? {}, merged: input.merged ?? {}, mergedSeen: input.mergedSeen ?? {}, listedAt: input.listedAt ?? {}, worked: input.worked ?? [], cuts: input.cuts ?? [] };
+  return { prs: [...byKey.values()], scopes, projects, folders, readAt, workedAt: input.workedAt ?? 0, notes, reviews: input.reviews ?? {}, merged: input.merged ?? {}, mergedSeen: input.mergedSeen ?? {}, listedAt: input.listedAt ?? {}, worked: input.worked ?? [], cuts: input.cuts ?? [] };
 }
 
 /** True when `value` is a review run: a path and a branch. */
@@ -116,7 +118,8 @@ export function normalizeBoard(value) {
   const worked = isStringArray(value.worked) ? value.worked : [];
   // The notes of lists cut at their limit; bad cuts mean none.
   const cuts = normalizeCuts(value.cuts);
-  return /** @type {Board} */ ({ ...value, reviews, merged, mergedSeen, listedAt, worked, cuts });
+  const workedAt = normalizeWorkedAt(value, worked);
+  return /** @type {Board} */ ({ ...value, workedAt, reviews, merged, mergedSeen, listedAt, worked, cuts });
 }
 
 /**

@@ -15,7 +15,7 @@ import { parseGhSearch, parseGhList, parseGhDetail, parseGhThreads, mergeThreads
 import { answerFromList, candidates, candidateSignature, mergedHeadsFresh, countMerged, freshForReview, rowsFor, branchStep, statusArgs, ignoredArgs, ignoredOf, tickedByDefault, readsOnOpen, recheck, reflogArgs, reflogShas, unsavedArgs, hasOutput, submoduleArgs, worktreesInSpaces } from "./cleanup.js";
 import { prSignature, assembleBoard, normalizeBoard, emptyMessage, openBranches, mergedCounts, mergedInScope, mergedText, mergedListRead, markStale, fetchedAtOf, keepStale, pickPairs, withoutFailedRepos, keptLists, changesRequested, normalizeScope, prsInScope, scopeItems, scopeTitle, buildGroups, matchesFilter, checksText, prPaneTitle, reviewLabel, shortRepo } from "./board.js";
 import { followFolder } from "./follow.js";
-import { INTERVALS, ageText, displayName, readAgeLine, followStatus, normalizeSettings, positionIn, rereadDue, scopeCuts, scopeProjects, scopeReads, scopeRepos, scopeWhereTitle, searchRead } from "./forge-board.js";
+import { INTERVALS, ageText, displayName, readAgeLine, workedAtOf, followStatus, normalizeSettings, positionIn, rereadDue, scopeCuts, scopeProjects, scopeReads, scopeRepos, scopeWhereTitle, searchRead } from "./forge-board.js";
 import { branchRead, issueRead, noticeFor, emptyText, defaultProjectKey, holdsWorktree } from "./newworktree.js";
 import { checkoutBranch, checkoutPlan, aheadCount, aheadRefusal } from "./checkout.js";
 import { gitError, defaultBranchArgs, defaultBranchOf, tipArgs, remoteHeadsArgs, parseRemoteHeads, issueBranch, filterItems, folderExistsMessage, worktreeListArgs } from "./worktree.js";
@@ -260,7 +260,9 @@ export default class PullRequests extends View {
     const previous = readBoard();
     const { merged, mergedSeen } = mergedCounts(previous.merged ?? {}, previous.mergedSeen ?? {}, mergedListRead(counted, failed.map((project) => project.key)), Date.now());
     this.boardSync.renew();
-    return assembleBoard({ projects, folders, needsReview: result.needsReview, mine: result.mine, projectPrs: result.projectPrs, notes: [...new Set(notes)], readAt: startedAt, reviews, merged, mergedSeen, listedAt: result.listedAt, worked: [...new Set(result.worked)], cuts: result.cuts });
+    const worked = [...new Set(result.worked)];
+    const workedAt = workedAtOf(previous, worked, startedAt);
+    return assembleBoard({ projects, folders, needsReview: result.needsReview, mine: result.mine, projectPrs: result.projectPrs, notes: [...new Set(notes)], readAt: startedAt, workedAt, reviews, merged, mergedSeen, listedAt: result.listedAt, worked, cuts: result.cuts });
   }
 
   /**
@@ -557,8 +559,8 @@ export default class PullRequests extends View {
     return frame(t, "argus-pull-requests")
       .child(head)
       .child(scrollArea("argus-pull-requests-board", parts, { padding: 6 }))
-      // Says when the board was read, so a board whose reads stopped does not look current.
-      .child(readAgeRow(t, readAgeLine(board.readAt, now, readSettings().interval * 60_000)))
+      // Says when the board last gave data, so a board whose reads stopped or keep failing does not look current.
+      .child(readAgeRow(t, readAgeLine(board.workedAt, now, readSettings().interval * 60_000)))
       .child(
         footer(t)
           .child(field(t, "filter", this.filterInput, this.focused === "filter"))

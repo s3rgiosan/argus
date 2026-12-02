@@ -68,29 +68,53 @@ export function ageText(iso, now) {
 }
 
 /**
- * A refresh interval as words: "5 min", "1 hour", "2 hours".
+ * A refresh interval as words: "5 min".
  * @param {number} minutes
  * @returns {string}
  */
 export function intervalLabel(minutes) {
-  if (minutes < 60) return `${minutes} min`;
-  const hours = minutes / 60;
-  return hours === 1 ? "1 hour" : `${hours} hours`;
+  return `${minutes} min`;
 }
 
 /**
- * The line under a board that says when it was read: null before the first read. A board older
- * than twice the interval is `stale`, as when reads stopped, and the line says how to read now.
- * @param {number} readAt Milliseconds since the epoch; 0 before the first read.
+ * A board's `workedAt` after a read that started at `startedAt`: `startedAt` when a read in
+ * `worked` gave data, else the `workedAt` of the previous board. A read where every call failed
+ * (offline, signed out) thus does not make the board look current.
+ * @param {{workedAt?: number}} previous
+ * @param {string[]} worked The ids of the reads that worked in this read.
+ * @param {number} startedAt
+ * @returns {number}
+ */
+export function workedAtOf(previous, worked, startedAt) {
+  return worked.length > 0 ? startedAt : (previous.workedAt ?? 0);
+}
+
+/**
+ * A saved board's `workedAt`. A board saved before `workedAt` existed counts its `readAt` when a
+ * read worked, else 0.
+ * @param {{readAt: number, workedAt?: unknown}} board
+ * @param {string[]} worked The board's normalized `worked` list.
+ * @returns {number}
+ */
+export function normalizeWorkedAt(board, worked) {
+  if (Number.isFinite(board.workedAt) && /** @type {number} */ (board.workedAt) >= 0) return /** @type {number} */ (board.workedAt);
+  return worked.length > 0 ? board.readAt : 0;
+}
+
+/**
+ * The line under a board that says when it last gave data: null before the first read that
+ * worked. A board older than twice the interval is `stale`, as when reads stopped or keep
+ * failing, and the line says how to read now.
+ * @param {number} workedAt The board's `workedAt`: milliseconds since the epoch; 0 before the first read that worked.
  * @param {number} now
  * @param {number} intervalMs
  * @returns {{text: string, stale: boolean}|null}
  */
-export function readAgeLine(readAt, now, intervalMs) {
-  if (!(readAt > 0)) return null;
-  const age = ageText(new Date(readAt).toISOString(), now);
+export function readAgeLine(workedAt, now, intervalMs) {
+  if (!(workedAt > 0)) return null;
+  const age = ageText(new Date(workedAt).toISOString(), now);
   const text = age === "now" ? "Read just now" : `Read ${age} ago`;
-  if (now - readAt <= 2 * intervalMs) return { text, stale: false };
+  if (now - workedAt <= 2 * intervalMs) return { text, stale: false };
   return { text: `${text}, longer than the ${intervalLabel(intervalMs / 60_000)} interval. Refresh to read now.`, stale: true };
 }
 
