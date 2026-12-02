@@ -575,3 +575,18 @@ export function rereadDue({ signature, seen, boardReadAt, shownReadAt, now, inte
   if (signature !== seen) return true;
   return now - boardReadAt > intervalMs && now - shownReadAt >= intervalMs;
 }
+
+/**
+ * Whether the filter goes back to empty: the scope or the focused space changed, or the board
+ * shows again after it was hidden. `before` is null on the first look. A look with no focused
+ * space keeps the filter.
+ *
+ * @param {{scope: string, space: string | null, shown: boolean} | null} before
+ * @param {{scope: string, space: string | null, shown: boolean}} now
+ * @returns {boolean}
+ */
+export function clearsFilter(before, now) {
+  if (before === null) return false;
+  const spaceChanged = before.space !== null && now.space !== null && before.space !== now.space;
+  return before.scope !== now.scope || spaceChanged || (!before.shown && now.shown);
+}

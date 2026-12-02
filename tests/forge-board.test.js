@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   CONVERSATION_ORDERS,
+  clearsFilter,
   DEFAULT_INTERVAL,
   INTERVALS,
   KEEP_LIST_MS,
@@ -447,4 +448,27 @@ test("readAgeLine marks a board older than twice the interval as stale", () => {
   assert.equal(readAgeLine(now - 10 * 60_000, now, interval).stale, false);
   assert.deepEqual(readAgeLine(now - 11 * 60_000, now, interval), { text: "Read 11m ago, longer than the 5 min interval. Refresh to read now.", stale: true });
   assert.deepEqual(readAgeLine(now - 4 * 24 * 60 * 60_000, now, 15 * 60_000), { text: "Read 4d ago, longer than the 15 min interval. Refresh to read now.", stale: true });
+});
+
+test("clearsFilter: the first look keeps the filter", () => {
+  assert.equal(clearsFilter(null, { scope: "all", space: "s1", shown: true }), false);
+});
+
+test("clearsFilter: a new scope or a new focused space clears the filter", () => {
+  const before = { scope: "all", space: "s1", shown: true };
+  assert.equal(clearsFilter(before, { ...before }), false);
+  assert.equal(clearsFilter(before, { ...before, scope: "mine" }), true);
+  assert.equal(clearsFilter(before, { ...before, space: "s2" }), true);
+});
+
+test("clearsFilter: no focused space keeps the filter", () => {
+  const before = { scope: "all", space: "s1", shown: true };
+  assert.equal(clearsFilter(before, { ...before, space: null }), false);
+  assert.equal(clearsFilter({ ...before, space: null }, before), false);
+});
+
+test("clearsFilter: the board showing again after it was hidden clears the filter", () => {
+  const shown = { scope: "all", space: "s1", shown: true };
+  assert.equal(clearsFilter({ ...shown, shown: false }, shown), true);
+  assert.equal(clearsFilter(shown, { ...shown, shown: false }), false);
 });

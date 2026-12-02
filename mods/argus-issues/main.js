@@ -25,6 +25,7 @@ import { openInBrowser, openModPane, setTitle, shareTitle, createInputs } from "
 import { frame, header, subHeader, badge, iconButton, dropdownButton, errorLine, readAgeRow, scrollArea, field, footer, sectionTitle, note, segmented, menuRow, forgeCommandFields, intervalPicker, menuPopup, twoLineRow } from "./ui.js";
 import { probeIcons, iconResolver } from "./icons.js";
 import { menuKey, menuHeight, startAt } from "./menu.js";
+import { createFilterWatch, FILTER_TICK } from "./filter-watch.js";
 
 const MOD = "argus-issues";
 const BOARD_KEY = "argus-issues.board";
@@ -96,6 +97,7 @@ export default class Issues extends View {
     const forge = readForge();
     this.filterInput = this.input("filter", { placeholder: "Filter by title, number, author, label or assignee" }, () => {});
     this.filterInput.on("change", (_e, cx) => cx.notify());
+    this.watchFilter = createFilterWatch(MOD, this.filterInput, readScope);
     this.ghInput = this.input("gh", { placeholder: "gh (from PATH)", value: forge.gh }, (cx) => this.saveSettings(cx), { saveOnBlur: true });
     this.glabInput = this.input("glab", { placeholder: "glab (from PATH)", value: forge.glab }, (cx) => this.saveSettings(cx), { saveOnBlur: true });
 
@@ -126,6 +128,8 @@ export default class Issues extends View {
       this.boardSync.watchFolders(cx);
       this.boardSync.start(cx);
     });
+    // A hidden board does not render, so this timer sees the hide that a re-open clears the filter after.
+    cx.timer.every(FILTER_TICK, (cx) => this.watchFilter(cx));
     cx.timer.every(AGE_TICK, (cx) => cx.notify());
   }
 
@@ -259,6 +263,7 @@ export default class Issues extends View {
       case "settings":
         return this.renderSettings(t);
       default:
+        this.watchFilter(cx);
         return this.renderBoard(t);
     }
   }
