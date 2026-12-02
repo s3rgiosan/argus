@@ -308,5 +308,5 @@ test("cleanUp keeps a folder whose job files cannot be removed, with the error",
 test("startStep names a new worktree's folder after the origin repo", async () => {
   const { io } = fakes({ replies: { "git remote get-url": { code: 0, stdout: "git@github.com:example-org/example-site.git\n", stderr: "" } } });
   const next = await createRunner(io).startStep(afterPlan(makeJob()), "api", choices);
-  assert.equal(next.steps.api.folder, "/home/test/.herdr/worktrees/example-site/argus-job-example-job-j1-api");
+  assert.equal(next.steps.api.folder, "/home/test/.herdr/worktrees/example-org/example-site/argus-job-example-job-j1-api");
 });

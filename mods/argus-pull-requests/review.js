@@ -51,7 +51,7 @@ export function branchRefusal(branch, number) {
 
 /**
  * The worktree of a review: a new branch from the main checkout's HEAD, in the
- * worktree folder of the repo (the name part of the forge repo `owner/name`, when given), named after the branch.
+ * worktree folder of the repo (`<owner>/<name>` of the forge repo, when given), named after the branch.
  * @param {{localPath: string, root: string, branch: string, repo?: string|null}} input
  * @returns {{path: string, cwd: string, check: string[], add: string[]}}
  */

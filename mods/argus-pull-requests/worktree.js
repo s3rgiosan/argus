@@ -264,18 +264,25 @@ export function refspecMissing(stdout, branch) {
 }
 
 /**
- * The repository name in a git remote URL (scp-style, ssh://, http(s)://, or a path): its last path
- * part without `.git`. Null when there is none, or when it could not be a plain folder name.
+ * The owner and name of the repository in a git remote URL (scp-style, ssh://, http(s)://) or a
+ * forge repo (`owner/name`), as a relative folder path without `.git`: "example-org/example-site",
+ * or every group of a GitLab subgroup ("group/sub/example-site"). A local path or file:// URL gives
+ * its last part only, since its parent folder is no owner. Null when there is none, or when a part
+ * could not be a plain folder name.
  * @param {string|null|undefined} url
  * @returns {string|null}
  */
-export function repoFolderName(url) {
+export function repoFolderPath(url) {
   if (typeof url !== "string") return null;
   const text = url.trim().replace(/\/+$/, "");
   if (text === "") return null;
-  const name = text.split(/[/:]/).pop().replace(/\.git$/i, "");
-  if (name === "" || name === "." || name === ".." || name.startsWith("-") || !/^[A-Za-z0-9._-]+$/.test(name)) return null;
-  return name;
+  const scheme = /^([a-z][a-z0-9+.-]*):\/\/[^/]*\/?(.*)$/i.exec(text);
+  const scp = /^[^/:]+:(.*)$/.exec(text);
+  const local = (scheme !== null && scheme[1].toLowerCase() === "file") || (scheme === null && /^[/.~]/.test(text));
+  const path = local ? text.split("/").pop() : scheme !== null ? scheme[2] : scp !== null ? scp[1] : text;
+  const parts = path.replace(/\.git$/i, "").split("/");
+  const plain = (part) => part !== "" && part !== "." && part !== ".." && !part.startsWith("-") && /^[A-Za-z0-9._-]+$/.test(part);
+  return parts.every(plain) ? parts.join("/") : null;
 }
 
 /** The arguments that print the origin URL of a clone. */
@@ -294,24 +301,25 @@ export function originOf(reply) {
 }
 
 /**
- * The folder of one repo's worktrees: the repo name in `remote` (the origin URL), else the checkout
- * folder's name, so checkouts that share a folder name (for example `wp-content`) get separate folders.
- * Two clones of one repo, or two repos with one name under different owners, still share a folder.
+ * The folder of one repo's worktrees: the owner and repo name in `remote` (the origin URL or the
+ * forge repo, `repoFolderPath`), else the checkout folder's name. Checkouts that share a folder name
+ * (for example `wp-content`), and repos with one name under different owners (a fork and its
+ * upstream), thus get separate folders. Two clones of one repo still share one.
  * @param {string} localPath
  * @param {string|null} [remote]
  */
 function repoFolder(localPath, remote = null) {
-  return repoFolderName(remote) ?? localPath.replace(/\/+$/, "").split("/").pop();
+  return repoFolderPath(remote) ?? localPath.replace(/\/+$/, "").split("/").pop();
 }
 
 /**
- * The worktree path for `branch` of the repo at `localPath`: `<root>/<repo>/<branch slug>`, where
- * `<repo>` is the origin repo's name when `remote` gives one, else the checkout folder's name.
+ * The worktree path for `branch` of the repo at `localPath`: `<root>/<owner>/<repo>/<branch slug>`
+ * when `remote` gives an owner and repo, else `<root>/<checkout folder>/<branch slug>`.
  * Worktrees made before at another path are found through `git worktree list`, so they keep working.
  * @param {string} root
  * @param {string} localPath
  * @param {string} branch
- * @param {string|null} [remote] The origin URL, or null.
+ * @param {string|null} [remote] The origin URL or the forge repo (`owner/name`), or null.
  * @returns {string}
  */
 export function worktreePath(root, localPath, branch, remote = null) {

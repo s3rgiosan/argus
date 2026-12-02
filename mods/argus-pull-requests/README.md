@@ -148,7 +148,7 @@ The `+` button right of the filter field ("New worktree") starts a git worktree,
   - A local branch of that name gets a worktree and stays as it is.
   - A branch of that name that exists only on the remote is used like a pick on the Branch tab.
   - Otherwise a new branch is cut from the fetched default branch, with no upstream. The default branch is read only for this step. A name that git rejects or that starts with `-` counts as unknown. When the default branch cannot be read, the create stops with an error.
-- Worktrees go in the Herdr worktrees folder, as `<folder>/<repo>/<branch with / and other characters turned into ->`. A branch name of only dots gets a `branch-<hash>` folder name. The folder setting is used without its surrounding spaces. `<repo>` is the name of the origin repo (for a pull request, the forge repo), else the checkout folder's name, so two checkouts that share a folder name, such as `wp-content`, do not share a worktree folder.
+- Worktrees go in the Herdr worktrees folder, as `<folder>/<owner>/<repo>/<branch with / and other characters turned into ->`. A branch name of only dots gets a `branch-<hash>` folder name. The folder setting is used without its surrounding spaces. `<owner>/<repo>` comes from the origin repo (for a pull request, the forge repo), with every group of a GitLab subgroup; without one, the checkout folder's name takes its place. Two checkouts that share a folder name, such as `wp-content`, or a fork and its upstream, thus do not share a worktree folder.
 - A failed create shows the git error under the list. Escape goes back to the board.
 
 ## Merged worktrees

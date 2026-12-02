@@ -182,5 +182,5 @@ test("the runner names new worktrees after the origin repo", async () => {
   const { worktrees, runs } = harness({ git });
   assert.equal((await worktrees.context(project.localPath)).remote, "git@github.com:example-org/example-site.git");
   await worktrees.createIssueWorktree(project, { number: 12, title: "Example title" });
-  assert.deepEqual(runs.at(-1), ["space.new", { folder: "/home/test/worktrees/example-site/12-example-title" }]);
+  assert.deepEqual(runs.at(-1), ["space.new", { folder: "/home/test/worktrees/example-org/example-site/12-example-title" }]);
 });
