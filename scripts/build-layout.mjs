@@ -296,7 +296,8 @@ const copies = [
       manifest: sidebarManifest,
       owns: ownsSidebar,
       PatchError: SidebarError,
-      extend: { apply: addGroups, files: GROUP_FILES, PatchError: GroupsError },
+      // The groups hooks (section headers, the New group button) come only with argus-space-groups installed.
+      extend: existsSync(join(modsDir, "argus-space-groups", "main.js")) ? { apply: addGroups, files: GROUP_FILES, PatchError: GroupsError } : null,
     },
     warning: "the sidebar has no groups",
     use: (out) => useSidebar(out, SIDEBAR),

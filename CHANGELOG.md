@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- The Argus sidebar shows the New group button and the group headers only when `argus-space-groups` is installed. Without that mod the button opened nothing.
+
 ## [1.18.0] - 2026-11-30
 
 ### Added
