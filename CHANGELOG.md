@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- The Pull requests and Issues panels show when the board was last read, in a line above the filter ("Read 5m ago"). The line turns red and asks for a refresh once the board is older than twice the refresh interval, so a board that stopped reading no longer looks current. The age counts from the last read that gave data, so reads that all fail (offline, `gh` signed out) do not make the board look current.
+- `lib/forge-board.js` has `readAgeLine`, `intervalLabel`, `workedAtOf` and `normalizeWorkedAt`, the boards keep `workedAt`, and `lib/ui.js` has `readAgeRow`, which draws that line.
+
 ### Fixed
 
 - New worktrees made by Argus (`argus-issues` New worktree, `argus-pull-requests` New worktree, Check out and Review with agent, and `argus-jobs` worktree steps) go in a folder named after the owner and name of the origin repo, for example `<worktrees>/example-org/example-site/<branch>`, not after the checkout folder. Two checkouts with the same folder name, such as two `wp-content` repos, or a fork and its upstream, no longer share a worktree folder and clash on a branch name. A GitLab subgroup gives one folder per group. Without an origin, the checkout folder's name is used as before. Worktrees made earlier keep working where they are.

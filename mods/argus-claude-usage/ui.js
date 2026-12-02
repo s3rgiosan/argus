@@ -130,6 +130,17 @@ export function errorLine(t, text) {
   return div().px(8).py(6).text_size(12).text_color(t.blocked).whitespace_normal().child(text);
 }
 
+/**
+ * The line above a board's footer that says when the board was read (`readAgeLine`), in `blocked`
+ * when it is stale; an empty element for null.
+ * @param {object} t
+ * @param {{text: string, stale: boolean}|null} age
+ */
+export function readAgeRow(t, age) {
+  if (age === null) return div();
+  return div().id("read-age").flex_none().px(10).py(5).border_t(1).border_color(t.border).text_size(11.5).whitespace_normal().text_color(age.stale ? t.blocked : t.dim).child(age.text);
+}
+
 /** A 28 px list row, on `selected` when `selected` is true. `hover: false` leaves out the hover fill. */
 export function row(t, id, { selected = false, hover = true } = {}) {
   return h_flex()
