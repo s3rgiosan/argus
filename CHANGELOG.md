@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.20.0] - 2026-12-02
+
 ### Changed
 
 - The Pull requests and Issues panels empty their filter field when the scope changes, when the focused space changes, and when the panel shows again after it was hidden or another panel was shown. A filter typed for one project no longer hides the rows of the next one.
@@ -454,7 +456,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `scripts/install.sh` copies the mods into Herdr's mods folder.
 - `lib/ui.js` holds shared building blocks in the sizes of Herdr's own panels, and `argus-claude-usage` uses Lucide icons.
 
-[Unreleased]: https://github.com/s3rgiosan/argus/compare/1.19.0...HEAD
+[Unreleased]: https://github.com/s3rgiosan/argus/compare/1.20.0...HEAD
+[1.20.0]: https://github.com/s3rgiosan/argus/compare/1.19.0...1.20.0
 [1.19.0]: https://github.com/s3rgiosan/argus/compare/1.18.0...1.19.0
 [1.18.0]: https://github.com/s3rgiosan/argus/compare/1.17.2...1.18.0
 [1.17.2]: https://github.com/s3rgiosan/argus/compare/1.17.1...1.17.2
