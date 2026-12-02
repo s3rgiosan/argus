@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.19.0] - 2026-12-02
+
 ### Added
 
 - The Pull requests and Issues panels show when the board was last read, in a line above the filter ("Read 5m ago"). The line turns red and asks for a refresh once the board is older than twice the refresh interval, so a board that stopped reading no longer looks current. The age counts from the last read that gave data, so reads that all fail (offline, `gh` signed out) do not make the board look current. Props to [@kdo](https://github.com/kdo) for this feature ([#39](https://github.com/s3rgiosan/argus/pull/39)).
@@ -447,7 +449,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `scripts/install.sh` copies the mods into Herdr's mods folder.
 - `lib/ui.js` holds shared building blocks in the sizes of Herdr's own panels, and `argus-claude-usage` uses Lucide icons.
 
-[Unreleased]: https://github.com/s3rgiosan/argus/compare/1.18.0...HEAD
+[Unreleased]: https://github.com/s3rgiosan/argus/compare/1.19.0...HEAD
+[1.19.0]: https://github.com/s3rgiosan/argus/compare/1.18.0...1.19.0
 [1.18.0]: https://github.com/s3rgiosan/argus/compare/1.17.2...1.18.0
 [1.17.2]: https://github.com/s3rgiosan/argus/compare/1.17.1...1.17.2
 [1.17.1]: https://github.com/s3rgiosan/argus/compare/1.17.0...1.17.1
