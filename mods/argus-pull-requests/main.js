@@ -1787,7 +1787,8 @@ export default class PullRequests extends View {
 
   /** Runs the check out plan; gives an error text, or null on success. */
   async runCheckout(pr, localPath) {
-    const found = await this.worktrees.context(localPath);
+    // checkoutPlan names the folder after pr.repo, so the origin read is not needed.
+    const found = await this.worktrees.context(localPath, { origin: false });
     if ("error" in found) return found.error;
     const plan = checkoutPlan({ pr, localPath, root: found.root, porcelain: found.porcelain });
     if (plan.kind === "create") {

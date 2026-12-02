@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { branchSlug, findWorktree, gitError, parseWorktrees, spaceFor, worktreeListArgs, worktreePath, repoFolderName, worktreeRoot, titleSlug, defaultBranchArgs, defaultBranchOf, tipArgs, remoteHeadsArgs, parseRemoteHeads, remoteBranchPlan, issueBranch, issuePlan, filterItems, aheadBehind, localBranchStep, branchNote, fastForwardArgs, remoteBranchArgs, remoteHasBranch, refspecMissing, branchNameError, folderExistsMessage } from "../lib/worktree.js";
+import { branchSlug, findWorktree, gitError, parseWorktrees, spaceFor, worktreeListArgs, worktreePath, repoFolderName, originArgs, originOf, worktreeRoot, titleSlug, defaultBranchArgs, defaultBranchOf, tipArgs, remoteHeadsArgs, parseRemoteHeads, remoteBranchPlan, issueBranch, issuePlan, filterItems, aheadBehind, localBranchStep, branchNote, fastForwardArgs, remoteBranchArgs, remoteHasBranch, refspecMissing, branchNameError, folderExistsMessage } from "../lib/worktree.js";
 
 
 const SHA = "a".repeat(40);
@@ -352,4 +352,11 @@ test("the plans put a new worktree in the origin repo's folder", () => {
   assert.equal(branch.path, "/w/example-site/feature-a");
   const issue = issuePlan({ number: 5, title: "Fix it", defaultBranch: "main", localPath: "/home/test/site/wp-content", root: "/w", porcelain: main, localExists: false, remote });
   assert.equal(issue.path, "/w/example-site/5-fix-it");
+});
+
+test("originOf reads the origin URL of an originArgs reply", () => {
+  assert.deepEqual(originArgs(), ["remote", "get-url", "origin"]);
+  assert.equal(originOf({ code: 0, stdout: "git@github.com:example-org/example-site.git\n" }), "git@github.com:example-org/example-site.git");
+  assert.equal(originOf({ code: 0, stdout: "  \n" }), null);
+  assert.equal(originOf({ code: 2, stdout: "error: No such remote 'origin'" }), null);
 });

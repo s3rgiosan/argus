@@ -16,6 +16,8 @@ import {
   gitError,
   issueBranch,
   issuePlan,
+  originArgs,
+  originOf,
   localBranchStep,
   refspecMissing,
   remoteBranchArgs,
@@ -60,14 +62,14 @@ export function createWorktreeRunner({ exec, readTextFile, appHome, home, run, s
   /**
    * The worktrees folder, the worktree list and the origin URL of a clone (null without one, so new
    * worktrees go under the checkout folder's name); an error text instead when the folder or list fails.
+   * `origin: false` skips the origin read, for a caller that names the folder another way.
    */
-  async function context(localPath) {
+  async function context(localPath, { origin = true } = {}) {
     const resolved = await root();
     if ("error" in resolved) return { error: resolved.error };
     const list = await exec("git", worktreeListArgs(), { cwd: localPath, timeout: GIT_TIMEOUT });
     if (list.code !== 0) return { error: gitError(list) };
-    const origin = await exec("git", ["remote", "get-url", "origin"], { cwd: localPath, timeout: GIT_TIMEOUT });
-    const remote = origin.code === 0 && origin.stdout.trim() !== "" ? origin.stdout.trim() : null;
+    const remote = origin ? originOf(await exec("git", originArgs(), { cwd: localPath, timeout: GIT_TIMEOUT })) : null;
     return { root: resolved.root, porcelain: list.stdout, remote };
   }
 

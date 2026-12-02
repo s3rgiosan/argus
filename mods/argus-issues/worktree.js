@@ -278,9 +278,25 @@ export function repoFolderName(url) {
   return name;
 }
 
+/** The arguments that print the origin URL of a clone. */
+export function originArgs() {
+  return ["remote", "get-url", "origin"];
+}
+
+/**
+ * The origin URL in an `originArgs` reply, or null when git fails or prints nothing.
+ * @param {{code: number, stdout: string}} reply
+ * @returns {string|null}
+ */
+export function originOf(reply) {
+  const url = reply.code === 0 ? String(reply.stdout ?? "").trim() : "";
+  return url === "" ? null : url;
+}
+
 /**
  * The folder of one repo's worktrees: the repo name in `remote` (the origin URL), else the checkout
- * folder's name. Several checkouts can share a folder name (for example `wp-content`), but not a repo.
+ * folder's name, so checkouts that share a folder name (for example `wp-content`) get separate folders.
+ * Two clones of one repo, or two repos with one name under different owners, still share a folder.
  * @param {string} localPath
  * @param {string|null} [remote]
  */
