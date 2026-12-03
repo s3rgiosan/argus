@@ -412,6 +412,40 @@ export function branchDelete(branch) {
   return ["branch", "-d", branch];
 }
 
+/** The arguments that list every local branch under `argus/`, one full ref name per line. */
+export function reviewBranchListArgs() {
+  return ["for-each-ref", "--format=%(refname)", "refs/heads/argus/"];
+}
+
+/**
+ * The review branches that no worktree holds, sorted. A worktree removed outside Argus (for
+ * example by Herdr's Remove worktree) leaves its branch, and the board no longer shows it.
+ * @param {string} refs `reviewBranchListArgs` output.
+ * @param {string} porcelain `git worktree list --porcelain` output.
+ * @returns {string[]}
+ */
+export function orphanReviewBranches(refs, porcelain) {
+  const held = new Set(parseWorktrees(porcelain).map((worktree) => worktree.branch));
+  return String(refs ?? "")
+    .split(/\r?\n/)
+    .filter((line) => line.startsWith("refs/heads/"))
+    .map((line) => line.slice("refs/heads/".length))
+    .filter((branch) => reviewNumber(branch) !== null && !held.has(branch))
+    .sort();
+}
+
+/**
+ * True while a Start request runs and is not stuck. `git worktree add -b` makes the branch a
+ * moment before the worktree, so no branch is swept then.
+ * @param {unknown} map The shared results.
+ * @param {number} now
+ * @returns {boolean}
+ */
+export function startsRunning(map, now) {
+  if (!map || typeof map !== "object") return false;
+  return Object.values(map).some((entry) => entry && typeof entry === "object" && entry.state === "running" && now - entry.at < REVIEW_RUN_MS);
+}
+
 /**
  * True when git refused to remove a worktree because it has changes.
  * @param {string} stderr

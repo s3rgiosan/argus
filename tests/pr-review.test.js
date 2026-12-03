@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { CLI_TIMEOUT } from "../lib/forge-runner.js";
 import { GIT_TIMEOUT, GIT_LONG_TIMEOUT } from "../lib/worktree-runner.js";
-import { branchRefusal, reviewBranch, reviewPlan, reviewPrefix, reviewPrompt, reviewRuns, templateRefusal, removePlan, branchDelete, dirtyRefusal, startRefusal, promptFileRefusal, promptFileFor, promptFileReadError, accountFolderOf, requestFolder, accountSettings, prefillNext, templateUses, goneRefusal, keepRuns, takesRequest, resultFor, withResult, markSeen, startState, startMessage, hidesRemoved, quoted, DATA_START, DATA_END, KEEP_RUNS_MS, REVIEW_RUN_MS, REVIEW_TAKE_MS } from "../mods/argus-pull-requests/review.js";
+import { branchRefusal, reviewBranch, reviewPlan, reviewPrefix, reviewPrompt, reviewRuns, templateRefusal, removePlan, branchDelete, reviewBranchListArgs, orphanReviewBranches, startsRunning, dirtyRefusal, startRefusal, promptFileRefusal, promptFileFor, promptFileReadError, accountFolderOf, requestFolder, accountSettings, prefillNext, templateUses, goneRefusal, keepRuns, takesRequest, resultFor, withResult, markSeen, startState, startMessage, hidesRemoved, quoted, DATA_START, DATA_END, KEEP_RUNS_MS, REVIEW_RUN_MS, REVIEW_TAKE_MS } from "../mods/argus-pull-requests/review.js";
 import { reviewInstructions } from "../lib/argus-file.js";
 import { agentArgv, agentChoices } from "../lib/agent-choices.js";
 
@@ -591,4 +591,46 @@ test("reviewBranch: a title with no ASCII letters or digits gives the number and
 
 test("REVIEW_RUN_MS covers the detail reads, the ref check and the worktree add", () => {
   assert.ok(REVIEW_RUN_MS > 3 * CLI_TIMEOUT + GIT_TIMEOUT + GIT_LONG_TIMEOUT);
+});
+
+test("reviewBranchListArgs: lists every local branch under argus/", () => {
+  assert.deepEqual(reviewBranchListArgs(), ["for-each-ref", "--format=%(refname)", "refs/heads/argus/"]);
+});
+
+test("orphanReviewBranches: review branches that no worktree holds, sorted", () => {
+  const refs = [
+    "refs/heads/argus/review-12-fix-0f59ec2c",
+    "refs/heads/argus/review-3-docs-1a2b3c4d",
+    "refs/heads/argus/review-40-held-5e6f7a8b",
+    "refs/heads/argus/review-41-main-9c0d1e2f",
+    "refs/heads/argus/job-7",
+    "refs/heads/argus/review-",
+    "",
+  ].join("\n");
+  const porcelain = [
+    "worktree /home/test/repo",
+    "HEAD 1111111111111111111111111111111111111111",
+    "branch refs/heads/argus/review-41-main-9c0d1e2f",
+    "",
+    "worktree /home/test/worktrees/example-org/example-repo/argus-review-40-held-5e6f7a8b",
+    "HEAD 2222222222222222222222222222222222222222",
+    "branch refs/heads/argus/review-40-held-5e6f7a8b",
+    "prunable gitdir file points to non-existent location",
+    "",
+  ].join("\n");
+  assert.deepEqual(orphanReviewBranches(refs, porcelain), ["argus/review-12-fix-0f59ec2c", "argus/review-3-docs-1a2b3c4d"]);
+});
+
+test("orphanReviewBranches: no refs, no branches", () => {
+  assert.deepEqual(orphanReviewBranches("", "worktree /home/test/repo\nHEAD 1111111111111111111111111111111111111111\nbranch refs/heads/main\n"), []);
+});
+
+test("startsRunning: a Start that runs, and is not stuck, holds the sweep", () => {
+  const now = 1_000_000_000;
+  assert.equal(startsRunning(null, now), false);
+  assert.equal(startsRunning({}, now), false);
+  assert.equal(startsRunning({ a: { state: "done", error: null, at: now, seen: false } }, now), false);
+  assert.equal(startsRunning({ a: { state: "running", error: null, at: now - 1000, seen: false } }, now), true);
+  assert.equal(startsRunning({ a: { state: "running", error: null, at: now - REVIEW_RUN_MS, seen: false } }, now), false);
+  assert.equal(startsRunning({ a: null, b: "x" }, now), false);
 });
