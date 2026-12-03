@@ -49,7 +49,8 @@ export function argusAccountsInit(view, cx) {
  * @returns {object|null}
  */
 export function argusProgram(view, agent) {
-  if (!view.argusFolder) return agent.program;
+  // A call from outside the list view (no `this`) shows Herdr's icon.
+  if (!view?.argusFolder) return agent.program;
   return accountProgram(agent.program, view.argusFolder.get(agent.address), view.argusAccounts, view.argusKnown);
 }
 
