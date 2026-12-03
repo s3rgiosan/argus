@@ -21,7 +21,7 @@ Not affiliated with Herdr or Anthropic.
 
 ## Requirements
 
-- Herdr desktop app 0.1.18 or later, macOS or Linux.
+- Herdr desktop app 0.1.19 or later, macOS or Linux.
 - Node.js 20 or later, for the scripts and tests.
 - `argus-claude-usage`: Claude Code (tested on 2.1.327), signed in with a Claude plan.
 - `argus-stay-awake`: macOS only, because it runs `caffeinate`.
@@ -46,16 +46,21 @@ sh scripts/install.sh    # check Herdr, copy every mod, build the Argus layout a
 
 ### The Argus layout
 
-Herdr places mods only through layouts, and it replaces its own layouts on every start. `build-layout.mjs` writes a personal layout, `Argus`, from Herdr's current `main`. Every Herdr block stays, and eight things change:
+Herdr places mods only through layouts, and it replaces its own layouts on every start. `build-layout.mjs` writes a personal layout, `Argus`, from Herdr's current `main`. Every Herdr block stays, and these things change:
 
 - a coffee-cup button at the right end of the tab bar, from `argus-stay-awake`, that keeps the display awake;
 - a block with no size at the end of the tab bar, `argus-jobs-engine` from `argus-jobs` (added when that mod is installed), that runs the Jobs engine whenever the window is open;
 - a toolbar beside the tab bar, with one button per installed mod that declares a panel. The buttons sort A to Z by label, or in the order set in `argus.json`;
-- a panel column on the right, hidden until a button opens it. It takes its width and drag limits from Herdr's own `panel` block in `main.json` (368 px, 280 to 900 px today);
-- the pane headers use `argus-pane`, a copy of Herdr's `pane` header that the script writes again from Herdr's header on every run. A pull request, issue or task pane shows the item it holds, for example "T12 · Fix the parser", in place of the mod name. A name given with Rename in Herdr's pane menu shows first. Terminal panes look as before. When the copy cannot be made (Herdr's header changed, the patched copy does not parse, or its folder cannot be written), the script says so and the layout keeps Herdr's header. It never writes into an `argus-pane` folder that it did not create, and it refuses a folder that is a symbolic link;
-- the sidebar uses `argus-spaces`, a copy of Herdr's `spaces` sidebar made the same way, with the same folder rules. A space row shows no repo or branch text after its name; the ahead and behind counts stay. Space colors carry over, because Herdr keeps them in shared state. When `argus-space-groups` is installed, the copy also gets its space groups: a New group button in its title row, a folding header per group, and Herdr's space order follows the groups. The script writes `lib/space-groups.js`, `lib/space-groups-view.js`, `lib/menu.js`, `lib/ui.js`, `lib/icons.js` and the icons it draws next to the copy. Without that mod the copy has no groups and no New group button, because the mod holds the popups the button opens. When the group hooks no longer fit Herdr's sidebar, the script prints "the sidebar has no groups" and writes the copy without them.
-- the agents list in the sidebar uses `argus-agent-list`, a copy of Herdr's `agents` list made the same way. A Claude Code agent on an account that `agents.accounts` maps shows that account's icon (see Settings file).
-- the tab bar uses `argus-tabs`, a copy of Herdr's `tabs` row made the same way. A tab led by a Claude Code agent on a mapped account shows that account's icon. The copy keeps its own memory of which side panel each space had open, so that memory starts empty once.
+- a panel column on the right, hidden until a button opens it. It sits right after Herdr's Files and Changes panel, inside the rounded sheet with the panes. It takes its width, drag limits and look from Herdr's own `panel` block in `main.json` (368 px, 280 to 900 px today), and the Pane gaps choices in Settings › Look change it as they change Herdr's panel;
+- the sidebar uses `argus-sheet-side`, a copy of Herdr's `sheet-side` sidebar that the script writes again from Herdr's files on every run. A space row shows no repo or branch text after its name; the ahead and behind counts stay. The layout adds a switch, "Branch in space rows", to Settings › Look: on, the rows show Herdr's repo and branch text again. Space colors carry over, because Herdr keeps them in shared state. When `argus-space-groups` is installed, the copy also gets its space groups: a New group button in the Spaces heading, a folding header per group, and Herdr's space order follows the groups. In the agents list, a Claude Code agent on an account that `agents.accounts` maps shows that account's icon (see Settings file);
+- the tab bar uses `argus-sheet-tabs`, a copy of Herdr's `sheet-tabs` made the same way. A tab led by a Claude Code agent on a mapped account shows that account's icon;
+- the pane headers use `argus-sheet-pane`, a copy of Herdr's `sheet-pane` header made the same way. A pull request, issue or task pane shows the item it holds, for example "T12 · Fix the parser", in place of the mod name. A name given with Rename in Herdr's pane menu shows first. The layout adds a switch, "Folder in pane headers", to Settings › Look: off, the headers leave out the folder and git branch.
+
+Each copy takes every file of Herdr's mod, and its pictures and the popups it opens on itself point to the copy. A copy keeps its own saved state, so these start empty once: the folded machines, the folded helpers, how long each agent has been in its state, the Idle section, and which side panel each space had open. The layout's Settings › Look choices are saved for `Argus`, apart from those of Herdr's `main`.
+
+When a copy cannot be made (Herdr's mod changed, the patched copy does not parse, or its folder cannot be written), the script says so and the layout keeps Herdr's mod. When only the group hooks, the account hooks or the folder switch no longer fit, the script prints a warning such as "the sidebar has no groups" and writes the copy without them. It never writes into a copy folder that it did not create, and it refuses a folder that is a symbolic link. The script writes `lib/space-groups.js`, `lib/space-groups-view.js`, `lib/menu.js`, `lib/ui.js`, `lib/icons.js`, the agent account files and the icons that the hooks draw next to the copy.
+
+Herdr still ships its older `spaces`, `agents`, `tabs` and `pane` mods for personal layouts. The script also writes Argus's copies of those, `argus-spaces`, `argus-agent-list`, `argus-tabs` and `argus-pane`, with the same changes, so a personal layout made from an earlier Argus layout keeps them.
 
 `build-layout.mjs` writes its files atomically. It needs `argus-toolbar` installed first and stops with "install the toolbar first: sh scripts/install.sh argus-toolbar" when it is not. `--name <Name>` writes the layout under another name (letters, digits, `_` and `-` only; `main`, `terminals` and `win98` are refused), and the script does not overwrite a file of that name that it did not write.
 
@@ -112,7 +117,7 @@ node scripts/sync-lib.mjs              # after editing a lib/*.js file: copy eac
 node scripts/sync-lib.mjs --check      # exit 1 when a copy differs or a copy is not imported
 git config core.hooksPath .githooks    # once per clone: check each commit message
 node scripts/check-commits.mjs         # check the messages in main..HEAD
-node scripts/herdr-diff.mjs --from 0.1.18  # after a Herdr update: release notes, changed files and patch checks up to the installed version
+node scripts/herdr-diff.mjs --from 0.1.19  # after a Herdr update: release notes, changed files and patch checks up to the installed version
 ```
 
 - Each mod lives in `mods/<name>/` with a `README.md` for people and a `RECIPE.md` for an agent rebuilding it.
