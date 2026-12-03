@@ -1,6 +1,6 @@
 # Space groups
 
-The popups behind the space groups in the Argus sidebar (`argus-spaces`). Groups such as "Personal" or "Work" sort the spaces into folding sections, so spaces of different work are easy to tell apart.
+The popups behind the space groups in the Argus sidebar (`argus-sheet-side`, or `argus-spaces` in a layout made before Herdr 0.1.19). Groups such as "Personal" or "Work" sort the spaces into folding sections, so spaces of different work are easy to tell apart.
 
 - New group: the folder-plus button in the sidebar's title row opens a name field. Enter saves. A name is 1 to 40 characters, and no two groups share a name (case does not count). "No group" is kept for the spaces without a group.
 - A group header shows the name, a fold chevron and, on hover, an options button. A right-click on the header opens the same menu: Add spaces…, Rename, Move up, Move down and Delete group.

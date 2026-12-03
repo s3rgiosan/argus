@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { AGENT_LIST, AGENT_LIST_FILES, AgentListError, SHIPPED_AGENT_LIST, addAccountHooks, agentListManifest, ownsAgentList, useAgentList } from "../scripts/agent-list.mjs";
+import { AGENT_LIST, AGENT_LIST_FILES, AgentListError, SHIPPED_AGENT_LIST, addAccountHooks, addSheetAccountHooks, agentListManifest, ownsAgentList, useAgentList } from "../scripts/agent-list.mjs";
 
 const FIXTURE = readFileSync(new URL("./fixtures/agents-main.txt", import.meta.url), "utf8");
 
@@ -67,4 +67,37 @@ test("AGENT_LIST_FILES: the lib files the hooks import", () => {
     "paths.js": "lib/paths.js",
   "values.js": "lib/values.js",
   });
+});
+
+// The agents list of Herdr's sheet-side sidebar.
+const SHEET = readFileSync(new URL("./fixtures/sheet-agents.txt", import.meta.url), "utf8");
+
+test("addSheetAccountHooks: imports the hooks, starts them in the constructor and draws each agent's account icon", () => {
+  const out = addSheetAccountHooks(SHEET);
+  assert.match(out, /^import \{ agents, terminals, run, layoutOptions \} from "herdr";\nimport \{ argusAccountsInit, argusProgram \} from "\.\/agent-accounts-view\.js";$/m);
+  assert.match(out, /^    this\.folded = new Set\(\);\n    argusAccountsInit\(this, cx\);$/m);
+  assert.ok(out.includes("const pic = appIcon(argusProgram(this, a), 15, t);"));
+  assert.ok(out.includes("const pic = appIcon(argusProgram(this, k), 14, t);"));
+  assert.ok(out.includes("div().child(appIcon(argusProgram(this, a), 15, t) ?? div())"));
+  assert.doesNotMatch(out, /appIcon\(\w+\.program,/);
+  assert.ok(parses(out));
+});
+
+test("addSheetAccountHooks: refuses a list whose anchors changed", () => {
+  const changes = [
+    ['import { agents, terminals, run, layoutOptions } from "herdr";', 'import { agents, terminals, run, layoutOptions } from "herdr-kit";'],
+    ["  constructor(cx, persist) {", "  constructor(context, persist) {"],
+    ["    this.folded = new Set();", "    this.folded = new Set([]);"],
+    ["function appIcon(program, size, t) {", "function programIcon(program, size, t) {"],
+  ];
+  for (const [anchor, changed] of changes) {
+    assert.ok(SHEET.includes(anchor), anchor);
+    assert.throws(() => addSheetAccountHooks(SHEET.replace(anchor, changed)), AgentListError, anchor);
+  }
+  assert.throws(() => addSheetAccountHooks(SHEET.replaceAll(".program, ", ".prog, ")), AgentListError);
+});
+
+test("addAccountHooks and addSheetAccountHooks: each refuses the other's list", () => {
+  assert.throws(() => addAccountHooks(SHEET), AgentListError);
+  assert.throws(() => addSheetAccountHooks(FIXTURE), AgentListError);
 });

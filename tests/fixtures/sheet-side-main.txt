@@ -1,0 +1,34 @@
+// A made-up sidebar view in the shape of main.js in Herdr's sheet-side mod: it holds
+// every line that addSheetGroupsMain in scripts/sidebar.mjs looks for, and little else.
+import { View, div } from "gpui-kit";
+import { h_flex, v_flex, ScrollHandle } from "gpui-base";
+import { openOverlay, props, run, theme } from "herdr";
+import { SpaceList } from "./spaces.js";
+
+export default class SheetSide extends View {
+  init(_props, cx) {
+    this.part = props()?.part ?? "spaces";
+    const persist = true;
+    if (this.part === "spaces") {
+      this.spaces = new SpaceList(cx, persist);
+      this.scroll = ScrollHandle.new();
+    }
+  }
+
+  spaceList(t, narrow) {
+    return v_flex()
+      .child(this.heading(t, narrow ? "" : "Spaces").mt(1)
+        .child(this.button(t, "sheet-new-space", "plus", "New space", () => run("space.new"))))
+      .child(v_flex().id("sheet-spaces").track_scroll(this.scroll)
+        .on_size_change((_size, cx) => {
+          if (this.spaces.activeAt < 0) return;
+          this.revealSpace();
+          cx.notify();
+        })
+        .children([]));
+  }
+
+  footer() {
+    return div().on_click(() => openOverlay({ mod: "sheet-side", kind: "popup", props: { menu: "machines" } }));
+  }
+}

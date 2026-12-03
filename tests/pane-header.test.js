@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { PANE_HEADER, PaneHeaderError, ownsHeader, paneHeaderManifest, patchPaneHeader, useHeader } from "../scripts/pane-header.mjs";
+import { FOLDER_OPTION, PANE_HEADER, PaneHeaderError, addFolderOption, ownsHeader, paneHeaderManifest, patchPaneHeader, useHeader, withFolderOption } from "../scripts/pane-header.mjs";
 
 // The parts of Herdr's pane header that the patch changes, in the shape it ships.
 const SHIPPED = `import { View, div } from "gpui-kit";
@@ -112,4 +112,47 @@ test("patchPaneHeader: a name given with pane.rename comes before the shared tit
   const out = patchPaneHeader(SHIPPED);
   const line = out.split("\n").find((l) => l.includes("const name ="));
   assert.ok(line.trim().startsWith("const name = p.name || (paneTitle(p) ?? ("), line);
+});
+
+// The folder switch of the sheet-pane header (Herdr 0.1.19).
+const SHEET = `import { View, div } from "gpui-kit";
+import { panes, props, run, theme, home } from "herdr";
+
+export default class Pane extends View {
+  render() {
+    const p = this.me();
+    const name = p.name || p.title || "terminal";
+    return div()
+      .child(div().flex_none().truncate().max_w(260).font_medium().child(name))
+      .child(div().flex_1().truncate().text_color(t.dim).child(p.branch ? \`\${folder(p.cwd)} · \${p.branch}\` : folder(p.cwd)))
+      .child(div().flex_none().child("status"));
+  }
+}
+`;
+
+test("addFolderOption: the folder shows while the layout's switch is on, else an empty element keeps its room", () => {
+  const out = addFolderOption(patchPaneHeader(SHEET));
+  assert.match(out, /^import \{ panes, props, run, theme, home, shared, layoutOptions \} from "herdr";$/m);
+  assert.ok(out.includes(".child(argusFolderShown() ? div().flex_1().truncate().text_color(t.dim).child(p.branch ? `${folder(p.cwd)} · ${p.branch}` : folder(p.cwd)) : div().flex_1())"));
+  const helper = out.slice(out.indexOf("function argusFolderShown"));
+  const shown = (options) => new Function("layoutOptions", `${helper}; return argusFolderShown;`)(() => options)();
+  assert.equal(shown({}), true);
+  assert.equal(shown({ pane_folder: true }), true);
+  assert.equal(shown({ pane_folder: false }), false);
+});
+
+test("addFolderOption: refuses a header without one folder element", () => {
+  assert.throws(() => addFolderOption(SHEET.replaceAll("folder(p.cwd)", "p.cwd")), PaneHeaderError);
+  const doubled = SHEET.replace(".child(div().flex_none().child", ".child(div().flex_1().child(folder(p.cwd)))\n      .child(div().flex_none().child");
+  assert.throws(() => addFolderOption(doubled), PaneHeaderError);
+  assert.throws(() => addFolderOption(SHEET.replace('from "herdr"', 'from "herdr-kit"')), PaneHeaderError);
+});
+
+test("withFolderOption: declares the switch after the layout's own options", () => {
+  const layout = { id: "root", options: { pane_gaps: { kind: "choice" } }, children: [] };
+  const out = withFolderOption(layout);
+  assert.deepEqual(Object.keys(out.options), ["pane_gaps", FOLDER_OPTION]);
+  assert.deepEqual(out.options.pane_folder, { kind: "switch", label: "Folder in pane headers", description: "Show the folder and git branch in each pane header.", default: true });
+  assert.equal("pane_folder" in layout.options, false);
+  assert.deepEqual(Object.keys(withFolderOption({ id: "root" }).options), [FOLDER_OPTION]);
 });

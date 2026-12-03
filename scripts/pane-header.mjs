@@ -112,3 +112,62 @@ export function useHeader(layout, mod) {
   visit(out);
   return out;
 }
+
+/** The key of the Settings › Look switch that shows or hides the folder and branch in pane headers. */
+export const FOLDER_OPTION = "pane_folder";
+
+/** The switch's declaration in the layout's `options`. */
+export const FOLDER_OPTION_DECLARATION = {
+  kind: "switch",
+  label: "Folder in pane headers",
+  description: "Show the folder and git branch in each pane header.",
+  default: true,
+};
+
+// The element that shows the folder and branch: it takes the free room of the header.
+const FOLDER_ELEMENT = /^([ \t]*)\.child\((div\(\)\.flex_1\(\)\..*folder\(p\.cwd\).*)\)(;?)$/gm;
+
+/**
+ * Herdr's `sheet-pane` header with the folder switch: the folder and branch show only while
+ * the layout's `pane_folder` option is on. Off, an empty element keeps their room, so the
+ * status and the hover buttons stay at the right end.
+ *
+ * @param {string} source The shipped `mods/sheet-pane/main.js`, before or after `patchPaneHeader`.
+ * @returns {string}
+ * @throws {PaneHeaderError} When the `herdr` import or a single folder element is not found.
+ */
+export function addFolderOption(source) {
+  const imports = source.match(IMPORT);
+  if (!imports) throw new PaneHeaderError('no import from "herdr"');
+  const list = imports[1].split(",").map((name) => name.trim()).filter((name) => name !== "");
+  if (list.some((name) => /^layoutOptions\s+as\b/.test(name))) throw new PaneHeaderError("it imports layoutOptions under another name");
+  if (/\bargusFolderShown\b/.test(source)) throw new PaneHeaderError("it already has an argusFolderShown");
+  const elements = [...source.matchAll(FOLDER_ELEMENT)];
+  if (elements.length !== 1) throw new PaneHeaderError(`expected one folder element, found ${elements.length}`);
+  if (!list.includes("layoutOptions")) list.push("layoutOptions");
+  const [line, indent, element, end] = elements[0];
+  const at = elements[0].index;
+  const shown = `${source.slice(0, at)}${indent}.child(argusFolderShown() ? ${element} : div().flex_1())${end}${source.slice(at + line.length)}`;
+  const importAt = shown.indexOf(imports[0]);
+  const patched = `${shown.slice(0, importAt)}import { ${list.join(", ")} } from "herdr";${shown.slice(importAt + imports[0].length)}`;
+  return `${patched.trimEnd()}
+
+// The Argus layout's "${FOLDER_OPTION_DECLARATION.label}" switch in Settings › Look. On by default.
+function argusFolderShown() {
+  return layoutOptions().${FOLDER_OPTION} !== false;
+}
+`;
+}
+
+/**
+ * A copy of `layout` that declares the folder switch in its `options`, after Herdr's own.
+ *
+ * @param {object} layout
+ * @returns {object}
+ */
+export function withFolderOption(layout) {
+  const out = structuredClone(layout);
+  const options = out.options && typeof out.options === "object" && !Array.isArray(out.options) ? out.options : {};
+  out.options = { ...options, [FOLDER_OPTION]: structuredClone(FOLDER_OPTION_DECLARATION) };
+  return out;
+}

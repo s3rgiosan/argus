@@ -1,0 +1,31 @@
+// A made-up agents list in the shape of agents.js in Herdr's sheet-side mod: it holds
+// every line that addSheetAccountHooks in scripts/agent-list.mjs looks for, and little else.
+import { div, image, svg } from "gpui-kit";
+import { agents, terminals, run, layoutOptions } from "herdr";
+
+function appIcon(program, size, t) {
+  if (!program?.icon) return null;
+  return program.tint ? svg(program.icon).size(size) : image(program.icon).size(size);
+}
+
+export class AgentList {
+  constructor(cx, persist) {
+    this.persist = persist;
+    this.folded = new Set();
+  }
+
+  row(t, a) {
+    const pic = appIcon(a.program, 15, t);
+    return div().child(pic);
+  }
+
+  subRow(t, k) {
+    const pic = appIcon(k.program, 14, t);
+    return div().child(pic);
+  }
+
+  rows(t, rail) {
+    if (rail) return agents().map((a) => div().child(appIcon(a.program, 15, t) ?? div()));
+    return agents().map((a) => this.row(t, a));
+  }
+}

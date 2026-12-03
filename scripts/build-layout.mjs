@@ -1,9 +1,11 @@
 #!/usr/bin/env node
 // Writes the Argus layout: Herdr's shipped main layout plus a keep-awake
 // button and a toolbar beside the tab bar, a panel column for the installed
-// panel mods, and Argus's copies of the pane header (`argus-pane`) and the
-// sidebar (`argus-spaces`). Run it again after a Herdr update or after installing
-// a mod.
+// panel mods, and Argus's copies of the mods the layout uses: the sidebar,
+// the tab row and the pane header (`argus-sheet-side`, `argus-sheet-tabs` and
+// `argus-sheet-pane` since Herdr 0.1.19, and `argus-spaces`, `argus-agent-list`,
+// `argus-tabs` and `argus-pane` for Herdr's older mods). Run it again after a
+// Herdr update or after installing a mod.
 //
 //   node scripts/build-layout.mjs [--name Argus] [--switch]
 
@@ -13,9 +15,10 @@ import { homedir, tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { toolbarSettings } from "../lib/argus-file.js";
-import { PANE_HEADER, SHIPPED_HEADER, PaneHeaderError, ownsHeader, paneHeaderManifest, patchPaneHeader, useHeader } from "./pane-header.mjs";
-import { GROUP_FILES, GroupsError, SIDEBAR, SHIPPED_SIDEBAR, SidebarError, addGroups, ownsSidebar, sidebarManifest, patchSidebar, useSidebar } from "./sidebar.mjs";
-import { AGENT_LIST, AGENT_LIST_FILES, AgentListError, SHIPPED_AGENT_LIST, addAccountHooks, agentListManifest, ownsAgentList, useAgentList } from "./agent-list.mjs";
+import { PANE_HEADER, SHIPPED_HEADER, PaneHeaderError, addFolderOption, ownsHeader, paneHeaderManifest, patchPaneHeader, useHeader, withFolderOption } from "./pane-header.mjs";
+import { GROUP_FILES, GroupsError, SIDEBAR, SHIPPED_SIDEBAR, SidebarError, addGroups, addSheetGroups, addSheetGroupsMain, ownsSidebar, sidebarManifest, patchSidebar, patchSidebarSwitch, useSidebar, withBranchOption } from "./sidebar.mjs";
+import { AGENT_LIST, AGENT_LIST_FILES, AgentListError, SHIPPED_AGENT_LIST, addAccountHooks, addSheetAccountHooks, agentListManifest, ownsAgentList, useAgentList } from "./agent-list.mjs";
+import { SHEET_PANE, SHEET_SIDE, SHEET_TABS, SHIPPED_SHEET_PANE, SHIPPED_SHEET_SIDE, SHIPPED_SHEET_TABS, SKIPPED_FILES, SheetCopyError, copyManifest, ownsCopy, renameCopy, useCopy } from "./sheet-copies.mjs";
 import { SHIPPED_TAB_ROW, TAB_ROW, TAB_ROW_FILES, TabRowError, addTabAccountHooks, ownsTabRow, tabRowManifest, useTabRow } from "./tab-row.mjs";
 import { buildLayout, panelsFromManifests, planLayoutFile, planStateFile, ArgusBlocksError, LAYOUT_NAME, LEGACY_NAME } from "./layout-build.mjs";
 
@@ -190,23 +193,53 @@ function writeAtomic(path, text) {
 }
 
 /**
+ * The files of a shipped mod that a copy takes, as paths inside its folder: every
+ * file but the editor helpers and `mod.json`, which the copy writes itself.
+ * @param {string} dir
+ * @returns {string[]}
+ */
+function shippedFiles(dir) {
+  const out = [];
+  const walk = (sub) => {
+    for (const entry of readdirSync(join(dir, sub), { withFileTypes: true })) {
+      const path = sub ? `${sub}/${entry.name}` : entry.name;
+      if (entry.isDirectory()) walk(path);
+      else if (entry.isFile() && !(sub === "" && SKIPPED_FILES.has(entry.name))) out.push(path);
+    }
+  };
+  walk("");
+  return out.sort();
+}
+
+/**
  * Writes an Argus copy of a shipped mod again from the shipped files, so a Herdr
  * update reaches it on the next run. A missing shipped mod writes nothing and is
  * no error. The copy's folder may be missing, empty, or one this script wrote.
- * An `extend` step adds more to the patched source and writes its `files`
- * (copy path to repo path) next to `main.js`. When it does not apply, the copy
- * is written without it and `warning` says why.
- * @param {{ shipped: string, copy: string, what: string, patch: (source: string) => string,
- *   manifest: (shipped: object) => object, owns: (manifest: object | null) => boolean, PatchError: Function,
- *   extend?: { apply: (source: string) => string, files: Record<string, string>, PatchError: Function } }} spec
- * @returns {{ written: boolean, error: string | null, warning?: string | null }}
+ *
+ * A copy of `main.js` only (`all: false`) takes that file. A copy of the whole mod
+ * (`all: true`) takes every shipped file, with its own asset paths and the popups it
+ * opens on itself renamed to the copy. `patch` changes files by name and must apply.
+ * Each `extends` step adds more to the patched files and writes its `files` (copy
+ * path to repo path); a step that does not apply is left out, and its `warning` says so.
+ * @param {{ shipped: string, copy: string, what: string, all?: boolean, patch: Record<string, (source: string) => string>,
+ *   manifest: (shipped: object) => object, owns: (manifest: object | null) => boolean, errors: Function[],
+ *   extends?: { apply: Record<string, (source: string) => string>, files: Record<string, string>, errors: Function[], warning: string }[] }} spec
+ * @returns {{ written: boolean, error: string | null, warnings: string[], applied: string[] }}
  */
-function writeCopy({ shipped, copy: name, what, patch, manifest, owns, PatchError, extend }) {
-  let source;
+function writeCopy({ shipped, copy: name, what, all = false, patch, manifest, owns, errors, extends: steps = [] }) {
+  const none = (error) => ({ written: false, error, warnings: [], applied: [] });
+  const from = join(modsDir, shipped);
+  if (!existsSync(join(from, "main.js"))) return none(null);
+  const isPatchError = (error, classes) => classes.some((type) => error instanceof type);
+  /** @type {Map<string, Buffer | string>} */
+  const texts = new Map();
   try {
-    source = readFileSync(join(modsDir, shipped, "main.js"), "utf8");
+    for (const path of all ? shippedFiles(from) : ["main.js"]) {
+      const data = readFileSync(join(from, path));
+      texts.set(path, path.endsWith(".js") ? (all ? renameCopy(data.toString("utf8"), shipped, name) : data.toString("utf8")) : data);
+    }
   } catch {
-    return { written: false, error: null };
+    return none(null);
   }
   const copy = join(modsDir, name);
   let linked = false;
@@ -215,76 +248,104 @@ function writeCopy({ shipped, copy: name, what, patch, manifest, owns, PatchErro
   } catch {
     linked = false;
   }
-  if (linked) return { written: false, error: `${copy} is a symbolic link` };
+  if (linked) return none(`${copy} is a symbolic link`);
   if (existsSync(copy)) {
     let empty;
     try {
       empty = statSync(copy).isDirectory() && readdirSync(copy).length === 0;
     } catch (error) {
-      return { written: false, error: `cannot read ${copy} (${error.message})` };
+      return none(`cannot read ${copy} (${error.message})`);
     }
     if (!empty && !owns(readJson(join(copy, "mod.json")))) {
-      return { written: false, error: `${copy} exists and was not written by this script` };
+      return none(`${copy} exists and was not written by this script`);
     }
   }
-  let patched;
-  try {
-    patched = patch(source);
-  } catch (error) {
-    if (error instanceof PatchError) return { written: false, error: error.message };
-    throw error;
+  for (const [path, change] of Object.entries(patch)) {
+    if (!texts.has(path)) return none(`Herdr's ${what} has no ${path}`);
+    try {
+      texts.set(path, change(texts.get(path)));
+    } catch (error) {
+      if (isPatchError(error, errors)) return none(error.message);
+      throw error;
+    }
   }
-  const parse = syntaxError(patched);
-  if (parse !== null) return { written: false, error: `the patched ${what} does not parse (${parse})` };
-  const extended = extend ? extendCopy(patched, extend) : { source: patched, files: {}, warning: null };
+  for (const [path, text] of texts) {
+    if (typeof text !== "string") continue;
+    const parse = syntaxError(text);
+    if (parse !== null) return none(`the patched ${what}${all ? ` (${path})` : ""} does not parse (${parse})`);
+  }
+  const warnings = [];
+  const applied = [];
+  const extra = {};
+  for (const step of steps) {
+    const result = extendCopy(texts, step, isPatchError);
+    if (result.warning !== null) {
+      warnings.push(`${result.warning}; ${step.warning}`);
+      continue;
+    }
+    for (const [path, text] of result.sources) texts.set(path, text);
+    Object.assign(extra, result.files);
+    applied.push(step.warning);
+  }
   try {
     mkdirSync(copy, { recursive: true });
     // mod.json goes first: its marker lets the next run repair a copy that stopped half way.
-    writeAtomic(join(copy, "mod.json"), JSON.stringify(manifest(readJson(join(modsDir, shipped, "mod.json")) ?? {}), null, 2) + "\n");
-    // The extra files go before main.js, because main.js imports them.
-    for (const [path, text] of Object.entries(extended.files)) {
+    writeAtomic(join(copy, "mod.json"), JSON.stringify(manifest(readJson(join(from, "mod.json")) ?? {}), null, 2) + "\n");
+    // The other files go before main.js, because main.js imports them.
+    const files = [...Object.entries(extra), ...[...texts].filter(([path]) => path !== "main.js")];
+    for (const [path, text] of files) {
       mkdirSync(dirname(join(copy, path)), { recursive: true });
       writeAtomic(join(copy, path), text);
     }
-    writeAtomic(join(copy, "main.js"), extended.source);
+    writeAtomic(join(copy, "main.js"), texts.get("main.js"));
   } catch (error) {
-    return { written: false, error: `cannot write ${copy} (${error.message})` };
+    return none(`cannot write ${copy} (${error.message})`);
   }
-  return { written: true, error: null, warning: extended.warning };
+  return { written: true, error: null, warnings, applied };
 }
 
 /**
- * The patched source with the `extend` step and the text of its files, or the
- * patched source alone and a warning when the step or a file fails.
- * @param {string} patched
- * @param {{ apply: (source: string) => string, files: Record<string, string>, PatchError: Function }} extend
- * @returns {{ source: string, files: Record<string, string>, warning: string | null }}
+ * The sources of one `extends` step and the text of its files, or a warning when the
+ * step, a changed source or a file fails. Every change of the step applies, or none does.
+ * @param {Map<string, Buffer | string>} texts The copy's files so far.
+ * @param {{ apply: Record<string, (source: string) => string>, files: Record<string, string>, errors: Function[] }} step
+ * @param {(error: unknown, classes: Function[]) => boolean} isPatchError
+ * @returns {{ sources: Map<string, string>, files: Record<string, string>, warning: string | null }}
  */
-function extendCopy(patched, { apply, files, PatchError }) {
-  const without = (warning) => ({ source: patched, files: {}, warning });
-  let source;
-  try {
-    source = apply(patched);
-  } catch (error) {
-    if (error instanceof PatchError) return without(error.message);
-    throw error;
-  }
-  const parse = syntaxError(source);
-  if (parse !== null) return without(`the extended copy does not parse (${parse})`);
-  const texts = {};
-  for (const [path, from] of Object.entries(files)) {
+function extendCopy(texts, { apply, files, errors }, isPatchError) {
+  const without = (warning) => ({ sources: new Map(), files: {}, warning });
+  const sources = new Map();
+  for (const [path, change] of Object.entries(apply)) {
+    const text = texts.get(path);
+    if (typeof text !== "string") return without(`the copy has no ${path}`);
+    let source;
     try {
-      texts[path] = readFileSync(join(repoRoot, from), "utf8");
+      source = change(text);
+    } catch (error) {
+      if (isPatchError(error, errors)) return without(error.message);
+      throw error;
+    }
+    const parse = syntaxError(source);
+    if (parse !== null) return without(`the extended copy does not parse (${parse})`);
+    sources.set(path, source);
+  }
+  const read = {};
+  for (const [path, from] of Object.entries(files)) {
+    // A shipped file of the same name would replace this one, and the hooks would import Herdr's file.
+    if (texts.has(path)) return without(`Herdr's mod has its own ${path}`);
+    try {
+      read[path] = readFileSync(join(repoRoot, from), "utf8");
     } catch (error) {
       return without(`cannot read ${from} (${error.message})`);
     }
   }
-  return { source, files: texts, warning: null };
+  return { sources, files: read, warning: null };
 }
 
+const groups = existsSync(join(modsDir, "argus-space-groups", "main.js"));
 const copies = [
   {
-    spec: { shipped: SHIPPED_HEADER, copy: PANE_HEADER, what: "pane header", patch: patchPaneHeader, manifest: paneHeaderManifest, owns: ownsHeader, PatchError: PaneHeaderError },
+    spec: { shipped: SHIPPED_HEADER, copy: PANE_HEADER, what: "pane header", patch: { "main.js": patchPaneHeader }, manifest: paneHeaderManifest, owns: ownsHeader, errors: [PaneHeaderError] },
     use: (out) => useHeader(out, PANE_HEADER),
   },
   {
@@ -292,14 +353,13 @@ const copies = [
       shipped: SHIPPED_SIDEBAR,
       copy: SIDEBAR,
       what: "sidebar",
-      patch: patchSidebar,
+      patch: { "main.js": patchSidebar },
       manifest: sidebarManifest,
       owns: ownsSidebar,
-      PatchError: SidebarError,
+      errors: [SidebarError],
       // The groups hooks (section headers, the New group button) come only with argus-space-groups installed.
-      extend: existsSync(join(modsDir, "argus-space-groups", "main.js")) ? { apply: addGroups, files: GROUP_FILES, PatchError: GroupsError } : null,
+      extends: groups ? [{ apply: { "main.js": addGroups }, files: GROUP_FILES, errors: [GroupsError], warning: "the sidebar has no groups" }] : [],
     },
-    warning: "the sidebar has no groups",
     use: (out) => useSidebar(out, SIDEBAR),
   },
   {
@@ -308,13 +368,12 @@ const copies = [
       copy: AGENT_LIST,
       what: "agents list",
       // The copy is Herdr's file as it is; the account hooks are the extend step.
-      patch: (source) => source,
+      patch: {},
       manifest: agentListManifest,
       owns: ownsAgentList,
-      PatchError: AgentListError,
-      extend: { apply: addAccountHooks, files: AGENT_LIST_FILES, PatchError: AgentListError },
+      errors: [AgentListError],
+      extends: [{ apply: { "main.js": addAccountHooks }, files: AGENT_LIST_FILES, errors: [AgentListError], warning: "the agents list shows Herdr's icons" }],
     },
-    warning: "the agents list shows Herdr's icons",
     use: (out) => useAgentList(out, AGENT_LIST),
   },
   {
@@ -323,21 +382,71 @@ const copies = [
       copy: TAB_ROW,
       what: "tab row",
       // The copy is Herdr's file as it is; the account hooks are the extend step.
-      patch: (source) => source,
+      patch: {},
       manifest: tabRowManifest,
       owns: ownsTabRow,
-      PatchError: TabRowError,
-      extend: { apply: addTabAccountHooks, files: TAB_ROW_FILES, PatchError: TabRowError },
+      errors: [TabRowError],
+      extends: [{ apply: { "main.js": addTabAccountHooks }, files: TAB_ROW_FILES, errors: [TabRowError], warning: "the tab row shows Herdr's icons" }],
     },
-    warning: "the tab row shows Herdr's icons",
     use: (out) => useTabRow(out, TAB_ROW),
   },
+  // The mods of Herdr's main layout since Herdr 0.1.19. Each is a whole-mod copy.
+  {
+    spec: {
+      shipped: SHIPPED_SHEET_SIDE,
+      copy: SHEET_SIDE,
+      what: "sidebar",
+      all: true,
+      patch: { "spaces.js": patchSidebarSwitch },
+      manifest: (shipped) => copyManifest(shipped, "Sidebar"),
+      owns: ownsCopy,
+      errors: [SidebarError, SheetCopyError],
+      extends: [
+        ...(groups ? [{ apply: { "spaces.js": (source) => addSheetGroups(source, SHEET_SIDE), "main.js": addSheetGroupsMain }, files: GROUP_FILES, errors: [GroupsError], warning: "the sidebar has no groups" }] : []),
+        { apply: { "agents.js": addSheetAccountHooks }, files: AGENT_LIST_FILES, errors: [AgentListError], warning: "the agents list shows Herdr's icons" },
+      ],
+    },
+    // The branch switch shows in Settings › Look with the copy.
+    use: (out) => withBranchOption(useCopy(out, SHIPPED_SHEET_SIDE, SHEET_SIDE)),
+  },
+  {
+    spec: {
+      shipped: SHIPPED_SHEET_TABS,
+      copy: SHEET_TABS,
+      what: "tab row",
+      all: true,
+      patch: {},
+      manifest: (shipped) => copyManifest(shipped, "Tabs"),
+      owns: ownsCopy,
+      errors: [SheetCopyError],
+      extends: [{ apply: { "main.js": addTabAccountHooks }, files: TAB_ROW_FILES, errors: [TabRowError], warning: "the tab row shows Herdr's icons" }],
+    },
+    use: (out) => useCopy(out, SHIPPED_SHEET_TABS, SHEET_TABS),
+  },
+  {
+    spec: {
+      shipped: SHIPPED_SHEET_PANE,
+      copy: SHEET_PANE,
+      what: "pane header",
+      all: true,
+      patch: { "main.js": patchPaneHeader },
+      manifest: (shipped) => copyManifest(shipped, "Pane header"),
+      owns: ownsCopy,
+      errors: [PaneHeaderError, SheetCopyError],
+      extends: [{ apply: { "main.js": addFolderOption }, files: {}, errors: [PaneHeaderError], warning: "the pane headers always show the folder" }],
+    },
+    // The folder switch shows in Settings › Look only when the copy has it.
+    use: (out, applied) => {
+      const used = useCopy(out, SHIPPED_SHEET_PANE, SHEET_PANE);
+      return applied.length > 0 ? withFolderOption(used) : used;
+    },
+  },
 ];
-for (const { spec, use, warning } of copies) {
+for (const { spec, use } of copies) {
   const result = writeCopy(spec);
   if (result.error !== null) console.error(`build-layout: ${result.error}; the layout uses Herdr's ${spec.what}`);
-  if (result.warning) console.error(`build-layout: ${result.warning}; ${warning}`);
-  if (result.written) layout = use(layout);
+  for (const warning of result.warnings) console.error(`build-layout: ${warning}`);
+  if (result.written) layout = use(layout, result.applied);
 }
 
 const preview = `layouts/${name}.svg`;

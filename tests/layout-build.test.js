@@ -227,3 +227,87 @@ test("buildLayout refuses a main layout that already has argus-jobs-engine", () 
   input.children.push({ id: JOBS_ENGINE_ID, type: "block", content: { mod: "argus-jobs" } });
   assert.throws(() => buildLayout(input, panels), ArgusBlocksError);
 });
+
+// Herdr 0.1.19: the panes and Herdr's panel sit in a rounded `sheet` row, and layout options restyle the panel.
+const sheetMain = () => ({
+  id: "root",
+  type: "row",
+  options: {
+    pane_gaps: {
+      kind: "choice",
+      default: "off",
+      choices: [{ value: "off", label: "Off" }, { value: "8", label: "8" }],
+      set: { "8": { sheet: { gap: 8 }, panel: { background: "background", padding: 0 } } },
+    },
+    space_marks: { kind: "choice", default: "color", choices: [] },
+  },
+  children: [
+    {
+      id: "work",
+      type: "column",
+      children: [
+        { id: "tabs", type: "block", size: { px: 46 }, content: { mod: "sheet-tabs" } },
+        {
+          id: "work-body",
+          type: "row",
+          children: [
+            { id: "sheet-left-margin", type: "row", hidden: true, children: [] },
+            {
+              id: "sheet",
+              type: "row",
+              children: [
+                { id: "main", type: "block", content: { tab: "active" } },
+                { id: "panel", type: "column", hidden: true, size: { px: 368 }, min: 280, max: 900, padding: [1, 0], children: [{ id: "panel-body", type: "stack", children: [] }] },
+              ],
+            },
+            { id: "sheet-right-margin", type: "row", children: [] },
+          ],
+        },
+      ],
+    },
+  ],
+});
+
+test("the panel column goes right after Herdr's panel inside the sheet", () => {
+  const out = buildLayout(sheetMain(), panels);
+  assert.deepEqual(find(out, "sheet").children.map((child) => child.id), ["main", "panel", "argus-panel"]);
+  assert.deepEqual(find(out, "work-body").children.map((child) => child.id), ["sheet-left-margin", "sheet", "sheet-right-margin"]);
+});
+
+test("the panel column copies the look of Herdr's panel", () => {
+  const out = buildLayout(sheetMain(), panels);
+  assert.deepEqual(find(out, "argus-panel").padding, [1, 0]);
+  assert.equal(find(out, "argus-panel").hidden, true);
+});
+
+test("each layout option that restyles Herdr's panel restyles the panel column the same way", () => {
+  const main = sheetMain();
+  const out = buildLayout(main, panels);
+  assert.deepEqual(out.options.pane_gaps.set["8"]["argus-panel"], { background: "background", padding: 0 });
+  assert.notEqual(out.options.pane_gaps.set["8"]["argus-panel"], out.options.pane_gaps.set["8"].panel);
+  assert.deepEqual(out.options.space_marks, main.options.space_marks);
+  assert.equal("argus-panel" in main.options.pane_gaps.set["8"], false);
+});
+
+test("beside Herdr's sheet-tabs, the toolbar and keep-awake blocks get the tab row's button line", () => {
+  const out = buildLayout(sheetMain(), panels);
+  assert.equal(find(out, "argus-toolbar").content.props.tabRow, 35);
+  assert.deepEqual(find(out, "argus-stay-awake").content, { mod: "argus-stay-awake", props: { tabRow: 35 } });
+  assert.deepEqual(find(out, "argus-stay-awake").size, { px: 38 });
+});
+
+test("beside Herdr's older tabs row, the blocks keep their centered look", () => {
+  const out = buildLayout(main(), panels);
+  assert.equal("tabRow" in find(out, "argus-toolbar").content.props, false);
+  assert.deepEqual(find(out, "argus-stay-awake").content, { mod: "argus-stay-awake" });
+  assert.deepEqual(find(out, "argus-stay-awake").size, { px: STAY_AWAKE_WIDTH });
+});
+
+test("an option that shows, hides or sizes Herdr's panel changes only the look of the panel column", () => {
+  const main = sheetMain();
+  main.options.pane_gaps.set["8"].panel = { hidden: false, size: { px: 500 }, min: 300, padding: 0 };
+  main.options.space_marks.set = { letter: { panel: { hidden: false } } };
+  const out = buildLayout(main, panels);
+  assert.deepEqual(out.options.pane_gaps.set["8"]["argus-panel"], { padding: 0 });
+  assert.equal("argus-panel" in out.options.space_marks.set.letter, false);
+});
