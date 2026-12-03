@@ -23,7 +23,7 @@ import { createWorktreeRunner, GIT_LONG_TIMEOUT } from "./worktree-runner.js";
 import { createBoardSync } from "./board-sync.js";
 import { createLimiter, mapPool } from "./pool.js";
 import { createForgeRunner, CLI_CONCURRENCY, CLI_TIMEOUT, GIT_TIMEOUT } from "./forge-runner.js";
-import { branchDelete, branchRefusal, dirtyRefusal, removePlan, reviewBranch, accountSettings, prefillNext, reviewPlan, reviewPrompt, reviewRuns, startRefusal, promptFileRefusal, promptFileFor, promptFileReadError, requestFolder, templateUses, goneRefusal, keepRuns, takesRequest, resultFor, withResult, markSeen, startState, startMessage, hidesRemoved, templateRefusal, REVIEW_RUN_MS, REVIEW_TAKE_MS } from "./review.js";
+import { branchDelete, reviewBranchListArgs, orphanReviewBranches, startsRunning, branchRefusal, dirtyRefusal, removePlan, reviewBranch, accountSettings, prefillNext, reviewPlan, reviewPrompt, reviewRuns, startRefusal, promptFileRefusal, promptFileFor, promptFileReadError, requestFolder, templateUses, goneRefusal, keepRuns, takesRequest, resultFor, withResult, markSeen, startState, startMessage, hidesRemoved, templateRefusal, REVIEW_RUN_MS, REVIEW_TAKE_MS } from "./review.js";
 import { agentArgv, agentChoices } from "./agent-choices.js";
 import { USAGE_SETTINGS_KEY, discover, usageSettings } from "./accounts.js";
 import { expandHome } from "./paths.js";
@@ -283,6 +283,7 @@ export default class PullRequests extends View {
       } catch {
         listing = null;
       }
+      if (listing !== null) await this.sweepReviewBranches(listing);
       this.boardSync.renew();
       return listing;
     });
@@ -290,6 +291,24 @@ export default class PullRequests extends View {
     const now = Date.now();
     const read = listings.filter((listing) => listing !== null);
     return { reviews: keepRuns(reviewRuns(read, now), readBoard().reviews, failed, now), listings: read, failed };
+  }
+
+  /**
+   * Deletes the review branches of a project that no worktree holds, with `git branch -d`, so a
+   * branch with commits of its own stays. Nothing is deleted while a review starts. Failures are
+   * silent: the branch stays until a later read.
+   */
+  async sweepReviewBranches({ project, porcelain }) {
+    if (startsRunning(shared(REVIEW_RESULT_KEY), Date.now())) return;
+    try {
+      const refs = await exec("git", reviewBranchListArgs(), { cwd: project.localPath, timeout: GIT_TIMEOUT });
+      if (refs.code !== 0) return;
+      for (const branch of orphanReviewBranches(refs.stdout, porcelain)) {
+        await exec("git", branchDelete(branch), { cwd: project.localPath, timeout: GIT_TIMEOUT });
+      }
+    } catch {
+      // A branch that stays is swept by a later read.
+    }
   }
 
   /**
@@ -979,7 +998,11 @@ export default class PullRequests extends View {
       let kept = null;
       try {
         const deleted = await exec("git", branchDelete(reviewRun.branch), { cwd: localPath, timeout: GIT_TIMEOUT });
-        if (deleted.code !== 0) kept = gitError(deleted);
+        // A board read may have swept the branch already.
+        if (deleted.code !== 0) {
+          const tip = await exec("git", tipArgs(reviewRun.branch), { cwd: localPath, timeout: GIT_TIMEOUT });
+          if (tip.code === 0) kept = gitError(deleted);
+        }
       } catch (caught) {
         kept = caught?.message ?? String(caught);
       }

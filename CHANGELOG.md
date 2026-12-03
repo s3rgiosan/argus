@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- The Pull requests board deletes each `argus/review-*` branch that no worktree holds, with `git branch -d`, on every read. A review worktree removed with Herdr's Remove worktree no longer leaves its branch behind. A branch with commits of its own stays, and nothing is deleted while a review starts.
+
 ## [1.20.1] - 2026-12-03
 
 ### Fixed
