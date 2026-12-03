@@ -5,7 +5,7 @@ description: Use when Herdr or herdr-core has a new version (a "Herdr X is ready
 
 # Align Argus with a Herdr update
 
-Every Herdr release can change the mod API, the shipped mods that Argus patches (`spaces`, `pane`, `agents`, `tabs`) and the Herdr logic that Argus copies. Review the release against Argus, record the findings, and change code only after the person picks what to build. Follow `.claude/skills/argus-mod/SKILL.md` for every code change.
+Every Herdr release can change the mod API, the main layout and the shipped mods that Argus patches (`sheet-side`, `sheet-tabs`, `sheet-pane`, and the older `spaces`, `pane`, `agents`, `tabs`) and the Herdr logic that Argus copies. Review the release against Argus, record the findings, and change code only after the person picks what to build. Follow `.claude/skills/argus-mod/SKILL.md` for every code change.
 
 ## 1. Versions
 
@@ -16,8 +16,9 @@ Every Herdr release can change the mod API, the shipped mods that Argus patches 
 
 ## 2. Sources
 
-- Run `node scripts/herdr-diff.mjs --from <old> > <scratchpad>/herdr-diff.md` and read the file. It prints the release notes of the range, the changed shipped files, the full diff of each file that Argus follows, and whether the `argus-pane`, `argus-spaces`, `argus-agent-list` and `argus-tabs` patches (with the space group hooks, when `scripts/sidebar.mjs` has them) apply to the new shipped files and parse.
-- The script checks the patches of the checkout it runs in. To check the space group hooks of an open branch, run the script in a worktree of that branch that also has `scripts/herdr-diff*.mjs`.
+- Run `node scripts/herdr-diff.mjs --from <old> > <scratchpad>/herdr-diff.md` and read the file. It prints the release notes of the range, the changed shipped files, the full diff of each file that Argus follows, and whether the patches of every Argus copy apply to the new shipped files and parse: `argus-sheet-side`, `argus-sheet-tabs` and `argus-sheet-pane`, and the older `argus-pane`, `argus-spaces`, `argus-agent-list` and `argus-tabs`, with the space group hooks.
+- The script checks the patches of the checkout it runs in. To check the hooks of an open branch, run the script in a worktree of that branch.
+- When Herdr's main layout starts to use a mod that Argus does not copy yet, every patch check can still say "applies" while the Argus layout has none of its changes. Compare the mods in the `defaults/layouts/main.json` diff with the copies in `build-layout.mjs`.
 - The release notes are also in `~/.config/herdr-app/update-notes-cache.md`.
 - The installed `AGENTS.md` and `herdr.d.ts` are the new version's.
 - These do not work as sources: `herdr-app check` (its `updates()` has no notes), the What's new window (it cuts the list) and `gh release view` (the repo has tags, no releases).
@@ -25,13 +26,13 @@ Every Herdr release can change the mod API, the shipped mods that Argus patches 
 ## 3. Review
 
 1. Breaks: each removed or changed signature in the `herdr.d.ts` diff, and each changed rule in the `AGENTS.md` diff. Grep `mods/`, `lib/` and `scripts/` for each one.
-2. Patches: a patch line that is not "applies and parses" comes first. Fix its anchors in `scripts/sidebar.mjs`, `scripts/pane-header.mjs`, `scripts/agent-list.mjs` or `scripts/tab-row.mjs`.
+2. Patches: a patch line that is not "applies and parses" comes first. Fix its anchors in `scripts/sidebar.mjs`, `scripts/pane-header.mjs`, `scripts/agent-list.mjs`, `scripts/tab-row.mjs` or `scripts/sheet-copies.mjs`.
 3. Copied logic: for each tracked file in the diff, compare the Herdr change with the Argus code that `TRACKED` in `scripts/herdr-diff-lib.mjs` names. When Argus copies more Herdr logic, add it to `TRACKED`.
 4. Core now does it: compare each "New" item in the release notes with the Argus features. Argus code that core replaces can go.
 5. Improvements: each new API or command that a mod can use.
 6. Version notes: `grep -rn "<old version>" .claude/skills mods/*/RECIPE.md README.md scripts/install.sh` finds notes such as "Herdr app 0.1.16 does not …". Change a note only after a live test shows the new behavior.
 7. Live: run `herdr-app check ~/.config/herdr-app/mods/<mod>` for each installed `argus-*` mod, and check that `herdr-app status` shows `errors: []`.
-8. Rebuild the layout (`node scripts/build-layout.mjs`). A build removes from the installed copies the work of every branch it does not include, so build from a checkout that holds all open work on `scripts/sidebar.mjs`, `scripts/pane-header.mjs`, `scripts/agent-list.mjs`, `scripts/tab-row.mjs`, `lib/space-groups*.js` and `lib/agent-accounts*.js`:
+8. Rebuild the layout (`node scripts/build-layout.mjs`). A build removes from the installed copies the work of every branch it does not include, so build from a checkout that holds all open work on `scripts/sidebar.mjs`, `scripts/pane-header.mjs`, `scripts/agent-list.mjs`, `scripts/tab-row.mjs`, `scripts/sheet-copies.mjs`, `scripts/layout-build.mjs`, `lib/space-groups*.js` and `lib/agent-accounts*.js`:
    - No open branch changes them: build from `main`.
    - One open branch changes them: build from that branch.
    - Two or more do: ask the person. Build from a throwaway worktree that merges them, or wait until they merge.
