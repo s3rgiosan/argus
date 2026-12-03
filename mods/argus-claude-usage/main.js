@@ -522,7 +522,7 @@ function writeData(changes) {
 }
 
 function renderWindow(t, window, now) {
-  const left = Math.round(100 - window.used);
+  const used = Math.round(window.used);
   const remaining = window.resetsAt === null ? null : window.resetsAt - now;
   const resets = remaining === null ? "" : remaining > 0 ? `Resets in ${formatDuration(remaining)}` : "Resets soon";
   const p = pace(window, now);
@@ -537,10 +537,10 @@ function renderWindow(t, window, now) {
         .justify_between()
         .gap(8)
         .text_size(12)
-        .child(div().truncate().font_semibold().child(`${window.label} ${left}% left`))
+        .child(div().truncate().font_semibold().child(`${window.label} ${used}% used`))
         .child(div().flex_none().text_color(t.muted).child(resets)),
     )
-    .child(meter(t, 100 - window.used, p ? p.timeLeft : null))
+    .child(meter(t, window.used, p ? p.timeUsed : null))
     .when(Boolean(text), (el) => el.child(div().text_size(11).text_color(t.muted).child(text)));
 }
 

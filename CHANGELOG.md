@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- The Usage panel's limit bars fill with the share used, like the "This week by surface" bars, and the label reads "16% used". The tick marks the share of the window's time that has passed, so a fill past the tick means the limit runs ahead of the clock. Props to [@kdo](https://github.com/kdo) for the report.
+
 ## [1.20.0] - 2026-12-02
 
 ### Changed

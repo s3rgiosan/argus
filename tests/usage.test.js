@@ -68,6 +68,11 @@ test("pace matches the reference panel", () => {
   assert.equal(paceText(pace(w, NOW)), "26% in reserve · Lasts until reset");
 });
 
+test("pace gives the share of time used for the meter tick", () => {
+  const w = { kind: "session", label: "Session", used: 10, resetsAt: NOW + 4 * 3_600_000, lengthMs: SESSION_MS };
+  assert.equal(pace(w, NOW).timeUsed, 20);
+});
+
 test("pace deficit runs out", () => {
   const w = { kind: "session", label: "Session", used: 90, resetsAt: NOW + 4 * 3_600_000, lengthMs: SESSION_MS };
   const p = pace(w, NOW);

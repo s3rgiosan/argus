@@ -67,10 +67,11 @@ export function parseReply(text) {
 
 /**
  * Compares what is left of a window with how much of its time is left.
+ * `timeUsed` is the share of the window's time that has passed.
  *
  * @param {Window} window
  * @param {number} now Epoch milliseconds.
- * @returns {{ left: number, timeLeft: number, margin: number, standing: "reserve" | "deficit" | "even", outlook: "lasts" | "runs-out" | "ran-out", runsOutInMs: number | null } | null}
+ * @returns {{ left: number, timeLeft: number, timeUsed: number, margin: number, standing: "reserve" | "deficit" | "even", outlook: "lasts" | "runs-out" | "ran-out", runsOutInMs: number | null } | null}
  *   Null when the reset time is unknown or already passed.
  */
 export function pace(window, now) {
@@ -81,7 +82,7 @@ export function pace(window, now) {
   const timeLeft = (remaining / window.lengthMs) * 100;
   const margin = Math.round(left - timeLeft);
   const standing = margin > 0 ? "reserve" : margin < 0 ? "deficit" : "even";
-  const base = { left, timeLeft, margin, standing, runsOutInMs: null };
+  const base = { left, timeLeft, timeUsed: 100 - timeLeft, margin, standing, runsOutInMs: null };
 
   if (left <= 0) return { ...base, outlook: "ran-out" };
 
