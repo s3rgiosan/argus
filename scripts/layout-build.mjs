@@ -13,6 +13,8 @@ export const LEGACY_NAME = "argus";
 export const STAY_AWAKE_ID = "argus-stay-awake";
 /** The block with no size in the tab row that runs the Jobs engine while the window is open. */
 export const JOBS_ENGINE_ID = "argus-jobs-engine";
+/** The dev servers block at the bottom of the sidebar; the mod sizes it to its rows. */
+export const DEV_SERVERS_ID = "argus-dev-servers";
 export const PANEL_ID = "argus-panel";
 export const STACK_ID = "argus-panels";
 const ROW_ID = "argus-tabs-row";
@@ -97,14 +99,15 @@ export function panelsFromManifests(entries) {
  *
  * @param {object} main Herdr's layouts/main.json.
  * @param {{ id: string, label: string, icon: string | null }[]} panels
- * @param {{ stayAwake?: boolean, jobs?: boolean, display?: string }} [options] `stayAwake: false` leaves out the
- *   keep-awake button; `jobs: true` adds the Jobs engine block; `display` ("icons", "labels" or "both") sizes the toolbar block.
+ * @param {{ stayAwake?: boolean, jobs?: boolean, devServers?: boolean, display?: string }} [options] `stayAwake: false` leaves out the
+ *   keep-awake button; `jobs: true` adds the Jobs engine block; `devServers: true` adds the dev servers block above the
+ *   sidebar footer; `display` ("icons", "labels" or "both") sizes the toolbar block.
  * @returns {object}
  * @throws {Error} When `main` has no `tabs` block or no `work-body` row.
  */
-export function buildLayout(main, panels, { stayAwake = true, jobs = false, display = "both" } = {}) {
+export function buildLayout(main, panels, { stayAwake = true, jobs = false, devServers = false, display = "both" } = {}) {
   const out = structuredClone(main);
-  if (find(out, TOOLBAR_ID) || find(out, STAY_AWAKE_ID) || find(out, JOBS_ENGINE_ID) || find(out, PANEL_ID)) throw new ArgusBlocksError();
+  if ([TOOLBAR_ID, STAY_AWAKE_ID, JOBS_ENGINE_ID, DEV_SERVERS_ID, PANEL_ID].some((id) => find(out, id))) throw new ArgusBlocksError();
 
   const tabsParent = parentOf(out, "tabs");
   if (!tabsParent) throw new Error("no tabs block");
@@ -156,6 +159,19 @@ export function buildLayout(main, panels, { stayAwake = true, jobs = false, disp
       },
     ],
   });
+
+  const sidebar = find(out, "sidebar");
+  if (devServers && sidebar?.type === "column" && Array.isArray(sidebar.children)) {
+    // Starts at 0 px; the mod sets its height to its rows with layout.resize.
+    const footer = sidebar.children.findIndex((child) => child.id === "sidebar-footer");
+    sidebar.children.splice(footer < 0 ? sidebar.children.length : footer, 0, {
+      id: DEV_SERVERS_ID,
+      type: "block",
+      size: { px: 0 },
+      min: 0,
+      content: { mod: DEV_SERVERS_ID, props: { part: "sidebar" } },
+    });
+  }
 
   mirrorPanelOptions(out);
   return out;
