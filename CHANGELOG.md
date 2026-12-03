@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Review with agent creates the review worktree at the pull request head. Start fetches the head from origin and refuses when it is not the head commit that it read, so the worktree holds the pull request code that the agent can run and test. The built-in review prompt tells the agent that the worktree's HEAD is the head commit and lets it read the files in the worktree.
+- Remove worktree, the Merged worktrees view and the board-read sweep delete a review branch with `git branch -D` when its reflog has one entry, because the branch did not move after Start made it. Any other review branch still gets `git branch -d`, so a branch with commits of its own stays.
+
 ### Fixed
 
 - The Pull requests board deletes each `argus/review-*` branch that no worktree holds, with `git branch -d`, on every read. A review worktree removed with Herdr's Remove worktree no longer leaves its branch behind. A branch with commits of its own stays, and nothing is deleted while a review starts.

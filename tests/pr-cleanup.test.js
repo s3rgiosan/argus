@@ -137,6 +137,8 @@ test("branchStep deletes a branch only when its tip is still the merged head", (
   assert.deepEqual(branchStep(row, null), { args: null, kept: null });
   const review = rowsFor(input([wt("argus/review-12-x")], { reviewMerged: { 12: merged(12) } }))[0];
   assert.deepEqual(branchStep(review, SHA_C), { args: branchDelete("argus/review-12-x"), kept: null });
+  // A review branch that never moved after Argus made it is deleted with -D.
+  assert.deepEqual(branchStep(review, SHA_C, `${SHA_C}\n`), { args: ["branch", "-D", "argus/review-12-x"], kept: null });
   assert.deepEqual(branchStep(review, null), { args: null, kept: null });
 });
 
