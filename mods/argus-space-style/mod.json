@@ -1,0 +1,13 @@
+{
+  "place": "none",
+  "title": "Space style",
+  "overlay": { "width": 340, "height": 500 },
+  "palette": [
+    {
+      "title": "Space color and emoji…",
+      "command": "mod.open",
+      "args": { "name": "argus-space-style" },
+      "words": "space style colour emoji icon avatar mark"
+    }
+  ]
+}
