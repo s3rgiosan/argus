@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.20.1] - 2026-12-03
+
 ### Fixed
 
 - The Usage panel's limit bars fill with the share used, like the "This week by surface" bars, and the label reads "16% used". The tick marks the share of the window's time that has passed, so a fill past the tick means the limit runs ahead of the clock. Props to [@kdo](https://github.com/kdo) for the report.
@@ -460,7 +462,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `scripts/install.sh` copies the mods into Herdr's mods folder.
 - `lib/ui.js` holds shared building blocks in the sizes of Herdr's own panels, and `argus-claude-usage` uses Lucide icons.
 
-[Unreleased]: https://github.com/s3rgiosan/argus/compare/1.20.0...HEAD
+[Unreleased]: https://github.com/s3rgiosan/argus/compare/1.20.1...HEAD
+[1.20.1]: https://github.com/s3rgiosan/argus/compare/1.20.0...1.20.1
 [1.20.0]: https://github.com/s3rgiosan/argus/compare/1.19.0...1.20.0
 [1.19.0]: https://github.com/s3rgiosan/argus/compare/1.18.0...1.19.0
 [1.18.0]: https://github.com/s3rgiosan/argus/compare/1.17.2...1.18.0
