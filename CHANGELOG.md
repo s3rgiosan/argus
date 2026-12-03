@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `argus-dev-servers`: a block at the bottom of the sidebar with one row per dev script of the focused project. It finds scripts in `package.json` (with npm, pnpm, yarn or bun), `deno.json`, `composer.json`, a Makefile, a justfile, Rails' `bin/dev` and Django's `manage.py`. A row starts the script in a `watch: <folder>` pane below the focused terminal, stops and restarts it, shows a dot for whether its URL answers, and opens that URL. "Open dev URL…" in the command palette lists the URLs of every running server. The Argus layout places the block above the sidebar footer when the mod is installed.
 - A "Folder in pane headers" switch in Settings › Look for the Argus layout. Off, the pane headers leave out the folder and git branch.
 - A "Branch in space rows" switch in Settings › Look for the Argus layout. On, the sidebar shows the repo and git branch after each space's name again. It is off by default, as before.
 

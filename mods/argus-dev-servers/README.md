@@ -1,0 +1,49 @@
+# Argus dev servers
+
+A block at the bottom of the sidebar that starts, stops and restarts the dev servers of the project you work in, and opens the page each one serves.
+
+- The block shows one row per dev script of the focused terminal's project, at most 4. With no dev script, the block takes no space.
+- Start: opens a pane below the focused terminal, names it `watch: <folder>`, and runs the script there.
+- A running row shows Stop, a dot, a restart button and, once the server prints a local URL, an open button with the port.
+- The dot is green when the URL answers and amber when it does not. It is dim while the server starts, and red when the last lines show an error.
+- Stop closes the pane. Restart closes it, waits one second for the port to free up, and starts it again.
+- The command palette has "Open dev URL…". It lists the local URLs of every running `watch: …` pane, in every space on this computer. With one URL it opens that page at once.
+
+## Which scripts it finds
+
+The block looks in the terminal's folder and then in each folder above it, up to your home folder. The first folder with a dev script wins. A script counts when its name is `dev`, `watch`, `start`, `serve` or `api`, or starts with one of them and a colon, such as `dev:web`.
+
+| File | Command |
+|---|---|
+| `package.json` scripts | `npm run <name>`, or `pnpm`, `yarn` or `bun`: the nearest `packageManager` field in this or a parent `package.json` first, then the nearest lockfile |
+| `deno.json` or `deno.jsonc` tasks | `deno task <name>` |
+| `composer.json` scripts | `composer run <name>` |
+| `GNUmakefile`, `makefile` or `Makefile` targets (the first that GNU make reads) | `make <name>` |
+| `justfile` recipes | `just <name>` |
+| `bin/dev` beside a `Gemfile` or a `Procfile.dev` (Rails) | `bin/dev` |
+| `manage.py` (Django) | `python3 manage.py runserver`, or through `uv run` or `poetry run` when the folder has their lockfile |
+
+The rows sort by name: `dev`, `watch`, `start`, `serve`, then `api`. Django's `runserver` sorts with `serve`. A script name with a space or a shell character is quoted in the command.
+
+A row counts a pane as its server when the pane has the row's name and runs in the project folder or a folder inside it. So two projects with the same folder name keep their own rows.
+
+## Pane names
+
+A pane is named like the `herdr-watch` script names its panes, so agents and scripts can find it:
+
+- `watch: <folder>` for the first `dev` script;
+- `watch: <folder> <name>` for any other script;
+- `watch: <folder> <tool> <name>` when an earlier row has the same name, for example `watch: shop composer dev` next to `pnpm run dev`.
+
+Inside a linked git worktree, `<folder>` is `<repo>@<folder>`. The terminal also gets the label `watch=<pane name>`, so `hc ls --label "watch=watch: shop"` finds it.
+
+## Install
+
+From the repo root:
+
+```sh
+sh scripts/install.sh argus-dev-servers
+node scripts/build-layout.mjs
+```
+
+The layout script places the block above the footer of Herdr's sidebar when the mod is installed. The mod needs `curl` to check that a URL answers. Spaces on another machine show no rows, and "Open dev URL…" leaves out their servers.

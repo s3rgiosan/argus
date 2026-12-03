@@ -1,0 +1,262 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  MAX_ROWS,
+  rowsHeight,
+  scriptRank,
+  packageScripts,
+  denoTasks,
+  composerScripts,
+  makeTargets,
+  justRecipes,
+  nodeRunner,
+  pythonRunner,
+  entriesAt,
+  pickEntries,
+  labelEntries,
+  baseLabel,
+  shellQuote,
+  findProject,
+  findUrl,
+  healthOf,
+  stripAnsi,
+  isWatchPane,
+} from "../mods/argus-dev-servers/dev.js";
+
+const pkg = (scripts, extra = {}) => JSON.stringify({ scripts, ...extra });
+
+test("rowsHeight is 10 + 30 per row, or 0", () => {
+  assert.equal(rowsHeight(0), 0);
+  assert.equal(rowsHeight(1), 40);
+  assert.equal(rowsHeight(3), 100);
+});
+
+test("scriptRank orders dev, watch, start, serve, api and their sub-scripts", () => {
+  assert.equal(scriptRank("dev"), 0);
+  assert.equal(scriptRank("dev:web"), 0);
+  assert.equal(scriptRank("watch"), 1);
+  assert.equal(scriptRank("start"), 2);
+  assert.equal(scriptRank("serve"), 3);
+  assert.equal(scriptRank("api"), 4);
+  assert.equal(scriptRank("build"), -1);
+  assert.equal(scriptRank("devtools"), -1);
+  assert.equal(scriptRank("predev"), -1);
+});
+
+test("packageScripts keeps the dev-like scripts in file order", () => {
+  assert.deepEqual(packageScripts(pkg({ build: "x", start: "y", dev: "z", "dev:api": "w" })), ["start", "dev", "dev:api"]);
+  assert.deepEqual(packageScripts(pkg({})), []);
+  assert.deepEqual(packageScripts("{ not json"), []);
+  assert.deepEqual(packageScripts(JSON.stringify({ scripts: ["dev"] })), []);
+});
+
+test("denoTasks reads deno.json and deno.jsonc", () => {
+  assert.deepEqual(denoTasks('{ "tasks": { "dev": "deno run -A main.ts", "test": "deno test" } }'), ["dev"]);
+  const jsonc = `{
+    // the dev server
+    "tasks": { "start": "deno run main.ts", /* inline */ "url": "https://example.com/x" },
+  }`;
+  assert.deepEqual(denoTasks(jsonc), ["start"]);
+});
+
+test("composerScripts reads composer.json scripts", () => {
+  assert.deepEqual(composerScripts(JSON.stringify({ scripts: { dev: ["npx concurrently"], test: "phpunit" } })), ["dev"]);
+});
+
+test("makeTargets finds dev-like targets and skips variables and specials", () => {
+  const make = [".PHONY: dev serve", "CC := gcc", "X = 1", "dev: deps", "\tnpm run dev", "serve:", "build:", "watch::", "api.o: api.c"].join("\n");
+  assert.deepEqual(makeTargets(make), ["dev", "serve", "watch"]);
+});
+
+test("justRecipes finds recipes with and without parameters", () => {
+  const just = ["set dotenv-load := true", "alias d := dev", "export PORT := '3000'", "", "# run it", "dev port='3000':", "  npm run dev", "@serve: build", "  x", "build:", "  y", "  start: not-a-recipe"].join("\n");
+  assert.deepEqual(justRecipes(just), ["dev", "serve"]);
+});
+
+test("nodeRunner reads packageManager first, then the lockfile", () => {
+  assert.equal(nodeRunner({ packageManager: "pnpm@9.1.0", lockfiles: ["package-lock.json"] }), "pnpm");
+  assert.equal(nodeRunner({ packageManager: null, lockfiles: ["yarn.lock"] }), "yarn");
+  assert.equal(nodeRunner({ packageManager: null, lockfiles: ["bun.lockb"] }), "bun");
+  assert.equal(nodeRunner({ packageManager: null, lockfiles: ["bun.lock"] }), "bun");
+  assert.equal(nodeRunner({ packageManager: null, lockfiles: ["pnpm-lock.yaml"] }), "pnpm");
+  assert.equal(nodeRunner({ packageManager: "unknown@1", lockfiles: [] }), "npm");
+  assert.equal(nodeRunner({ packageManager: null, lockfiles: [] }), "npm");
+});
+
+test("pythonRunner picks uv, poetry or python3", () => {
+  assert.equal(pythonRunner({ "uv.lock": "x" }), "uv run python");
+  assert.equal(pythonRunner({ "poetry.lock": "x" }), "poetry run python");
+  assert.equal(pythonRunner({}), "python3");
+});
+
+test("entriesAt lists every tool's entries in a folder", () => {
+  const files = {
+    "package.json": pkg({ dev: "vite", api: "node api.js" }),
+    "composer.json": JSON.stringify({ scripts: { dev: "x" } }),
+    Makefile: "serve:\n\tx\n",
+    "bin/dev": "#!/bin/sh\n",
+    Gemfile: "source 'https://rubygems.org'\n",
+    "manage.py": "import django\n",
+    "uv.lock": "",
+  };
+  assert.deepEqual(entriesAt(files, "pnpm"), [
+    { tool: "pnpm", name: "dev", command: "pnpm run dev" },
+    { tool: "pnpm", name: "api", command: "pnpm run api" },
+    { tool: "composer", name: "dev", command: "composer run dev" },
+    { tool: "make", name: "serve", command: "make serve" },
+    { tool: "bin", name: "dev", command: "bin/dev" },
+    { tool: "django", name: "runserver", command: "uv run python manage.py runserver" },
+  ]);
+  assert.deepEqual(entriesAt({}, "npm"), []);
+  assert.deepEqual(entriesAt({ justfile: "dev:\n  x\n", "deno.jsonc": '{"tasks":{"watch":"x"}}' }, "npm"), [
+    { tool: "deno", name: "watch", command: "deno task watch" },
+    { tool: "just", name: "dev", command: "just dev" },
+  ]);
+});
+
+test("pickEntries sorts by name rank, keeps the source order for ties, and takes at most four", () => {
+  const e = (tool, name) => ({ tool, name, command: `${tool} ${name}` });
+  const list = [e("npm", "api"), e("npm", "start"), e("make", "dev"), e("npm", "dev"), e("npm", "serve"), e("django", "runserver")];
+  assert.deepEqual(pickEntries(list).map((x) => `${x.tool} ${x.name}`), ["make dev", "npm dev", "npm start", "npm serve"]);
+  assert.equal(MAX_ROWS, 4);
+});
+
+test("labelEntries names panes like herdr-watch: bare for dev, the name otherwise, the tool on a clash", () => {
+  const e = (tool, name) => ({ tool, name, command: "" });
+  const out = labelEntries("web", [e("npm", "dev"), e("composer", "dev"), e("npm", "api"), e("django", "runserver")]);
+  assert.deepEqual(out.map((x) => x.label), ["watch: web", "watch: web composer dev", "watch: web api", "watch: web runserver"]);
+});
+
+test("baseLabel is the folder, or repo@folder inside a linked worktree", () => {
+  assert.equal(baseLabel("/home/test/app", null, null), "app");
+  assert.equal(baseLabel("/home/test/app", "/home/test/app/.git", "/home/test/app/.git"), "app");
+  assert.equal(baseLabel("/home/test/wt/feature", "/home/test/app/.git", "/home/test/app/.git/worktrees/feature"), "app@feature");
+  assert.equal(baseLabel("/home/test/app/packages/web", "/home/test/app/.git", "/home/test/app/.git"), "web");
+});
+
+test("shellQuote quotes for sh and fish", () => {
+  assert.equal(shellQuote("/home/test/app"), "'/home/test/app'");
+  assert.equal(shellQuote("/home/test/it's"), "'/home/test/it'\\''s'");
+});
+
+test("findProject takes the nearest folder with entries and the lockfile above it", async () => {
+  const disk = {
+    "/home/test/mono/pnpm-lock.yaml": "",
+    "/home/test/mono/package.json": pkg({ build: "x" }),
+    "/home/test/mono/apps/web/package.json": pkg({ dev: "next dev" }),
+  };
+  const read = async (path) => disk[path] ?? null;
+  const proj = await findProject("/home/test/mono/apps/web/src/pages", read, "/home/test");
+  assert.equal(proj.dir, "/home/test/mono/apps/web");
+  assert.deepEqual(proj.entries, [{ tool: "pnpm", name: "dev", command: "pnpm run dev" }]);
+});
+
+test("findProject stops at home and gives null without entries", async () => {
+  const disk = { "/home/test/package.json": pkg({ dev: "x" }) };
+  const read = async (path) => disk[path] ?? null;
+  assert.equal(await findProject("/home/test/notes", read, "/home/test"), null);
+  assert.equal(await findProject("/", read, "/home/test"), null);
+});
+
+test("findProject reads the packageManager field of a parent package.json", async () => {
+  const disk = {
+    "/home/test/mono/package.json": pkg({}, { packageManager: "yarn@4.0.0" }),
+    "/home/test/mono/web/package.json": pkg({ start: "x" }),
+  };
+  const read = async (path) => disk[path] ?? null;
+  const proj = await findProject("/home/test/mono/web", read, "/home/test");
+  assert.equal(proj.entries[0].command, "yarn run start");
+});
+
+test("findProject treats a failed read as a missing file", async () => {
+  const read = async (path) => {
+    if (path.endsWith("Makefile")) throw new Error("is a directory");
+    return path === "/home/test/app/package.json" ? pkg({ dev: "x" }) : null;
+  };
+  const proj = await findProject("/home/test/app", read, "/home/test");
+  assert.equal(proj.entries.length, 1);
+});
+
+test("findUrl finds the first local URL and cleans it", () => {
+  assert.equal(findUrl("  ➜  Local:   http://localhost:5173/\n  ➜  Network: http://192.168.1.2:5173/"), "http://localhost:5173/");
+  assert.equal(findUrl("Listening on http://0.0.0.0:3000."), "http://localhost:3000");
+  assert.equal(findUrl("Starting development server at http://127.0.0.1:8000/"), "http://127.0.0.1:8000/");
+  assert.equal(findUrl("(http://[::1]:4000)"), "http://[::1]:4000");
+  assert.equal(findUrl("ready on https://localhost:8443/app'"), "https://localhost:8443/app");
+  assert.equal(findUrl("http://localhost without port"), null);
+  assert.equal(findUrl(""), null);
+});
+
+test("healthOf: ok when the URL answers, down when not, error from the last lines, else starting", () => {
+  assert.equal(healthOf({ text: "", url: "http://localhost:1", answered: true }), "ok");
+  assert.equal(healthOf({ text: "", url: "http://localhost:1", answered: false }), "down");
+  assert.equal(healthOf({ text: "Error: listen EADDRINUSE: address already in use", url: null, answered: false }), "error");
+  assert.equal(healthOf({ text: " ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL", url: null, answered: false }), "error");
+  assert.equal(healthOf({ text: "compiling…", url: null, answered: false }), "starting");
+  const old = ["error: old"].concat(Array(20).fill("fine")).join("\n");
+  assert.equal(healthOf({ text: old, url: null, answered: false }), "starting");
+});
+
+test("stripAnsi removes colors and cursor codes", () => {
+  assert.equal(stripAnsi("\x1b[32mready\x1b[39m \x1b[2K\x1b[1Gok"), "ready ok");
+});
+
+test("isWatchPane matches a terminal pane named watch: …", () => {
+  assert.equal(isWatchPane({ terminal: "t1", name: "watch: web" }), true);
+  assert.equal(isWatchPane({ terminal: null, name: "watch: web" }), false);
+  assert.equal(isWatchPane({ terminal: "t1", name: "web" }), false);
+  assert.equal(isWatchPane({ terminal: "t1", name: null }), false);
+});
+
+test("sidebarNarrow reads the sidebar column's width", async () => {
+  const { sidebarNarrow } = await import("../mods/argus-dev-servers/dev.js");
+  const tree = (px) => ({ id: "root", children: [{ id: "sidebar", size: { px } }] });
+  assert.equal(sidebarNarrow(tree(268)), false);
+  assert.equal(sidebarNarrow(tree(44)), true);
+  assert.equal(sidebarNarrow({ id: "root", children: [] }), false);
+  assert.equal(sidebarNarrow(null), false);
+});
+
+test("entriesAt quotes a script name that is not a plain word", async () => {
+  const { entriesAt: at } = await import("../mods/argus-dev-servers/dev.js");
+  const files = { "package.json": pkg({ "dev:web": "x", "dev:a b": "y", "dev:x;rm": "z" }) };
+  assert.deepEqual(at(files, "npm").map((e) => e.command), ["npm run dev:web", "npm run 'dev:a b'", "npm run 'dev:x;rm'"]);
+});
+
+test("entriesAt reads the Makefile that GNU make reads first", () => {
+  assert.deepEqual(entriesAt({ GNUmakefile: "dev:\n", Makefile: "serve:\n" }, "npm").map((e) => e.name), ["dev"]);
+});
+
+test("entriesAt counts bin/dev only beside a Gemfile or a Procfile.dev", () => {
+  assert.deepEqual(entriesAt({ "bin/dev": "#!/bin/sh\n" }, "npm"), []);
+  assert.equal(entriesAt({ "bin/dev": "x", Gemfile: "source 'x'" }, "npm")[0].command, "bin/dev");
+  assert.equal(entriesAt({ "bin/dev": "x", "Procfile.dev": "web: x" }, "npm")[0].command, "bin/dev");
+});
+
+test("findProject: a packageManager field higher up beats a nearer lockfile", async () => {
+  const disk = {
+    "/home/test/mono/package.json": pkg({}, { packageManager: "pnpm@9.0.0" }),
+    "/home/test/mono/web/package.json": pkg({ dev: "x" }),
+    "/home/test/mono/web/package-lock.json": "{}",
+  };
+  const proj = await findProject("/home/test/mono/web", async (p) => disk[p] ?? null, "/home/test");
+  assert.equal(proj.entries[0].command, "pnpm run dev");
+});
+
+test("findProject: an unknown packageManager is skipped and the search goes on", async () => {
+  const disk = {
+    "/home/test/mono/yarn.lock": "",
+    "/home/test/mono/web/package.json": pkg({ dev: "x" }, { packageManager: "other@1" }),
+  };
+  const proj = await findProject("/home/test/mono/web", async (p) => disk[p] ?? null, "/home/test");
+  assert.equal(proj.entries[0].command, "yarn run dev");
+});
+
+test("ownsPane: a watcher pane belongs to the project when its folder is inside it", async () => {
+  const { ownsPane } = await import("../mods/argus-dev-servers/dev.js");
+  assert.equal(ownsPane("/home/test/a/web", { cwd: "/home/test/a/web" }), true);
+  assert.equal(ownsPane("/home/test/a/web", { cwd: "/home/test/a/web/src" }), true);
+  assert.equal(ownsPane("/home/test/a/web", { cwd: "/home/test/b/web" }), false);
+  assert.equal(ownsPane("/home/test/a/web", { cwd: "/home/test/a/web2" }), false);
+  assert.equal(ownsPane("/home/test/a/web", { cwd: null }), false);
+});

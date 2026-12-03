@@ -1,0 +1,322 @@
+// Dev servers: a block at the bottom of the sidebar with one row per dev script of
+// the focused project (package.json, deno, composer, make, just, Rails bin/dev,
+// Django runserver). A row starts the script in a `watch: …` pane below the
+// focused terminal, stops it, restarts it, shows a health dot and opens the local
+// URL the server printed. Opened as an overlay ("Open dev URL…" in the palette),
+// it lists the URLs of every running `watch: …` pane.
+
+import { View, div, svg } from "gpui-kit";
+import { h_flex, v_flex } from "gpui-base";
+import { appHome, checking, closeOverlay, exec, focused, hc, home, layout, notify, panes, props, readTextFile, run, spaces, theme, window } from "herdr";
+import { followFolder } from "./follow.js";
+import { openInBrowser } from "./pane.js";
+import { iconResolver, probeIcons } from "./icons.js";
+import { baseLabel, findProject, findUrl, healthOf, isWatchPane, labelEntries, ownsPane, rowsHeight, shellQuote, sidebarNarrow, stripAnsi } from "./dev.js";
+
+const MOD = "argus-dev-servers";
+/** The layout block this view sizes; `scripts/build-layout.mjs` places it. */
+const BLOCK = "argus-dev-servers";
+const FOLLOW_MS = 1000;
+const DETECT_MS = 10_000;
+const POLL_MS = 5000;
+const READ_LINES = "80";
+
+const stop = (_e, cx) => cx.stop_propagation();
+
+export default class DevServers extends View {
+  init(_props, cx) {
+    this.icon = iconResolver(MOD, new Set());
+    this.overlay = props()?.overlay ?? null;
+    if (this.overlay) return this.initOverlay(cx);
+
+    this.folder = undefined;
+    this.proj = null; // { dir, entries: [{ tool, name, command, label }] }
+    this.busy = {}; // label -> "Starting…" | "Restarting…"
+    this.live = {}; // terminal -> { url, health }
+    this.bases = new Map(); // dir -> pane name base
+    this.height = null;
+    this.seq = 0;
+    this.launching = Promise.resolve(); // one launch at a time, so two starts never take the same new pane
+    if (checking()) return;
+    cx.spawn(async (cx) => {
+      await cx.sleep(0);
+      this.icon = iconResolver(MOD, await probeIcons(readTextFile, appHome(), ["square"]));
+      cx.notify();
+    });
+    cx.timer.every(FOLLOW_MS, (cx) => this.follow(cx, false));
+    cx.timer.every(DETECT_MS, (cx) => this.follow(cx, true));
+    cx.timer.every(POLL_MS, (cx) => this.poll(cx));
+    this.follow(cx, true);
+  }
+
+  // ---- the sidebar block ----
+
+  /** Finds the project of the focused folder: when the folder changes, or always with `force`. */
+  follow(cx, force) {
+    const folder = followFolder(focused(), panes(), spaces());
+    if (!force && folder === this.folder) return;
+    this.folder = folder;
+    const seq = ++this.seq;
+    if (!folder) {
+      this.setProject(null, cx);
+      return;
+    }
+    cx.spawn(async (cx) => {
+      await cx.sleep(0);
+      let next = null;
+      try {
+        const found = await findProject(folder, readTextFile, home());
+        if (found) next = { dir: found.dir, entries: labelEntries(await this.base(found.dir), found.entries) };
+      } catch {
+        return; // keep what shows
+      }
+      if (seq === this.seq) this.setProject(next, cx);
+    });
+  }
+
+  /** The pane name base of `dir`, from git once per folder. */
+  async base(dir) {
+    if (this.bases.has(dir)) return this.bases.get(dir);
+    let common = null;
+    let gitDir = null;
+    try {
+      const r = await exec("git", ["rev-parse", "--path-format=absolute", "--git-common-dir", "--git-dir"], { cwd: dir, timeout: 5000 });
+      if (r.code === 0) [common = null, gitDir = null] = r.stdout.trim().split("\n");
+    } catch {
+      // No git: the folder name.
+    }
+    const name = baseLabel(dir, common, gitDir);
+    this.bases.set(dir, name);
+    return name;
+  }
+
+  setProject(next, cx) {
+    if (JSON.stringify(next) !== JSON.stringify(this.proj)) {
+      this.proj = next;
+      cx.notify();
+    }
+    const px = rowsHeight(next ? next.entries.length : 0);
+    if (px !== this.height) {
+      this.height = px;
+      run("layout.resize", { id: BLOCK, px });
+    }
+  }
+
+  /** The row's running pane: named like the row, in this project's folder. */
+  paneFor(entry) {
+    const dir = this.proj?.dir;
+    return panes().find((p) => p.terminal && p.name === entry.label && dir && ownsPane(dir, p)) ?? null;
+  }
+
+  /** Reads each running watcher: its URL, an error in its last lines, and whether the URL answers. */
+  poll(cx) {
+    if (!this.proj || window()?.visible === false) return;
+    const all = panes();
+    for (const id of Object.keys(this.live)) if (!all.some((p) => p.terminal === id)) delete this.live[id];
+    for (const entry of this.proj.entries) {
+      const w = this.paneFor(entry);
+      if (!w) continue;
+      cx.spawn(async (cx) => {
+        await cx.sleep(0);
+        try {
+          const r = await hc(["read", w.terminal, "--lines", READ_LINES]);
+          if (r.code !== 0) return;
+          const text = stripAnsi(r.stdout);
+          const prev = this.live[w.terminal] ?? {};
+          const url = findUrl(text) ?? prev.url ?? null;
+          let answered = false;
+          if (url) {
+            const c = await exec("curl", ["-s", "-k", "-o", "/dev/null", "-m", "2", "-w", "%{http_code}", url], { timeout: 5000 }).catch(() => null);
+            answered = Boolean(c) && c.stdout.trim() !== "" && c.stdout.trim() !== "000";
+          }
+          const health = healthOf({ text, url, answered });
+          if (prev.url !== url || prev.health !== health) {
+            this.live[w.terminal] = { url, health };
+            cx.notify();
+          }
+        } catch {
+          // The pane went away or is not ready yet.
+        }
+      });
+    }
+  }
+
+  /** The terminal pane to split: the focused one, else one in the focused tab. */
+  source() {
+    const f = focused();
+    const all = panes();
+    return all.find((p) => p.pane === f?.pane && p.terminal) ?? all.find((p) => p.tab === f?.tab && p.terminal) ?? null;
+  }
+
+  /** Runs `launchNow` after any launch that is still running. */
+  launch(from, entry, dir, cx) {
+    const next = this.launching.then(() => this.launchNow(from, entry, dir, cx));
+    this.launching = next.catch(() => {});
+    return next;
+  }
+
+  /** Splits `from` down, names the new pane, and types the command into its shell. */
+  async launchNow(from, entry, dir, cx) {
+    const before = new Set(panes().map((p) => p.pane));
+    run("pane.split", { direction: "down", pane: from.pane });
+    let made = null;
+    for (let i = 0; i < 30 && !made; i++) {
+      await cx.sleep(100);
+      made = panes().find((p) => !before.has(p.pane) && p.tab === from.tab && p.terminal) ?? null;
+    }
+    if (!made) throw new Error("The new pane did not open.");
+    run("pane.rename", { pane: made.pane, name: entry.label });
+    run("pane.focus", { pane: from.pane });
+    // The pane name shows in the window; this label lets `hc ls` find watchers.
+    await hc(["label", made.terminal, `watch=${entry.label}`]).catch(() => null);
+    const sent = await hc(["send", made.terminal, `cd ${shellQuote(dir)} && ${entry.command}`]);
+    if (sent.code !== 0) throw new Error((sent.stderr || sent.stdout).trim() || "hc send failed.");
+  }
+
+  act(entry, label, verb, work, cx) {
+    if (this.busy[entry.label]) return;
+    const dir = this.proj.dir;
+    this.busy[entry.label] = label;
+    cx.notify();
+    cx.spawn(async (cx) => {
+      await cx.sleep(0);
+      try {
+        await work(dir, cx);
+      } catch (error) {
+        notify({ title: `Could not ${verb} ${entry.command}`, body: String(error?.message ?? error), level: "error" });
+      } finally {
+        delete this.busy[entry.label];
+        this.poll(cx);
+        cx.notify();
+      }
+    });
+  }
+
+  start(entry, cx) {
+    const from = this.source();
+    if (!from) {
+      notify({ title: "Focus a terminal to start a dev server below it", level: "info" });
+      return;
+    }
+    this.act(entry, "Starting…", "start", (dir, cx) => this.launch(from, entry, dir, cx), cx);
+  }
+
+  restart(entry, w, cx) {
+    // The old pane closes, so the new one splits a sibling in its tab.
+    const from = panes().find((p) => p.tab === w.tab && p.terminal && p.pane !== w.pane) ?? this.source();
+    if (!from || from.pane === w.pane) {
+      notify({ title: "Focus another terminal to restart this dev server below it", level: "info" });
+      return;
+    }
+    this.act(entry, "Restarting…", "restart", async (dir, cx) => {
+      run("pane.close", { pane: w.pane });
+      await cx.sleep(1000); // the port frees up
+      await this.launch(from, entry, dir, cx);
+    }, cx);
+  }
+
+  render(cx) {
+    if (this.overlay) return this.renderOverlay();
+    const proj = this.proj;
+    if (!proj) return div();
+    const t = theme();
+    const narrow = sidebarNarrow(layout());
+    const hover = (s) => s.bg(t.hover).text_color(t.foreground);
+    const dotColor = { ok: t.ansi2, starting: t.dim, down: t.ansi3, error: t.ansi1 };
+    const single = proj.entries.length === 1;
+
+    const rows = proj.entries.map((entry, i) => {
+      const w = this.paneFor(entry);
+      const live = w ? this.live[w.terminal] : null;
+      const busy = this.busy[entry.label] ?? null;
+      const dot = w && !busy ? div().size(7).flex_none().rounded_full().bg(dotColor[live?.health ?? "starting"]) : null;
+      const text = busy ?? `${w ? "Stop" : "Start"} ${entry.command}`;
+      const toggle = h_flex().id(`dev-toggle-${i}`).h(28).items_center().rounded(7)
+        .text_color(t.muted).hover(hover).cursor_pointer()
+        .tooltip(`${text} · ${proj.dir}`)
+        .on_mouse_down("left", stop)
+        .on_click((_e, cx) => {
+          if (this.busy[entry.label]) return;
+          if (w) run("pane.close", { pane: w.pane });
+          else this.start(entry, cx);
+        })
+        .child(svg(this.icon(w ? "square" : "play")).size(15).flex_none());
+      if (narrow) {
+        return h_flex().h(28).justify_center()
+          .child(toggle.relative().w(28).justify_center()
+            .when(Boolean(dot), (el) => el.child(dot.absolute().top(3).right(3).size(6))));
+      }
+      const small = (id, icon, tip, action, label) => h_flex().id(`${id}-${i}`).h(26).when(Boolean(label), (el) => el.px(7)).when(!label, (el) => el.w(26))
+        .gap(5).flex_none().items_center().justify_center().rounded(7)
+        .text_color(t.dim).hover(hover).cursor_pointer().tooltip(tip)
+        .on_mouse_down("left", stop).on_click(action)
+        .child(svg(this.icon(icon)).size(14))
+        .when(Boolean(label), (el) => el.child(div().text_size(12).child(label)));
+      const port = live?.url?.match(/:(\d+)/)?.[1] ?? null;
+      return h_flex().h(28).gap(2).items_center()
+        .child(toggle.flex_1().min_w(0).px(8).gap(9)
+          .child(div().flex_1().min_w(0).truncate().child(text))
+          .when(Boolean(dot), (el) => el.child(dot))
+          .when(!w && !busy && single, (el) => el.child(div().flex_none().text_color(t.dim).text_size(12).child(entry.label.slice(7)))))
+        .when(Boolean(w) && !busy, (el) => el.child(small("dev-restart", "refresh-cw", "Restart", (_e, cx) => this.restart(entry, w, cx))))
+        .when(Boolean(w) && Boolean(live?.url), (el) => el.child(small("dev-open", "external-link", `Open ${live.url}`, (_e, cx) => openInBrowser(cx, live.url), port)));
+    });
+
+    return v_flex().size_full().min_h(0).overflow_hidden().border_t(1).border_color(t.border)
+      .px(narrow ? 0 : 8).pt(6).gap(2).text_size(12.5).children(rows);
+  }
+
+  // ---- the "Open dev URL…" overlay ----
+
+  initOverlay(cx) {
+    this.items = null; // null while reading
+    if (checking()) {
+      this.items = [];
+      return;
+    }
+    cx.spawn(async (cx) => {
+      await cx.sleep(0);
+      const all = spaces();
+      const spaceOf = (p) => all.find((s) => (s.tabs ?? []).some((tab) => tab.id === p.tab));
+      // A server on another machine answers on that machine's localhost, not this one's.
+      const local = panes().filter((p) => isWatchPane(p) && !spaceOf(p)?.machine);
+      const found = await Promise.all(local.map(async (p) => {
+        try {
+          const r = await hc(["read", p.terminal, "--lines", READ_LINES]);
+          const url = r.code === 0 ? findUrl(stripAnsi(r.stdout)) : null;
+          const space = spaceOf(p);
+          return url ? { name: p.name.slice(7), space: space?.name ?? "", url } : null;
+        } catch {
+          return null;
+        }
+      }));
+      this.items = found.filter(Boolean);
+      if (this.items.length === 1) {
+        this.open(this.items[0].url, cx);
+        return;
+      }
+      cx.notify();
+    });
+  }
+
+  open(url, cx) {
+    openInBrowser(cx, url);
+    closeOverlay(this.overlay);
+  }
+
+  renderOverlay() {
+    const t = theme();
+    const note = (text) => div().text_color(t.dim).child(text);
+    const body = this.items === null ? [note("Looking for running dev servers…")]
+      : this.items.length === 0 ? [note("No running dev server has printed a local URL.")]
+      : this.items.map((it, i) => h_flex().id(`dev-url-${i}`).h(32).px(10).gap(10).items_center().rounded(7).cursor_pointer()
+        .text_color(t.foreground).hover((s) => s.bg(t.hover))
+        .on_mouse_down("left", stop).on_click((_e, cx) => this.open(it.url, cx))
+        .child(div().flex_1().min_w(0).truncate().child(it.name))
+        .when(it.space !== "" && it.space !== it.name, (el) => el.child(div().flex_none().text_color(t.dim).text_size(12).child(it.space)))
+        .child(div().flex_none().text_color(t.muted).text_size(12).child(it.url.replace(/^https?:\/\//, ""))));
+    return v_flex().id("dev-urls").size_full().p(12).gap(4).text_size(13).overflow_y_scrollbar()
+      .child(div().text_color(t.muted).text_size(12).pb(6).child("Open dev URL"))
+      .children(body);
+  }
+}
