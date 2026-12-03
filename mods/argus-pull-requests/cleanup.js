@@ -190,16 +190,17 @@ export function rowsFor({ worktrees, merged, reviewMerged, dirty, inSpace, openB
 }
 
 /**
- * What to do with a row's branch after its worktree is gone. A review branch uses `git branch -d`,
- * which refuses a branch with commits of its own. Any other branch is deleted only when its tip,
+ * What to do with a row's branch after its worktree is gone. A review branch uses `branchDelete`,
+ * which keeps a branch with commits of its own. Any other branch is deleted only when its tip,
  * read just before, is still the merged head commit.
  * @param {Row} row
  * @param {string|null} tipNow The branch tip, or null when the branch is gone.
+ * @param {string} [reflog] For a review branch, the `branchReflogArgs` output, or "" when the read failed.
  * @returns {{args: string[]|null, kept: string|null}}
  */
-export function branchStep(row, tipNow) {
+export function branchStep(row, tipNow, reflog = "") {
   if (tipNow === null) return { args: null, kept: null };
-  if (row.review) return { args: branchDelete(row.branch), kept: null };
+  if (row.review) return { args: branchDelete(row.branch, reflog), kept: null };
   if (tipNow !== row.headSha) return { args: null, kept: "not at the merged commit" };
   return { args: ["branch", "-D", row.branch], kept: null };
 }

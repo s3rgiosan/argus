@@ -23,7 +23,7 @@ import { createWorktreeRunner, GIT_LONG_TIMEOUT } from "./worktree-runner.js";
 import { createBoardSync } from "./board-sync.js";
 import { createLimiter, mapPool } from "./pool.js";
 import { createForgeRunner, CLI_CONCURRENCY, CLI_TIMEOUT, GIT_TIMEOUT } from "./forge-runner.js";
-import { branchDelete, reviewBranchListArgs, orphanReviewBranches, startsRunning, branchRefusal, dirtyRefusal, removePlan, reviewBranch, accountSettings, prefillNext, reviewPlan, reviewPrompt, reviewRuns, startRefusal, promptFileRefusal, promptFileFor, promptFileReadError, requestFolder, templateUses, goneRefusal, keepRuns, takesRequest, resultFor, withResult, markSeen, startState, startMessage, hidesRemoved, templateRefusal, REVIEW_RUN_MS, REVIEW_TAKE_MS } from "./review.js";
+import { branchDelete, branchReflogArgs, fetchedRefusal, reviewBranchListArgs, orphanReviewBranches, startsRunning, branchRefusal, dirtyRefusal, removePlan, reviewBranch, accountSettings, prefillNext, reviewPlan, reviewPrompt, reviewRuns, startRefusal, promptFileRefusal, promptFileFor, promptFileReadError, requestFolder, templateUses, goneRefusal, keepRuns, takesRequest, resultFor, withResult, markSeen, startState, startMessage, hidesRemoved, templateRefusal, REVIEW_RUN_MS, REVIEW_TAKE_MS } from "./review.js";
 import { agentArgv, agentChoices } from "./agent-choices.js";
 import { USAGE_SETTINGS_KEY, discover, usageSettings } from "./accounts.js";
 import { expandHome } from "./paths.js";
@@ -294,9 +294,19 @@ export default class PullRequests extends View {
   }
 
   /**
-   * Deletes the review branches of a project that no worktree holds, with `git branch -d`, so a
-   * branch with commits of its own stays. Nothing is deleted while a review starts. Failures are
-   * silent: the branch stays until a later read.
+   * Deletes a review branch whose worktree is gone. Its reflog decides between `git branch -D`
+   * and `-d` (see `branchDelete`); a failed reflog read gives `-d`.
+   * @returns {Promise<{code: number, stdout: string, stderr: string}>} The result of the delete.
+   */
+  async deleteReviewBranch(branch, cwd) {
+    const reflog = await exec("git", branchReflogArgs(branch), { cwd, timeout: GIT_TIMEOUT });
+    return exec("git", branchDelete(branch, reflog.code === 0 ? reflog.stdout : ""), { cwd, timeout: GIT_TIMEOUT });
+  }
+
+  /**
+   * Deletes the review branches of a project that no worktree holds, with `deleteReviewBranch`,
+   * so a branch with commits of its own stays. Nothing is deleted while a review starts. Failures
+   * are silent: the branch stays until a later read.
    */
   async sweepReviewBranches({ project, porcelain }) {
     if (startsRunning(shared(REVIEW_RESULT_KEY), Date.now())) return;
@@ -304,7 +314,7 @@ export default class PullRequests extends View {
       const refs = await exec("git", reviewBranchListArgs(), { cwd: project.localPath, timeout: GIT_TIMEOUT });
       if (refs.code !== 0) return;
       for (const branch of orphanReviewBranches(refs.stdout, porcelain)) {
-        await exec("git", branchDelete(branch), { cwd: project.localPath, timeout: GIT_TIMEOUT });
+        await this.deleteReviewBranch(branch, project.localPath);
       }
     } catch {
       // A branch that stays is swept by a later read.
@@ -791,9 +801,16 @@ export default class PullRequests extends View {
     // Only a prompt that uses {{base}} puts the base branch in a command.
     const refusal = startRefusal(detail, { checksBase: template === null || templateUses(template, "base") });
     if (refusal !== null) return refusal;
-    const plan = reviewPlan({ localPath: pr.localPath, root: resolved.root, branch, repo: pr.repo });
+    const plan = reviewPlan({ localPath: pr.localPath, root: resolved.root, branch, repo: pr.repo, provider: pr.provider, number: pr.number, headSha: detail.headSha });
     const checked = await exec("git", plan.check, { cwd: plan.cwd, timeout: GIT_TIMEOUT });
     if (checked.code !== 0) return gitError(checked);
+    // The worktree holds the pull request code, so the head is fetched and must be the commit the prompt names.
+    const fetched = await exec("git", plan.fetch, { cwd: plan.cwd, timeout: GIT_LONG_TIMEOUT });
+    if (fetched.code !== 0) return gitError(fetched);
+    const head = await exec("git", plan.fetched, { cwd: plan.cwd, timeout: GIT_TIMEOUT });
+    if (head.code !== 0) return gitError(head);
+    const moved = fetchedRefusal(head.stdout, detail.headSha);
+    if (moved !== null) return moved;
     const added = await exec("git", plan.add, { cwd: plan.cwd, timeout: GIT_LONG_TIMEOUT });
     if (added.code !== 0) return gitError(added);
     run("space.new", {
@@ -997,7 +1014,7 @@ export default class PullRequests extends View {
       setShared(BOARD_KEY, markStale(readBoard(), Date.now()));
       let kept = null;
       try {
-        const deleted = await exec("git", branchDelete(reviewRun.branch), { cwd: localPath, timeout: GIT_TIMEOUT });
+        const deleted = await this.deleteReviewBranch(reviewRun.branch, localPath);
         // A board read may have swept the branch already.
         if (deleted.code !== 0) {
           const tip = await exec("git", tipArgs(reviewRun.branch), { cwd: localPath, timeout: GIT_TIMEOUT });
@@ -1210,7 +1227,8 @@ export default class PullRequests extends View {
       const gone = removed.code !== 0 && goneRefusal(removed.stderr);
       if (removed.code !== 0 && !gone) return { text: dirtyRefusal(removed.stderr) ? "has changes" : gitError(removed), gone: false };
       const tip = await exec("git", tipArgs(row.branch), { cwd, timeout: GIT_TIMEOUT });
-      const step = branchStep(row, tip.code === 0 ? tip.stdout.trim() : null);
+      const reflog = row.review ? await exec("git", branchReflogArgs(row.branch), { cwd, timeout: GIT_TIMEOUT }) : null;
+      const step = branchStep(row, tip.code === 0 ? tip.stdout.trim() : null, reflog?.code === 0 ? reflog.stdout : "");
       if (step.kept !== null) return { text: `removed, branch kept: ${step.kept}`, gone };
       if (step.args === null) return { text: "removed", gone };
       const deleted = await exec("git", step.args, { cwd, timeout: GIT_TIMEOUT });
