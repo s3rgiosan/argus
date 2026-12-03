@@ -5,7 +5,8 @@
 
 import { View, div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { exec, agents, checking, notify, theme } from "herdr";
+import { exec, agents, checking, notify, theme, props } from "herdr";
+import { tabBarLook } from "./tab-bar.js";
 import { anyWorking, iconFor, leftClick, rightClick, tick, caffeinateArgs, shouldRun, TICK_MS, EXEC_TIMEOUT_MS } from "./stay-awake.js";
 
 const TOOLTIP = "Keep the display awake · Right-click: until agents finish";
@@ -28,26 +29,27 @@ export default class StayAwake extends View {
   render() {
     const t = theme();
     const on = this.mode !== "off";
+    const look = tabBarLook(props());
 
     return h_flex()
       .size_full()
       .min_w(0)
       .pr(10)
-      .items_center()
       .justify_end()
       .bg(t.chrome)
-      .border_b(1)
-      .border_color(t.border)
+      // Beside Herdr's sheet-tabs, the button sits on its bottom button line and no line runs under the row.
+      .when(look.row !== null, (el) => el.items_end().pb((look.row - look.button.height) / 2))
+      .when(look.line, (el) => el.items_center().border_b(1).border_color(t.border))
       .child(
         div()
           .id("stay-awake")
           .relative()
-          .size(26)
+          .size(look.button.height)
           .flex_none()
           .flex()
           .items_center()
           .justify_center()
-          .rounded(6)
+          .rounded(look.button.radius)
           .bg(on ? t.selected : t.chrome)
           .text_color(on ? t.foreground : t.muted)
           .hover((s) => s.bg(t.hover).text_color(t.foreground))

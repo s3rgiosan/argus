@@ -10,6 +10,7 @@ import { theme, props, layout, run, appHome, readTextFile, watchFolder, notify, 
 import { toolbarSettings } from "./argus-file.js";
 import { isOpen, clickCommands, waitAfter, badFileToast, measuredResize, POLL_MS } from "./toolbar-logic.js";
 import { sortButtons } from "./order.js";
+import { tabBarLook } from "./tab-bar.js";
 
 const FILE = "argus.json";
 const UNREADABLE = { title: "argus.json could not be read; using the default settings", body: "The file is too large or is not a file.", level: "warning" };
@@ -99,6 +100,8 @@ export default class Toolbar extends View {
   render() {
     const t = theme();
     const { panel, stack, buttons } = props() ?? {};
+    const look = tabBarLook(props());
+    const size = look.button;
     const ids = { panel, stack };
     const tree = layout();
     const display = this.display;
@@ -110,13 +113,13 @@ export default class Toolbar extends View {
       const showIcon = Boolean(icon) && display !== "labels";
       return h_flex()
         .id(`panel-${id}`)
-        .h(26)
-        .px(8)
-        .gap(5)
+        .h(size.height)
+        .px(size.padding)
+        .gap(size.gap)
         .flex_none()
         .items_center()
-        .rounded(6)
-        .text_size(12)
+        .rounded(size.radius)
+        .text_size(size.text)
         .bg(on ? t.selected : t.chrome)
         .text_color(on ? t.foreground : t.muted)
         .hover((s) => s.bg(t.hover).text_color(t.foreground))
@@ -129,23 +132,23 @@ export default class Toolbar extends View {
         .when(!iconOnly, (el) => el.child(label));
     };
 
+    const row = h_flex()
+      .id("toolbar-buttons")
+      .flex_none()
+      .gap(3)
+      .items_center()
+      .when(look.row !== null, (el) => el.h(look.row))
+      .on_size_change((size) => this.fit(size.width))
+      .children(sortButtons(buttons, this.order).map(button));
     return h_flex()
       .size_full()
       .min_w(0)
       .pr(10)
-      .items_center()
       .justify_end()
       .bg(t.chrome)
-      .border_b(1)
-      .border_color(t.border)
-      .child(
-        h_flex()
-          .id("toolbar-buttons")
-          .flex_none()
-          .gap(3)
-          .items_center()
-          .on_size_change((size) => this.fit(size.width))
-          .children(sortButtons(buttons, this.order).map(button)),
-      );
+      // Beside Herdr's sheet-tabs, the buttons sit on its bottom button line and no line runs under the row.
+      .when(look.row !== null, (el) => el.items_end())
+      .when(look.line, (el) => el.items_center().border_b(1).border_color(t.border))
+      .child(row);
   }
 }
