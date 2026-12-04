@@ -26,7 +26,7 @@ Not affiliated with Herdr or Anthropic.
 - Node.js 20 or later, for the scripts and tests.
 - `argus-claude-usage`: Claude Code (tested on 2.1.327), signed in with a Claude plan.
 - `argus-stay-awake`: macOS only, because it runs `caffeinate`.
-- `argus-dev-servers`: `curl` and `git`.
+- `argus-dev-servers`: `nc` and `git`.
 - `argus-tsk`: [tsk](https://gettsk.sh) 0.13.0 or later; 0.14.0 or later to show and rename project titles.
 - `argus-pull-requests`: `gh`, `glab` or both, signed in (tested on `gh` 2.104.0 and `glab` 1.131.0).
 - `argus-issues`: `gh`, `glab` or both, signed in (reads checked with `gh` 2.105.0 and `glab` 1.131.0).

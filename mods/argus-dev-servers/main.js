@@ -7,11 +7,11 @@
 
 import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { appHome, checking, closeOverlay, exec, focused, hc, home, layout, notify, panes, props, readTextFile, run, spaces, theme, window } from "herdr";
+import { appHome, checking, closeOverlay, exec, focused, hc, home, layout, notify, panes, props, readTextFile, run, setShared, shared, spaces, theme, window } from "herdr";
 import { followFolder } from "./follow.js";
 import { openInBrowser } from "./pane.js";
 import { iconResolver, probeIcons } from "./icons.js";
-import { baseLabel, findProject, findUrl, healthOf, isWatchPane, labelEntries, ownsPane, rowsHeight, shellQuote, sidebarNarrow, stripAnsi } from "./dev.js";
+import { baseLabel, findProject, findUrl, healthOf, isWatchPane, labelEntries, mergeUrls, ownsPane, portTarget, rowsHeight, shellQuote, sidebarNarrow, stripAnsi } from "./dev.js";
 
 const MOD = "argus-dev-servers";
 /** The layout block this view sizes; `scripts/build-layout.mjs` places it. */
@@ -20,6 +20,28 @@ const FOLLOW_MS = 1000;
 const DETECT_MS = 10_000;
 const POLL_MS = 5000;
 const READ_LINES = "80";
+/** Shared: terminal -> the last local URL its watcher printed, so it outlives the read lines and a restart. */
+const URLS = `${MOD}.urls`;
+
+/** Stores the URLs in `updates`, drops closed terminals, and writes the key only on a change. */
+function storeUrls(updates) {
+  const next = mergeUrls(shared(URLS), panes().map((p) => p.terminal).filter(Boolean), updates);
+  if (next) setShared(URLS, next);
+}
+
+/** The stored URL of `terminal`, or null. */
+function storedUrl(terminal) {
+  const url = /** @type {any} */ (shared(URLS))?.[terminal];
+  return typeof url === "string" ? url : null;
+}
+
+/** True when something listens on the URL's port. A TCP connect sends no HTTP request, so the server logs nothing. */
+async function answers(url) {
+  const to = portTarget(url);
+  if (!to) return false;
+  const r = await exec("nc", ["-z", "-w", "2", to.host, to.port], { timeout: 5000 }).catch(() => null);
+  return r?.code === 0;
+}
 
 const stop = (_e, cx) => cx.stop_propagation();
 
@@ -108,37 +130,37 @@ export default class DevServers extends View {
     return panes().find((p) => p.terminal && p.name === entry.label && dir && ownsPane(dir, p)) ?? null;
   }
 
-  /** Reads each running watcher: its URL, an error in its last lines, and whether the URL answers. */
+  /** Reads each running watcher: its URL, an error in its last lines, and whether its port answers. */
   poll(cx) {
     if (!this.proj || window()?.visible === false) return;
     const all = panes();
     for (const id of Object.keys(this.live)) if (!all.some((p) => p.terminal === id)) delete this.live[id];
-    for (const entry of this.proj.entries) {
-      const w = this.paneFor(entry);
-      if (!w) continue;
-      cx.spawn(async (cx) => {
-        await cx.sleep(0);
+    const watchers = this.proj.entries.map((entry) => this.paneFor(entry)).filter(Boolean);
+    if (watchers.length === 0) return;
+    cx.spawn(async (cx) => {
+      await cx.sleep(0);
+      const found = {};
+      let changed = false;
+      await Promise.all(watchers.map(async (w) => {
         try {
           const r = await hc(["read", w.terminal, "--lines", READ_LINES]);
           if (r.code !== 0) return;
           const text = stripAnsi(r.stdout);
           const prev = this.live[w.terminal] ?? {};
-          const url = findUrl(text) ?? prev.url ?? null;
-          let answered = false;
-          if (url) {
-            const c = await exec("curl", ["-s", "-k", "-o", "/dev/null", "-m", "2", "-w", "%{http_code}", url], { timeout: 5000 }).catch(() => null);
-            answered = Boolean(c) && c.stdout.trim() !== "" && c.stdout.trim() !== "000";
-          }
-          const health = healthOf({ text, url, answered });
+          const url = findUrl(text) ?? prev.url ?? storedUrl(w.terminal);
+          const health = healthOf({ text, url, answered: url ? await answers(url) : false });
+          if (url) found[w.terminal] = url;
           if (prev.url !== url || prev.health !== health) {
             this.live[w.terminal] = { url, health };
-            cx.notify();
+            changed = true;
           }
         } catch {
           // The pane went away or is not ready yet.
         }
-      });
-    }
+      }));
+      storeUrls(found);
+      if (changed) cx.notify();
+    });
   }
 
   /** The terminal pane to split: the focused one, else one in the focused tab. */
@@ -280,16 +302,20 @@ export default class DevServers extends View {
       const spaceOf = (p) => all.find((s) => (s.tabs ?? []).some((tab) => tab.id === p.tab));
       // A server on another machine answers on that machine's localhost, not this one's.
       const local = panes().filter((p) => isWatchPane(p) && !spaceOf(p)?.machine);
+      const fresh = {};
       const found = await Promise.all(local.map(async (p) => {
+        let url = null;
         try {
           const r = await hc(["read", p.terminal, "--lines", READ_LINES]);
-          const url = r.code === 0 ? findUrl(stripAnsi(r.stdout)) : null;
-          const space = spaceOf(p);
-          return url ? { name: p.name.slice(7), space: space?.name ?? "", url } : null;
+          url = r.code === 0 ? findUrl(stripAnsi(r.stdout)) : null;
         } catch {
-          return null;
+          // Use the stored URL.
         }
+        if (url) fresh[p.terminal] = url;
+        url ??= storedUrl(p.terminal);
+        return url ? { name: p.name.slice(7), space: spaceOf(p)?.name ?? "", url } : null;
       }));
+      storeUrls(fresh);
       this.items = found.filter(Boolean);
       if (this.items.length === 1) {
         this.open(this.items[0].url, cx);

@@ -5,7 +5,7 @@ A block at the bottom of the sidebar that starts, stops and restarts the dev ser
 - The block shows one row per dev script of the focused terminal's project, at most 4. With no dev script, the block takes no space.
 - Start: opens a pane below the focused terminal, names it `watch: <folder>`, and runs the script there.
 - A running row shows Stop, a dot, a restart button and, once the server prints a local URL, an open button with the port.
-- The dot is green when the URL answers and amber when it does not. It is dim while the server starts, and red when the last lines show an error.
+- The dot is green when the server's port answers and amber when it does not. It is dim while the server starts, and red when the last lines show an error.
 - Stop closes the pane. Restart closes it, waits one second for the port to free up, and starts it again.
 - The command palette has "Open dev URL…". It lists the local URLs of every running `watch: …` pane, in every space on this computer. With one URL it opens that page at once.
 
@@ -46,4 +46,4 @@ sh scripts/install.sh argus-dev-servers
 node scripts/build-layout.mjs
 ```
 
-The layout script places the block above the footer of Herdr's sidebar when the mod is installed. The mod needs `curl` to check that a URL answers. Spaces on another machine show no rows, and "Open dev URL…" leaves out their servers.
+The layout script places the block above the footer of Herdr's sidebar when the mod is installed. The mod needs `nc` to check that a server's port answers. It connects without an HTTP request, so the check adds no line to the server's log. Spaces on another machine show no rows, and "Open dev URL…" leaves out their servers.

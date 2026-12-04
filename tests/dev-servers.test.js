@@ -18,6 +18,8 @@ import {
   shellQuote,
   findProject,
   findUrl,
+  portTarget,
+  mergeUrls,
   healthOf,
   stripAnsi,
   isWatchPane,
@@ -185,6 +187,24 @@ test("findUrl finds the first local URL and cleans it", () => {
   assert.equal(findUrl("ready on https://localhost:8443/app'"), "https://localhost:8443/app");
   assert.equal(findUrl("http://localhost without port"), null);
   assert.equal(findUrl(""), null);
+});
+
+test("portTarget gives the host and port to probe, without brackets", () => {
+  assert.deepEqual(portTarget("http://localhost:5173/"), { host: "localhost", port: "5173" });
+  assert.deepEqual(portTarget("http://127.0.0.1:8000/app"), { host: "127.0.0.1", port: "8000" });
+  assert.deepEqual(portTarget("https://[::1]:8443"), { host: "::1", port: "8443" });
+  assert.equal(portTarget("http://localhost/"), null);
+  assert.equal(portTarget(null), null);
+});
+
+test("mergeUrls adds and changes URLs, drops closed terminals, and gives null without a change", () => {
+  const live = ["t1", "t2"];
+  assert.deepEqual(mergeUrls(undefined, live, { t1: "http://localhost:1" }), { t1: "http://localhost:1" });
+  assert.equal(mergeUrls({ t1: "http://localhost:1" }, live, { t1: "http://localhost:1" }), null);
+  assert.deepEqual(mergeUrls({ t1: "http://localhost:1" }, live, { t1: "http://localhost:2" }), { t1: "http://localhost:2" });
+  assert.deepEqual(mergeUrls({ t1: "http://localhost:1", gone: "http://localhost:9" }, live, {}), { t1: "http://localhost:1" });
+  assert.equal(mergeUrls({ t1: "http://localhost:1" }, live, { t2: null }), null);
+  assert.deepEqual(mergeUrls("not an object", live, {}), {});
 });
 
 test("healthOf: ok when the URL answers, down when not, error from the last lines, else starting", () => {

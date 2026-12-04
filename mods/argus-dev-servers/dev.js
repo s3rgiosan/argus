@@ -297,6 +297,35 @@ export function findUrl(text) {
   return m[0].replace(/\/\/(?:0\.0\.0\.0|\[::\])/, "//localhost").replace(/[.,;:]+$/, "");
 }
 
+/**
+ * The host and port a port check connects to, or null without a port.
+ * @param {?string} url
+ * @returns {?{ host: string, port: string }}
+ */
+export function portTarget(url) {
+  const m = typeof url === "string" ? url.match(/^https?:\/\/(\[[^\]]+\]|[^/:]+):(\d+)/) : null;
+  return m ? { host: m[1].replace(/^\[|\]$/g, ""), port: m[2] } : null;
+}
+
+/**
+ * The stored URL of each watcher terminal after `updates`, without closed terminals,
+ * or null when nothing changed. A null URL in `updates` keeps the stored one.
+ * @param {unknown} stored the shared value
+ * @param {string[]} terminals the terminals that are still open
+ * @param {Record<string, ?string>} updates
+ * @returns {?Record<string, string>}
+ */
+export function mergeUrls(stored, terminals, updates) {
+  const base = isObject(stored) ? stored : {};
+  const open = new Set(terminals);
+  const next = {};
+  for (const [id, url] of Object.entries(base)) if (open.has(id) && typeof url === "string") next[id] = url;
+  for (const [id, url] of Object.entries(updates)) if (open.has(id) && typeof url === "string") next[id] = url;
+  const same = isObject(stored) && Object.keys(next).length === Object.keys(base).length
+    && Object.entries(next).every(([id, url]) => base[id] === url);
+  return same ? null : next;
+}
+
 const ERROR_RE = /EADDRINUSE|npm ERR!|ERR_PNPM|\berror\b|failed/i;
 
 /**
