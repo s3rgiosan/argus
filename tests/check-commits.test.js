@@ -103,3 +103,23 @@ test("keeps a paragraph whose first line is not a trailer", () => {
 test("passes git revert subjects", () => {
   assert.deepEqual(commitProblems('Revert "feat(lib): add"\n\nThis reverts commit abc123.\n', scopes), []);
 });
+
+test("--file with no path prints one clear line and exits 2", () => {
+  const r = spawnSync(process.execPath, [script, "--file"], { encoding: "utf8" });
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /^check-commits: --file needs a path\n$/);
+});
+
+test("--file with a missing file prints one clear line and exits 1", () => {
+  const r = spawnSync(process.execPath, [script, "--file", join(tmpdir(), "argus-no-such-message")], { encoding: "utf8" });
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /^check-commits: cannot read /);
+  assert.doesNotMatch(r.stderr, /\n\s+at /);
+});
+
+test("a range git cannot resolve prints one clear line and exits 1, with no stack trace", () => {
+  const r = spawnSync(process.execPath, [script, "argus-no-such-ref..HEAD"], { encoding: "utf8" });
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /^check-commits: cannot read the commits of argus-no-such-ref\.\.HEAD/);
+  assert.equal(r.stderr.trim().split("\n").length, 1);
+});
