@@ -367,6 +367,38 @@ export function ownsPane(dir, pane) {
 /** True for a terminal pane named `watch: …`. */
 export const isWatchPane = (p) => typeof p?.terminal === "string" && typeof p?.name === "string" && p.name.startsWith("watch: ");
 
+/**
+ * The watcher panes on this computer. A space on another machine is left out,
+ * because its server answers on that machine's localhost.
+ * @param {{ terminal: string | null, tab: string, name: string | null }[]} panes
+ * @param {{ machine?: string | null, tabs?: { id: string }[] }[]} spaces
+ */
+export function localWatchPanes(panes, spaces) {
+  const away = new Set();
+  for (const space of spaces ?? []) if (space.machine) for (const tab of space.tabs ?? []) away.add(tab.id);
+  return (panes ?? []).filter((p) => isWatchPane(p) && !away.has(p.tab));
+}
+
+/** The watchers of other projects are read on every third poll. */
+export const OTHERS_EVERY = 3;
+/** At most this many watchers of other projects are read in one poll. */
+export const MAX_OTHERS = 8;
+
+/**
+ * The watchers one poll reads: the focused project's on every poll, and on every
+ * `OTHERS_EVERY`th poll up to `MAX_OTHERS` others. With more others than that, each
+ * turn goes on where the last one stopped, so every watcher gets its turn.
+ * @template T
+ * @param {{ mine: T[], others: T[], tick: number }} plan
+ * @returns {T[]}
+ */
+export function pollPlan({ mine, others, tick }) {
+  if (tick % OTHERS_EVERY !== 0 || others.length === 0) return [...mine];
+  if (others.length <= MAX_OTHERS) return [...mine, ...others];
+  const start = ((tick / OTHERS_EVERY) * MAX_OTHERS) % others.length;
+  return [...mine, ...Array.from({ length: MAX_OTHERS }, (_, i) => others[(start + i) % others.length])];
+}
+
 /** Below this width the sidebar is a rail of icons. */
 export const EXPANDED_MIN = 160;
 

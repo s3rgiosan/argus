@@ -2,9 +2,11 @@
 // the focused project (package.json, deno, composer, make, just, Rails bin/dev,
 // Django runserver). A row starts the script in a `watch: …` pane below the
 // focused terminal, stops it, restarts it, shows a health dot and opens the local
-// URL the server printed. Opened as an overlay ("Open dev URL…" in the palette),
-// it lists the URLs of every running `watch: …` pane. Turned off in `argus.json`,
-// the block takes no height and reads nothing, and the overlay closes.
+// URL the server printed. It also reads the watchers of other projects, less often,
+// and stores which spaces have a live server for the Argus sidebar's space rows.
+// Opened as an overlay ("Open dev URL…" in the palette), it lists the URLs of every
+// running `watch: …` pane. Turned off in `argus.json`, the block takes no height and
+// reads nothing, and the overlay closes.
 
 import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
@@ -13,7 +15,8 @@ import { followFolder } from "./follow.js";
 import { createModSwitch, offToast } from "./mod-switch.js";
 import { openInBrowser } from "./pane.js";
 import { iconResolver, probeIcons } from "./icons.js";
-import { baseLabel, findProject, findUrl, healthOf, isWatchPane, labelEntries, mergeUrls, ownsPane, portTarget, rowsHeight, shellIdle, shellQuote, sidebarNarrow, stripAnsi, parseJson, withTimeout, isTimeout, pendingState, PENDING_MS } from "./dev.js";
+import { SERVERS_KEY, healthColor, sameSummary, spaceHealth } from "./space-servers.js";
+import { baseLabel, findProject, findUrl, healthOf, labelEntries, localWatchPanes, pollPlan, mergeUrls, ownsPane, portTarget, rowsHeight, shellIdle, shellQuote, sidebarNarrow, stripAnsi, parseJson, withTimeout, isTimeout, pendingState, PENDING_MS } from "./dev.js";
 
 const MOD = "argus-dev-servers";
 const TITLE = "Dev servers";
@@ -69,6 +72,7 @@ export default class DevServers extends View {
     this.pendingSend = {}; // label -> { terminal, until, verb, command, useUrl }: a send that timed out and may still type
     this.live = {}; // terminal -> { url, health }
     this.polling = false; // one poll at a time, so an older one never writes over a newer one
+    this.tick = 0; // counts the polls; the watchers of other projects are read on some of them
     this.bases = new Map(); // dir -> pane name base
     this.height = null;
     this.seq = 0;
@@ -85,11 +89,18 @@ export default class DevServers extends View {
     });
     cx.timer.every(POLL_MS, (cx) => this.poll(cx));
     if (this.modSwitch.off) this.setProject(null, cx);
-    else this.follow(cx, true);
+    else {
+      this.follow(cx, true);
+      // The first poll reads every local watcher, so the space dots stored before a restart are fixed at once.
+      this.poll(cx);
+    }
   }
 
-  close() {
+  /** Stops the switch follower. The sidebar's space rows lose their dots when the block goes, so no dot outlives its poll. */
+  async close() {
     this.modSwitch.stop();
+    if (this.overlay || checking()) return;
+    if (!sameSummary(shared(SERVERS_KEY), {})) setShared(SERVERS_KEY, {});
   }
 
   /** The mod turned off or on in `argus.json`. Off: the block empties to 0 px and the overlay closes. On: it finds the project again. */
@@ -174,9 +185,18 @@ export default class DevServers extends View {
     return panes().find((p) => p.terminal && p.name === entry.label && dir && ownsPane(dir, p)) ?? null;
   }
 
-  /** Reads each running watcher: its URL, an error in its last lines, and whether its port answers. */
+  /** Writes which spaces have a live server, from the last read of each open watcher, once per change. */
+  publish() {
+    const next = spaceHealth(spaces(), localWatchPanes(panes(), spaces()), this.live);
+    if (!sameSummary(next, shared(SERVERS_KEY))) setShared(SERVERS_KEY, next);
+  }
+
+  /**
+   * Reads running watchers: their URL, an error in their last lines, and whether their port answers.
+   * The focused project's watchers are read on every poll, the other local ones on some (`pollPlan`).
+   */
   poll(cx) {
-    if (this.modSwitch.off || !this.proj || window()?.visible === false) return;
+    if (this.modSwitch.off || window()?.visible === false) return;
     const all = panes();
     for (const id of Object.keys(this.live)) if (!all.some((p) => p.terminal === id)) delete this.live[id];
     let gone = false;
@@ -187,7 +207,10 @@ export default class DevServers extends View {
       }
     }
     if (gone) cx.notify();
-    const watchers = this.proj.entries.map((entry) => this.paneFor(entry)).filter(Boolean);
+    const mine = this.proj ? this.proj.entries.map((entry) => this.paneFor(entry)).filter(Boolean) : [];
+    const others = localWatchPanes(all, spaces()).filter((p) => !mine.some((m) => m.terminal === p.terminal));
+    const watchers = pollPlan({ mine, others, tick: this.tick++ });
+    this.publish();
     if (watchers.length === 0 || this.polling) return;
     this.polling = true;
     cx.spawn(async (cx) => {
@@ -222,6 +245,7 @@ export default class DevServers extends View {
         this.polling = false;
       }
       storeUrls(found);
+      this.publish();
       if (changed) cx.notify();
     });
   }
@@ -352,7 +376,6 @@ export default class DevServers extends View {
     const t = theme();
     const narrow = sidebarNarrow(layout());
     const hover = (s) => s.bg(t.hover).text_color(t.foreground);
-    const dotColor = { ok: t.ansi2, starting: t.dim, down: t.ansi3, error: t.ansi1 };
     const single = proj.entries.length === 1;
 
     const rows = proj.entries.map((entry, i) => {
@@ -361,7 +384,7 @@ export default class DevServers extends View {
       const busy = this.busy[entry.label] ?? (this.pendingSend[entry.label] ? "Waiting for the terminal…" : null);
       // A watcher pane whose shell is back at its prompt is stopped: Start types the command into it again.
       const on = Boolean(w) && live?.health !== "stopped";
-      const dot = on && !busy ? div().size(7).flex_none().rounded_full().bg(dotColor[live?.health ?? "starting"]) : null;
+      const dot = on && !busy ? div().size(7).flex_none().rounded_full().bg(healthColor(t, live?.health ?? "starting")) : null;
       const text = busy ?? `${on ? "Stop" : "Start"} ${entry.command}`;
       const toggle = h_flex().id(`dev-toggle-${i}`).h(28).items_center().rounded(7)
         .text_color(t.muted).hover(hover).cursor_pointer()
@@ -412,7 +435,7 @@ export default class DevServers extends View {
       const all = spaces();
       const spaceOf = (p) => all.find((s) => (s.tabs ?? []).some((tab) => tab.id === p.tab));
       // A server on another machine answers on that machine's localhost, not this one's.
-      const local = panes().filter((p) => isWatchPane(p) && !spaceOf(p)?.machine);
+      const local = localWatchPanes(panes(), all);
       const fresh = {};
       const found = await Promise.all(local.map(async (p) => {
         let url = null;

@@ -30,6 +30,10 @@ import {
   pendingState,
   parseJson,
   isWatchPane,
+  localWatchPanes,
+  pollPlan,
+  OTHERS_EVERY,
+  MAX_OTHERS,
 } from "../mods/argus-dev-servers/dev.js";
 
 const pkg = (scripts, extra = {}) => JSON.stringify({ scripts, ...extra });
@@ -363,4 +367,40 @@ test("PENDING_MS is a positive number of milliseconds", () => {
 test("parseJson gives the value, or null for text that is not JSON", () => {
   assert.deepEqual(parseJson('{"a":1}'), { a: 1 });
   assert.equal(parseJson("{nope"), null);
+});
+
+test("localWatchPanes keeps the watcher panes of spaces on this computer", () => {
+  const spaces = [
+    { id: "s1", machine: null, tabs: [{ id: "t1" }] },
+    { id: "s2", machine: "build-box", tabs: [{ id: "t2" }] },
+  ];
+  const panes = [
+    { terminal: "a", tab: "t1", name: "watch: web" },
+    { terminal: "b", tab: "t1", name: "shell" },
+    { terminal: "c", tab: "t2", name: "watch: api" },
+    { terminal: "d", tab: "t9", name: "watch: docs" },
+  ];
+  assert.deepEqual(localWatchPanes(panes, spaces).map((p) => p.terminal), ["a", "d"]);
+});
+
+test("pollPlan reads the project's watchers on every poll and the others on every third", () => {
+  const mine = [{ terminal: "m" }];
+  const others = [{ terminal: "o1" }, { terminal: "o2" }];
+  assert.equal(OTHERS_EVERY, 3);
+  assert.deepEqual(pollPlan({ mine, others, tick: 0 }).map((p) => p.terminal), ["m", "o1", "o2"]);
+  assert.deepEqual(pollPlan({ mine, others, tick: 1 }).map((p) => p.terminal), ["m"]);
+  assert.deepEqual(pollPlan({ mine, others, tick: 2 }).map((p) => p.terminal), ["m"]);
+  assert.deepEqual(pollPlan({ mine, others, tick: 3 }).map((p) => p.terminal), ["m", "o1", "o2"]);
+  assert.deepEqual(pollPlan({ mine: [], others: [], tick: 0 }), []);
+});
+
+test("pollPlan reads at most MAX_OTHERS other watchers per turn, and the next turn goes on from there", () => {
+  const others = Array.from({ length: MAX_OTHERS + 3 }, (_, i) => ({ terminal: `o${i}` }));
+  const first = pollPlan({ mine: [], others, tick: 0 }).map((p) => p.terminal);
+  const second = pollPlan({ mine: [], others, tick: OTHERS_EVERY }).map((p) => p.terminal);
+  assert.equal(first.length, MAX_OTHERS);
+  assert.equal(second.length, MAX_OTHERS);
+  assert.deepEqual(first.slice(0, 2), ["o0", "o1"]);
+  assert.deepEqual(second.slice(0, 3), [`o${MAX_OTHERS}`, `o${MAX_OTHERS + 1}`, `o${MAX_OTHERS + 2}`]);
+  assert.equal(new Set([...first, ...second]).size, others.length);
 });
