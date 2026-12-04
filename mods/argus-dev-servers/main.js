@@ -16,7 +16,7 @@ import { createModSwitch, offToast } from "./mod-switch.js";
 import { openInBrowser } from "./pane.js";
 import { iconResolver, probeIcons } from "./icons.js";
 import { SERVERS_KEY, healthColor, healthTip, sameSummary, serversSummary } from "./space-servers.js";
-import { baseLabel, findProject, findUrl, healthOf, labelEntries, localWatchPanes, pollPlan, OTHERS_MS, mergeUrls, ownsPane, portTarget, rowsHeight, shellIdle, shellQuote, sidebarNarrow, stripAnsi, parseJson, withTimeout, isTimeout, pendingState, PENDING_MS } from "./dev.js";
+import { baseLabel, findProject, findUrl, healthOf, runningSince, labelEntries, localWatchPanes, pollPlan, OTHERS_MS, mergeUrls, ownsPane, portTarget, rowsHeight, shellIdle, shellQuote, sidebarNarrow, stripAnsi, parseJson, withTimeout, isTimeout, pendingState, PENDING_MS } from "./dev.js";
 
 const MOD = "argus-dev-servers";
 const TITLE = "Dev servers";
@@ -250,9 +250,10 @@ export default class DevServers extends View {
             const url = findUrl(text) ?? prev.url ?? storedUrl(w.terminal);
             const idle = info?.code === 0 && shellIdle(parseJson(info.stdout));
             const answered = url && !idle ? await answers(url) : false;
-            // A new server, or one that ran again after it stopped, starts its grace period now.
-            const since = prev.since !== undefined && prev.health !== "stopped" ? prev.since : Date.now();
-            const health = healthOf({ text, url, answered, idle, age: Date.now() - since });
+            // A new server, or one that runs again after it stopped, starts its grace period now.
+            const now = Date.now();
+            const since = runningSince(prev.since, idle, now);
+            const health = healthOf({ text, url, answered, idle, age: since === undefined ? 0 : now - since });
             if (url) found[w.terminal] = url;
             if (this.settlePending(w.terminal, info?.code === 0 ? idle : null, findUrl(text))) changed = true;
             if (prev.url !== url || prev.health !== health || prev.since !== since) {

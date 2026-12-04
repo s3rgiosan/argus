@@ -344,6 +344,19 @@ export function shellIdle(info) {
 export const GRACE_MS = 20_000;
 
 /**
+ * When a watcher's server started, as far as the polls know: none while its shell is
+ * idle, else the earlier start time, else `now` for the first running read.
+ * @param {number | undefined} since The start time stored before.
+ * @param {boolean} idle The shell is back at its prompt.
+ * @param {number} now
+ * @returns {number | undefined}
+ */
+export function runningSince(since, idle, now) {
+  if (idle) return undefined;
+  return since ?? now;
+}
+
+/**
  * The health: `stopped` when the shell is idle, `ok` when the URL answers, `down` when
  * it does not, `error` when the last 15 lines show an error before any URL. Else
  * `starting`, which becomes `nopage` once the server has run for `GRACE_MS`.

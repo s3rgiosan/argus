@@ -22,6 +22,7 @@ import {
   mergeUrls,
   healthOf,
   GRACE_MS,
+  runningSince,
   shellIdle,
   stripAnsi,
   withTimeout,
@@ -422,4 +423,14 @@ test("pollPlan keeps the cursor when the others are not due, so no watcher misse
   assert.equal(pollPlan({ mine: [], others, due: true, cursor: 5 }).watchers[0].terminal, "o5");
   // A cursor past a list that shrank starts again inside it.
   assert.equal(pollPlan({ mine: [], others, due: true, cursor: 40 }).watchers[0].terminal, `o${40 % others.length}`);
+});
+
+test("runningSince: no start time while the shell is idle, then the first running read starts it", () => {
+  assert.equal(runningSince(undefined, true, 1000), undefined);
+  assert.equal(runningSince(500, true, 1000), undefined);
+  assert.equal(runningSince(undefined, false, 1000), 1000);
+  assert.equal(runningSince(500, false, 1000), 500);
+  // A stopped server reads the same on each poll, so its live entry does not change.
+  const first = runningSince(undefined, true, 1000);
+  assert.equal(runningSince(first, true, 6000), first);
 });
