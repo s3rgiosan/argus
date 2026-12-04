@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `argus-dev-servers`: a block at the bottom of the sidebar with one row per dev script of the focused project. It finds scripts in `package.json` (with npm, pnpm, yarn or bun), `deno.json`, `composer.json`, a Makefile, a justfile, Rails' `bin/dev` and Django's `manage.py`. A row starts the script in a `watch: <folder>` pane below the focused terminal, stops and restarts it, shows a dot for whether its URL answers, and opens that URL. "Open dev URL…" in the command palette lists the URLs of every running server. The Argus layout places the block above the sidebar footer when the mod is installed.
 - A "Folder in pane headers" switch in Settings › Look for the Argus layout. Off, the pane headers leave out the folder and git branch.
 - A "Branch in space rows" switch in Settings › Look for the Argus layout. On, the sidebar shows the repo and git branch after each space's name again. It is off by default, as before.
 - A new mod, `argus-space-style`, sets the color and the emoji icon of a space from the command palette ("Space color and emoji…"). It offers Herdr's 6 theme colors, 12 more colors, a `#rrggbb` field and Automatic, and an emoji picker with search and categories. The color goes to Herdr's own space colors, so every Herdr sidebar and the space picker show it. The emoji is kept apart from the space's name, in the shared value `argus-space-style.emojis`, for a sidebar to draw as the space's icon.

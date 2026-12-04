@@ -1,0 +1,13 @@
+{
+  "place": "none",
+  "title": "Dev servers",
+  "overlay": { "width": 420, "height": 240 },
+  "palette": [
+    {
+      "title": "Open dev URL…",
+      "command": "mod.open",
+      "args": { "name": "argus-dev-servers" },
+      "words": "server localhost watcher dev url"
+    }
+  ]
+}

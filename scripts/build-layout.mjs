@@ -125,6 +125,7 @@ try {
   layout = buildLayout(main, panels, {
     stayAwake: existsSync(join(modsDir, "argus-stay-awake", "main.js")),
     jobs: existsSync(join(modsDir, "argus-jobs", "main.js")),
+    devServers: existsSync(join(modsDir, "argus-dev-servers", "main.js")),
     display: settings.display,
   });
 } catch (error) {

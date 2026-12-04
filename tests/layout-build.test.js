@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildLayout, panelsFromManifests, STAY_AWAKE_WIDTH, JOBS_ENGINE_ID, ArgusBlocksError } from "../scripts/layout-build.mjs";
+import { buildLayout, panelsFromManifests, STAY_AWAKE_WIDTH, JOBS_ENGINE_ID, DEV_SERVERS_ID, ArgusBlocksError } from "../scripts/layout-build.mjs";
 import { toolbarWidthFor } from "../scripts/toolbar-seed.mjs";
 
 const main = () => ({
@@ -310,4 +310,42 @@ test("an option that shows, hides or sizes Herdr's panel changes only the look o
   const out = buildLayout(main, panels);
   assert.deepEqual(out.options.pane_gaps.set["8"]["argus-panel"], { padding: 0 });
   assert.equal("argus-panel" in out.options.space_marks.set.letter, false);
+});
+
+const sidebarMain = () => {
+  const out = sheetMain();
+  out.children.unshift({
+    id: "sidebar",
+    type: "column",
+    size: { px: 268 },
+    children: [
+      { id: "sidebar-top", type: "block", size: { px: 46 }, content: { mod: "sheet-side", props: { part: "top" } } },
+      { id: "sidebar-lists", type: "column", children: [] },
+      { id: "sidebar-footer", type: "block", size: { px: 32 }, content: { mod: "sheet-side", props: { part: "foot" } } },
+    ],
+  });
+  return out;
+};
+
+test("buildLayout puts the dev servers block above the sidebar footer only when devServers is true", () => {
+  assert.equal(find(buildLayout(sidebarMain(), panels), DEV_SERVERS_ID), null);
+  const out = buildLayout(sidebarMain(), panels, { devServers: true });
+  assert.deepEqual(find(out, "sidebar").children.map((c) => c.id), ["sidebar-top", "sidebar-lists", "argus-dev-servers", "sidebar-footer"]);
+  assert.deepEqual(find(out, DEV_SERVERS_ID), { id: "argus-dev-servers", type: "block", size: { px: 0 }, min: 0, content: { mod: "argus-dev-servers", props: { part: "sidebar" } } });
+});
+
+test("buildLayout puts the dev servers block last in the sidebar when it has no footer", () => {
+  const out = buildLayout(main(), panels, { devServers: true });
+  assert.deepEqual(find(out, "sidebar").children.map((c) => c.id), ["spaces", "argus-dev-servers"]);
+});
+
+test("buildLayout leaves out the dev servers block when the layout has no sidebar column", () => {
+  const out = buildLayout(sheetMain(), panels, { devServers: true });
+  assert.equal(find(out, DEV_SERVERS_ID), null);
+});
+
+test("buildLayout refuses a main layout that already has argus-dev-servers", () => {
+  const out = sidebarMain();
+  out.children[0].children.push({ id: DEV_SERVERS_ID, type: "block" });
+  assert.throws(() => buildLayout(out, panels), ArgusBlocksError);
 });
