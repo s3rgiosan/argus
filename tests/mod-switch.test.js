@@ -200,6 +200,74 @@ test("the toolbar's first read hides a panel that shows a turned-off mod", async
   sw.stop();
 });
 
+test("createModSwitch keeps the last list for text that gives no list", async () => {
+  const host = fakeHost('{"mods":{"disabled":["argus-tsk","argus-agents"]}}', undefined);
+  const sw = createModSwitch("argus-tsk", host);
+  sw.follow(fakeCx());
+  await settle();
+  assert.deepEqual(sw.disabled, ["argus-tsk", "argus-agents"]);
+  for (const broken of ['{"mods":{"disabled":["argus-tsk"', "[]", '{"mods":[]}', '{"mods":{"disabled":"argus-tsk"}}', '{"mods":{"off":[]}}']) {
+    host.text = broken;
+    host.watches.at(-1).settle([FILE]);
+    await settle();
+    assert.deepEqual(sw.disabled, ["argus-tsk", "argus-agents"], broken);
+    assert.equal(sw.off, true, broken);
+  }
+  // A bad name inside the list still applies the valid names.
+  host.text = '{"mods":{"disabled":["argus-example","argus-tsk"]}}';
+  host.watches.at(-1).settle([FILE]);
+  await settle();
+  assert.deepEqual(sw.disabled, ["argus-tsk"]);
+  sw.stop();
+});
+
+test("createModSwitch: a file that is blank for a moment keeps the list; one that stays missing turns every mod on", async () => {
+  const host = fakeHost('{"mods":{"disabled":["argus-tsk"]}}', undefined);
+  let reads = 0;
+  const read = host.readTextFile;
+  host.readTextFile = async (path) => {
+    reads += 1;
+    const now = await read(path);
+    // A save that leaves the file blank for one read only.
+    if (host.blankOnce) {
+      host.blankOnce = false;
+      return "";
+    }
+    return now;
+  };
+  const sw = createModSwitch("argus-tsk", host);
+  sw.follow(fakeCx());
+  await settle();
+  assert.equal(sw.off, true);
+
+  host.blankOnce = true;
+  host.text = '{"mods":{"disabled":["argus-tsk"]},"toolbar":{}}';
+  const before = reads;
+  host.watches.at(-1).settle([FILE]);
+  await settle();
+  assert.equal(reads, before + 2);
+  assert.equal(sw.off, true);
+
+  host.text = null;
+  host.watches.at(-1).settle([FILE]);
+  await settle();
+  await settle();
+  assert.equal(sw.off, false);
+  assert.deepEqual(sw.disabled, []);
+  sw.stop();
+});
+
+test("createModSwitch: a missing file at the start turns every mod on after the second read", async () => {
+  const host = fakeHost(null, ["argus-tsk"]);
+  const sw = createModSwitch("argus-tsk", host);
+  assert.equal(sw.off, true);
+  sw.follow(fakeCx());
+  await settle();
+  await settle();
+  assert.equal(sw.off, false);
+  sw.stop();
+});
+
 test("createModSwitch keeps the last state when the file cannot be read", async () => {
   const host = fakeHost(null, ["argus-tsk"]);
   host.readTextFile = async () => {

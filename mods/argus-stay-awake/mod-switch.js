@@ -10,6 +10,8 @@ export const DISABLED_KEY = "argus.mods.disabled";
 export const SETTLE_MS = 300;
 /** How long to wait between reads when the folder watch is not available. */
 export const POLL_MS = 5000;
+/** How long to wait before a second read of a missing or blank file. */
+export const MISSING_MS = 1000;
 
 const FILE = "argus.json";
 
@@ -152,7 +154,9 @@ function findBlock(node, id) {
  * `follow` reads `argus.json` and watches Herdr's app folder. When the list
  * changes it writes the shared state (only when it differs), calls `list`, then
  * calls `off` when this mod turned off or on, then re-renders the copy. The
- * first read of the file also calls `list` when the list did not change.
+ * first read of the file also calls `list` when the list did not change. Text that
+ * gives no list keeps the last one, and a missing or blank file turns every mod on
+ * only when a second read a moment later finds it missing too.
  *
  * @param {string} name The mod folder name.
  * @param {SwitchHost} host The Herdr functions.
@@ -164,6 +168,10 @@ export function createModSwitch(name, host) {
   /** @type {(Promise<string[]> & { cancel(): void }) | null} */
   let watch = null;
   let stopped = false;
+  // True once a read gave a list, so the next read is not the first.
+  let applied = false;
+  // True after one read found no file or a blank one; a second such read turns every mod on.
+  let missing = false;
 
   // The first read calls `list` even when the list did not change, because the list from shared state
   // may already hold a mod whose panel is open from before.
@@ -181,18 +189,32 @@ export function createModSwitch(name, host) {
     cx.notify();
   };
 
+  /**
+   * Reads the file and applies its list. Returns true when the file was missing or blank for
+   * the first time: the follower reads again after `MISSING_MS`, because a save can leave the
+   * file empty for a moment. A file that cannot be read, or text that gives no list
+   * (`readable` false), keeps the last list.
+   */
   const read = async (cx, dir, handlers) => {
     let now;
     try {
       now = await host.readTextFile(`${dir}/${FILE}`);
     } catch {
-      // The file cannot be read now: keep the last state.
-      return;
+      return false;
     }
-    if (stopped || now === text) return;
-    const first = text === undefined;
+    if (stopped || now === text) return false;
+    const blank = now === null || now.trim() === "";
+    if (blank && !missing) {
+      missing = true;
+      return true;
+    }
+    missing = false;
     text = now;
-    apply(cx, modSwitches(now).disabled, handlers, first);
+    const first = !applied;
+    applied = true;
+    const parsed = modSwitches(now);
+    apply(cx, parsed.readable ? parsed.disabled : disabled, handlers, first);
+    return false;
   };
 
   return {
@@ -200,7 +222,7 @@ export function createModSwitch(name, host) {
     get off() {
       return disabled.includes(name);
     },
-    /** The turned-off mods, in the order of `SWITCHABLE_MODS`. */
+    /** The turned-off mods, as the file or the shared state lists them. */
     get disabled() {
       return disabled;
     },
@@ -221,7 +243,12 @@ export function createModSwitch(name, host) {
           } catch {
             watch = null;
           }
-          await read(cx, dir, handlers);
+          if (await read(cx, dir, handlers)) {
+            watch?.cancel();
+            watch = null;
+            await cx.sleep(MISSING_MS);
+            continue;
+          }
           let wait = POLL_MS;
           try {
             if (watch) wait = waitAfter(await watch, dir, FILE);

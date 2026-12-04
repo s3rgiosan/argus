@@ -158,18 +158,18 @@ test("checkArgusFile reports a parent setting of the wrong type", () => {
 });
 
 test("modSwitches: a missing file, key or list turns no mod off", () => {
-  assert.deepEqual(modSwitches(null), { disabled: [], error: null });
-  assert.deepEqual(modSwitches(""), { disabled: [], error: null });
-  assert.deepEqual(modSwitches("[]"), { disabled: [], error: null });
-  assert.deepEqual(modSwitches('{"toolbar":{}}'), { disabled: [], error: null });
-  assert.deepEqual(modSwitches('{"mods":{}}'), { disabled: [], error: null });
-  assert.deepEqual(modSwitches('{"mods":null}'), { disabled: [], error: null });
-  assert.deepEqual(modSwitches('{"mods":{"disabled":[]}}'), { disabled: [], error: null });
+  assert.deepEqual(modSwitches(null), { disabled: [], error: null, readable: true });
+  assert.deepEqual(modSwitches(""), { disabled: [], error: null, readable: true });
+  assert.deepEqual(modSwitches("[]"), { disabled: [], error: null, readable: false });
+  assert.deepEqual(modSwitches('{"toolbar":{}}'), { disabled: [], error: null, readable: true });
+  assert.deepEqual(modSwitches('{"mods":{}}'), { disabled: [], error: null, readable: true });
+  assert.deepEqual(modSwitches('{"mods":null}'), { disabled: [], error: null, readable: true });
+  assert.deepEqual(modSwitches('{"mods":{"disabled":[]}}'), { disabled: [], error: null, readable: true });
 });
 
 test("modSwitches reads the turned-off mods in file order, once each", () => {
   const read = modSwitches('{"mods":{"disabled":["argus-tsk","argus-stay-awake","argus-tsk"]}}');
-  assert.deepEqual(read, { disabled: ["argus-tsk", "argus-stay-awake"], error: null });
+  assert.deepEqual(read, { disabled: ["argus-tsk", "argus-stay-awake"], error: null, readable: true });
 });
 
 test("modSwitches: every switchable mod is an Argus mod and none is always on", () => {
@@ -198,11 +198,12 @@ test("checkArgusFile refuses a name that is not an Argus mod, so Save refuses it
 });
 
 test("modSwitches refuses values of the wrong type", () => {
-  assert.deepEqual(modSwitches('{"mods":[]}'), { disabled: [], error: "mods is not an object" });
-  assert.deepEqual(modSwitches('{"mods":{"disabled":"argus-tsk"}}'), { disabled: [], error: "mods.disabled is not a list" });
-  assert.deepEqual(modSwitches('{"mods":{"disabled":[5,"argus-tsk"]}}'), { disabled: ["argus-tsk"], error: "mods.disabled[0] is not text" });
-  assert.deepEqual(modSwitches('{"mods":{"off":[]}}'), { disabled: [], error: "mods has an unknown key off" });
+  assert.deepEqual(modSwitches('{"mods":[]}'), { disabled: [], error: "mods is not an object", readable: false });
+  assert.deepEqual(modSwitches('{"mods":{"disabled":"argus-tsk"}}'), { disabled: [], error: "mods.disabled is not a list", readable: false });
+  assert.deepEqual(modSwitches('{"mods":{"disabled":[5,"argus-tsk"]}}'), { disabled: ["argus-tsk"], error: "mods.disabled[0] is not text", readable: true });
+  assert.deepEqual(modSwitches('{"mods":{"off":[]}}'), { disabled: [], error: "mods has an unknown key off", readable: false });
   assert.match(String(modSwitches("{").error), /^argus\.json is not valid JSON/);
+  assert.equal(modSwitches("{").readable, false);
 });
 
 test("checkArgusFile reports a bad mods.disabled", () => {

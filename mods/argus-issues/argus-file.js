@@ -360,28 +360,34 @@ const MODS_KEYS = ["disabled"];
  * `SWITCHABLE_MODS` in file order, once each, even when `error` names a problem.
  * A name that is not an Argus mod, or one of `ALWAYS_ON`, is left out with an `error`.
  * A value of the wrong type gives no names and an `error`.
+ * `readable` is false when the text cannot give a list at all: it is not JSON, not an
+ * object, or `mods` or `mods.disabled` has the wrong type, or `mods` has an unknown key.
+ * A mod that follows the file then keeps the list it had, so a half-written file turns
+ * nothing back on.
  *
  * @param {string|null|undefined} text
- * @returns {{disabled: string[], error: string|null}}
+ * @returns {{disabled: string[], error: string|null, readable: boolean}}
  */
 export function modSwitches(text) {
-  const none = { disabled: [], error: null };
+  const none = { disabled: [], error: null, readable: true };
+  const broken = (error) => ({ disabled: [], error, readable: false });
   if (text === null || text === undefined || text.trim() === "") return none;
   let data;
   try {
     data = JSON.parse(text);
   } catch (error) {
-    return { ...none, error: `argus.json is not valid JSON (${error instanceof Error ? error.message : String(error)})` };
+    return broken(`argus.json is not valid JSON (${error instanceof Error ? error.message : String(error)})`);
   }
-  if (!isObject(data)) return none;
+  // The toolbar's check reports a file that is not an object.
+  if (!isObject(data)) return broken(null);
   const mods = data.mods;
   if (mods === undefined || mods === null) return none;
-  if (!isObject(mods)) return { ...none, error: "mods is not an object" };
+  if (!isObject(mods)) return broken("mods is not an object");
   const extra = unknownKey(mods, MODS_KEYS);
-  if (extra !== undefined) return { ...none, error: `mods has an unknown key ${extra}` };
+  if (extra !== undefined) return broken(`mods has an unknown key ${extra}`);
   const raw = mods.disabled;
   if (raw === undefined || raw === null) return none;
-  if (!Array.isArray(raw)) return { ...none, error: "mods.disabled is not a list" };
+  if (!Array.isArray(raw)) return broken("mods.disabled is not a list");
   const disabled = [];
   let error = null;
   for (const [index, entry] of raw.entries()) {
@@ -391,7 +397,7 @@ export function modSwitches(text) {
     else if (!SWITCHABLE_MODS.includes(entry)) error ??= `${name} is ${JSON.stringify(entry)}, which is not an Argus mod. mods.disabled takes Argus mod names only.`;
     else if (!disabled.includes(entry)) disabled.push(entry);
   }
-  return { disabled, error };
+  return { disabled, error, readable: true };
 }
 
 /**
