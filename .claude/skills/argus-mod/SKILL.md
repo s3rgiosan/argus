@@ -17,29 +17,32 @@ Argus is a set of mods for the Herdr desktop app. Every mod must work like part 
 ## Herdr API rules
 
 - Never start work from `render`: no `exec`, timers, watches, `setShared`, or `InputState`/`TextareaState`. Create input states only in `init`, event handlers, timers or spawned tasks.
-- Herdr gives a mod no callback when shared state changes. When a shared-state change must start a read or write, `render` may start one `cx.spawn`, guarded by `!checking()` and a key check so it runs once per change. The spawn body starts with `await cx.sleep(0)`.
-- In Herdr app 0.1.16, `cx.spawn` ran its body at once. Start every spawned body with `await cx.sleep(0)`.
+- Herdr gives a mod no callback when shared state changes. When a shared-state change must start a read or write, `render` may start one `cx.spawn`, guarded by `!checking()` and a key check so it runs once per change. Start every spawned body with `await cx.sleep(0)`, because a spawn can run its body at once (Herdr app 0.1.16 did).
 - Never keep a `cx` for later. Use the `cx` that each handler or timer receives.
 - Read props with `props()` from `"herdr"`.
 - Take every color from `theme()`. Never write a literal color.
 - `setShared` re-renders every mod. Write a shared key once per change, not in a loop.
-- `exec(command, args, { cwd, timeout })` has no stdin and no env option. To set an environment variable, put `env NAME=value` in argv. The timeout cap is 600,000 ms, and the output cap is 8 MiB.
+- `exec(command, args, { cwd, on, timeout })` has no stdin and no env option. To set an environment variable, put `env NAME=value` in argv. `on` runs the command on another machine (a space's `machine`) through herdr-core, and defaults to this computer. The timeout cap is 600,000 ms, and the output cap is 8 MiB.
 - `close(cx)` gets at most 250 ms. An `exec` that already started keeps running after close.
 - Guard side effects with `checking()`, because `herdr-app check` runs the mod.
 - `herdr-app check <mod dir>` renders only the first state. It does not test clicks, popups or later states.
 - Herdr app 0.1.16 does not load a symlinked mod folder. `scripts/install.sh` copies the files.
-- `herdr` in `package.json` is the oldest Herdr app that Argus supports, and `install.sh` refuses an older one. A change that needs a newer Herdr API raises it and the README requirement line together. A test keeps the two equal.
-- Herdr replaces its shipped layouts on start and does not let mods edit them. Never edit Herdr's shipped mods or layouts. Argus builds its own layout with `node scripts/build-layout.mjs`; rebuild it after a Herdr update (`sh scripts/update.sh` runs it). For the review of a Herdr update, use `.claude/skills/argus-herdr-update/SKILL.md`. A copy of a shipped mod is allowed only when that script writes it again from the shipped files on every run, as `build-layout.mjs` does with the patches in `scripts/pane-header.mjs`, `scripts/sidebar.mjs`, `scripts/agent-list.mjs`, `scripts/tab-row.mjs`, `scripts/space-style.mjs` and `scripts/sheet-copies.mjs` for `argus-sheet-side`, `argus-sheet-tabs` and `argus-sheet-pane` (Herdr's main layout since 0.1.19) and for `argus-spaces`, `argus-agent-list`, `argus-tabs` and `argus-pane` (Herdr's older mods), and the script keeps the shipped mod when its patch no longer applies. A copy gets the `lib/` files that its hooks import from `build-layout.mjs`, not from `install.sh` or `sync-lib.mjs`.
+- `herdr` in `package.json` is the oldest Herdr app that Argus supports, and `install.sh` refuses an older one when `node` is on `PATH` and `herdr-app --version` gives a readable version. A change that needs a newer Herdr API raises it and the README requirement line together. A test keeps the two equal.
+- Herdr replaces its shipped layouts on start and does not let mods edit them. Never edit Herdr's shipped mods or layouts.
+- Argus builds its own layout with `node scripts/build-layout.mjs`; rebuild it after a Herdr update (`sh scripts/update.sh` runs it). For the review of a Herdr update, use `.claude/skills/argus-herdr-update/SKILL.md`.
+- A copy of a shipped mod is allowed only when that script writes it again from the shipped files on every run, as `build-layout.mjs` does with the patches in `scripts/pane-header.mjs`, `scripts/sidebar.mjs`, `scripts/agent-list.mjs`, `scripts/tab-row.mjs`, `scripts/space-style.mjs` and `scripts/sheet-copies.mjs` for `argus-sheet-side`, `argus-sheet-tabs` and `argus-sheet-pane` (Herdr's main layout since 0.1.19).
+- The script keeps the shipped mod when its patch no longer applies.
+- A copy gets the `lib/` files that its hooks import from `build-layout.mjs`, not from `install.sh` or `sync-lib.mjs`.
 - `readTextFile` reads at most 1 MiB and gives null when the file is missing.
 - Keep data for one copy in the instance and data for all copies in shared state, because a mod can have several copies open.
 - A mod imports only files in its own folder. This is why `lib/` is copied into each mod.
-- In Herdr app 0.1.16, `localeCompare` sorted names case-sensitively. Sort names with `compareNames` from `lib/follow.js`.
+- Sort names with `compareNames` from `lib/follow.js`, not `localeCompare`. In Herdr app 0.1.16, `localeCompare` sorted names case-sensitively.
 - Esc closes the top popup without a call from the mod.
 
 ## Match Herdr's UI
 
 - Use the building blocks that `lib/ui.js` exports, because they copy Herdr's values. Read the file for the current list. It has settings fields (`commandField`, `forgeCommandFields`, `intervalPicker`), popup menus (`menuPopup` with `menuHeight` from `lib/menu.js`), board rows (`twoLineRow`) and pane parts (`paneHead`, `foldTitle`, `markdown`). Do not draw a second version of a control that `lib/ui.js` already has.
-- A mod that opens as a window with `mod.open` declares a `palette` entry in its `mod.json` (Herdr 0.1.18), so people open it from the command palette. Do not ask people to bind a key.
+- A mod that opens as a window with `mod.open` declares a `palette` entry in its `mod.json` so people open it from the command palette. Do not ask people to bind a key.
 - `lib/pane.js` opens a mod's pane (`openModPane`), sets its title with the selection (`setTitle`) and from a render (`shareTitle`), opens links with `cx.open_url` (`openInBrowser`) and makes text inputs that track focus (`createInputs`).
 - When Herdr has a control that `lib/ui.js` does not have, copy Herdr's values from its mod into a new block in `lib/ui.js`. Name the Herdr file and line in your report, not in the code comment.
 - Section titles use sentence case, for example "Ready to merge".
@@ -55,7 +58,7 @@ Argus is a set of mods for the Herdr desktop app. Every mod must work like part 
 
 - Before you write a helper, a parser, a CLI call or a control, look in `lib/`. Use the `lib/` module when it does the job. Extend it when it almost does. When a second mod needs code that one mod has, move that code to `lib/` and import it from both. Never copy a file or a function from one mod into another.
 - Shared code lives in `lib/`. `node scripts/sync-lib.mjs` copies each `lib/` file into the mods that import it, and the lib files that those files import. Run `node scripts/sync-lib.mjs --check` before every commit. Edit the `lib/` file, never the copy in a mod.
-- A forge board (GitHub and GitLab) builds on `lib/forge-cli.js`, `lib/forge-settings.js`, `lib/forge-runner.js`, `lib/forge-board.js`, `lib/board-sync.js` and `lib/remote.js`. Worktrees come from `lib/worktree.js` and `lib/worktree-runner.js`.
+- A forge board (GitHub and GitLab) builds on `lib/forge-cli.js`, `lib/forge-settings.js`, `lib/forge-runner.js`, `lib/forge-board.js`, `lib/board-sync.js`, `lib/remote.js`, `lib/pool.js`, `lib/filter-watch.js` and `lib/layout-tree.js`. Worktrees come from `lib/worktree.js` and `lib/worktree-runner.js`.
 - Run each shared CLI read through `lib/gate.js` and `lib/sync.js`, so several copies run one read.
 - Do not commit `gpui-kit.d.ts` or `jsconfig.json` in a mod folder.
 - Put logic in pure modules without Herdr imports, and test them with `node --test` (`npm test`). Write the test first and watch it fail.
@@ -82,7 +85,9 @@ Argus is a set of mods for the Herdr desktop app. Every mod must work like part 
 
 ## Commits and releases
 
-- Conventional Commits with the mod name as the scope, for example `fix(argus-tsk): …`. Add no trailers and no attribution lines.
+- Conventional Commits with the mod name as the scope, for example `fix(argus-tsk): …`. The type is one of `feat`, `fix`, `docs`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`, `style` and `revert`.
+- Add no trailers and no attribution lines. `check-commits.mjs` rejects a last paragraph of trailer lines (`Key: value` where the key has a dash, or is `Fixes`, `Closes`, `Resolves`, `Refs`, `See-also` or `Cc`) and any line with `Co-authored-by:`, `Claude-Session:`, `claude.ai/code` or `generated with`.
+- Subjects that start with `Merge `, `Revert "`, `fixup! `, `squash! ` or `amend! ` pass the check.
 - The scope is a mod name, or `lib`, `scripts`, `tests` or `skill` for a change outside one mod. A commit that changes no single area has no scope, for example `docs: …`.
 - Turn on the commit check once per clone with `git config core.hooksPath .githooks`. Worktrees share it. Before you hand off a branch, run `node scripts/check-commits.mjs`, which checks `main..HEAD`.
 - A brief for another agent links this file for the commit rules. It does not restate them.
