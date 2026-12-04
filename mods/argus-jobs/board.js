@@ -136,7 +136,7 @@ export function queueAction(value, action) {
   return [...readActions(value), action];
 }
 
-const ACTIONS = { send, pause, resume, markDone };
+const ACTIONS = { send, pause, resume };
 
 // The agents of a job's steps, to end them. A starting step has no terminal yet, but its agent can run, so the runner finds it by its labels.
 const terminalsOf = (job, ids) =>
@@ -146,7 +146,7 @@ const terminalsOf = (job, ids) =>
 
 /**
  * Applies one action of the person to the jobs. Returns the terminals to end (Stop job and Clean up end every agent of the job;
- * Retry step ends the step's old agent) and the job that Clean up removes; the engine ends the terminals first.
+ * Retry step and Mark done end the step's agent) and the job that Clean up removes; the engine ends the terminals first.
  * @param {Record<string, Job>} jobs
  * @param {Action} action
  * @param {number} now
@@ -170,6 +170,11 @@ export function applyAction(jobs, action, now, fresh) {
     }
     case "retry": {
       const next = retry(job, action.step, now);
+      if (next === job) return none;
+      return { ...none, jobs: { ...jobs, [job.id]: next }, kill: terminalsOf(job, [action.step]) };
+    }
+    case "markDone": {
+      const next = markDone(job, action.step, now);
       if (next === job) return none;
       return { ...none, jobs: { ...jobs, [job.id]: next }, kill: terminalsOf(job, [action.step]) };
     }

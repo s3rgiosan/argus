@@ -2,7 +2,7 @@
 // names the new tabs and starts the steps that can start. Every Herdr call comes in through `io`,
 // so Node can test the order of the work.
 
-import { normalizeJobs, observe, readFailed, settle, startable } from "./job.js";
+import { isTooBigError, normalizeJobs, observe, readFailed, settle, startable, TOO_BIG } from "./job.js";
 import { newId, pendingNames, seenFor } from "./launch.js";
 import { applyAction, readActions } from "./board.js";
 import { holdsLock, lockNeedsRenewal, releasedLock, shouldFetch, takeLock } from "./sync.js";
@@ -226,7 +226,7 @@ export function createEngine(io) {
             const text = await engine.runner.readResult(job, read.step);
             job = settle(job, read.step, text, read.gone, io.now());
           } catch (error) {
-            job = readFailed(job, read.step, `Could not read the result (${message(error)})`, io.now());
+            job = readFailed(job, read.step, isTooBigError(error) ? TOO_BIG : `Could not read the result (${message(error)})`, io.now());
           }
         }
         jobs[id] = job;
