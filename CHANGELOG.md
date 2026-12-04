@@ -11,6 +11,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - A "Folder in pane headers" switch in Settings › Look for the Argus layout. Off, the pane headers leave out the folder and git branch.
 - A "Branch in space rows" switch in Settings › Look for the Argus layout. On, the sidebar shows the repo and git branch after each space's name again. It is off by default, as before.
+- A new mod, `argus-space-style`, sets the color and the emoji icon of a space from the command palette ("Space color and emoji…"). It offers Herdr's 6 theme colors, 12 more colors, a `#rrggbb` field and Automatic, and an emoji picker with search and categories. The color goes to Herdr's own space colors, so every Herdr sidebar and the space picker show it. The emoji is kept apart from the space's name, in the shared value `argus-space-style.emojis`, for a sidebar to draw as the space's icon.
+- In the Argus layout, with letter marks, the sidebar draws a space's emoji as its mark, and the space menu has "Color and emoji…" in the place of Herdr's Color item. The item opens the Space style popup for that space. `build-layout.mjs` adds these hooks to `argus-sheet-side` when `argus-space-style` is installed.
+- With `argus-space-style`, Settings › Look › Space marks in the Argus layout reads "Letter or icon" for letter marks. In that mode the popup also offers No color, which draws the mark with no fill and keeps Herdr's color for color marks. With color marks, the space menu's item reads "Color" and the popup shows only the colors.
 
 ### Changed
 

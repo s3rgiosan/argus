@@ -19,6 +19,7 @@ import * as paneHeader from "./pane-header.mjs";
 import * as sidebar from "./sidebar.mjs";
 import * as agentList from "./agent-list.mjs";
 import * as tabRow from "./tab-row.mjs";
+import * as spaceStyle from "./space-style.mjs";
 
 const REPO_URL = "https://github.com/herdrdev/herdr-app.git";
 
@@ -117,6 +118,8 @@ const SHEET_PATCHES = [
   { name: "argus-sheet-side (patchSidebarSwitch)", file: "defaults/mods/sheet-side/spaces.js", apply: sidebar.patchSidebarSwitch },
   { name: "argus-sheet-side groups (patchSidebarSwitch + addSheetGroups)", file: "defaults/mods/sheet-side/spaces.js", apply: (source) => sidebar.addSheetGroups(sidebar.patchSidebarSwitch(source), "argus-sheet-side") },
   { name: "argus-sheet-side groups (addSheetGroupsMain)", file: "defaults/mods/sheet-side/main.js", apply: (source) => sidebar.addSheetGroupsMain(source) },
+  { name: "argus-sheet-side space style (addStyleMarks)", file: "defaults/mods/sheet-side/spaces.js", apply: (source) => spaceStyle.addStyleMarks(sidebar.addSheetGroups(sidebar.patchSidebarSwitch(source), "argus-sheet-side")) },
+  { name: "argus-sheet-side space style (addStyleMenu)", file: "defaults/mods/sheet-side/menus.js", apply: spaceStyle.addStyleMenu },
   { name: "argus-sheet-side accounts (addSheetAccountHooks)", file: "defaults/mods/sheet-side/agents.js", apply: (source) => agentList.addSheetAccountHooks(source) },
   { name: "argus-sheet-tabs (addTabAccountHooks)", file: "defaults/mods/sheet-tabs/main.js", apply: tabRow.addTabAccountHooks },
   { name: "argus-sheet-pane (patchPaneHeader + addFolderOption)", file: "defaults/mods/sheet-pane/main.js", apply: (source) => paneHeader.addFolderOption(paneHeader.patchPaneHeader(source)) },

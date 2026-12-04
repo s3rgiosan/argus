@@ -26,7 +26,7 @@ Every Herdr release can change the mod API, the main layout and the shipped mods
 ## 3. Review
 
 1. Breaks: each removed or changed signature in the `herdr.d.ts` diff, and each changed rule in the `AGENTS.md` diff. Grep `mods/`, `lib/` and `scripts/` for each one.
-2. Patches: a patch line that is not "applies and parses" comes first. Fix its anchors in `scripts/sidebar.mjs`, `scripts/pane-header.mjs`, `scripts/agent-list.mjs`, `scripts/tab-row.mjs` or `scripts/sheet-copies.mjs`.
+2. Patches: a patch line that is not "applies and parses" comes first. Fix its anchors in `scripts/sidebar.mjs`, `scripts/pane-header.mjs`, `scripts/agent-list.mjs`, `scripts/tab-row.mjs`, `scripts/space-style.mjs` or `scripts/sheet-copies.mjs`.
 3. Copied logic: for each tracked file in the diff, compare the Herdr change with the Argus code that `TRACKED` in `scripts/herdr-diff-lib.mjs` names. When Argus copies more Herdr logic, add it to `TRACKED`.
 4. Core now does it: compare each "New" item in the release notes with the Argus features. Argus code that core replaces can go.
 5. Improvements: each new API or command that a mod can use.
