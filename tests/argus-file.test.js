@@ -188,7 +188,13 @@ test("modSwitches keeps the toolbar and the settings on, with an error", () => {
 test("modSwitches ignores a name that is not an Argus mod, with an error", () => {
   const read = modSwitches('{"mods":{"disabled":["argus-example","argus-tsk"]}}');
   assert.deepEqual(read.disabled, ["argus-tsk"]);
-  assert.equal(read.error, 'mods.disabled[0] is not an Argus mod: "argus-example"');
+  assert.equal(read.error, 'mods.disabled[0] is "argus-example", which is not an Argus mod. mods.disabled takes Argus mod names only.');
+});
+
+test("checkArgusFile refuses a name that is not an Argus mod, so Save refuses it", () => {
+  assert.deepEqual(checkArgusFile('{"mods":{"disabled":["argus-tsk","other-mod"]}}', HOME), [
+    'mods.disabled[1] is "other-mod", which is not an Argus mod. mods.disabled takes Argus mod names only.',
+  ]);
 });
 
 test("modSwitches refuses values of the wrong type", () => {

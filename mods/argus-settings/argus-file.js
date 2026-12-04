@@ -388,7 +388,7 @@ export function modSwitches(text) {
     const name = `mods.disabled[${index}]`;
     if (typeof entry !== "string") error ??= `${name} is not text`;
     else if (ALWAYS_ON.includes(entry)) error ??= `${name} cannot be ${entry}: the toolbar and the settings always stay on.`;
-    else if (!SWITCHABLE_MODS.includes(entry)) error ??= `${name} is not an Argus mod: ${JSON.stringify(entry)}`;
+    else if (!SWITCHABLE_MODS.includes(entry)) error ??= `${name} is ${JSON.stringify(entry)}, which is not an Argus mod. mods.disabled takes Argus mod names only.`;
     else if (!disabled.includes(entry)) disabled.push(entry);
   }
   return { disabled, error };
