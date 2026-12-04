@@ -9,6 +9,7 @@ A block at the bottom of the sidebar that starts, stops and restarts the dev ser
 - The dot is green when the server's port answers and amber when it does not. It is dim while the server starts, and red when the last lines show an error.
 - When a person has an unfinished line in the terminal, Herdr holds the command back. The row shows "Waiting for the terminal…" and does nothing on a click, so the command runs only once. The row clears when the command runs. After two minutes it shows an error: finish or clear the line in the terminal.
 - Stop closes the pane. Restart closes it, waits one second for the port to free up, and starts it again.
+- In the Argus sidebar, a space row ends with a dot when a dev server runs in that space. It has the same colors as the row's dot. With several servers in one space, the dot shows the worst state: red, then amber, then dim, then green. A stopped server shows no dot. The block reads the servers of the focused project every 5 seconds, and the other servers on this computer every 15 seconds, up to 8 at a time.
 - The command palette has "Open dev URL…". It lists the local URLs of every running `watch: …` pane whose server answers, in every space on this computer. With one URL it opens that page at once.
 
 ## Which scripts it finds
@@ -52,4 +53,4 @@ sh scripts/install.sh argus-dev-servers
 node scripts/build-layout.mjs
 ```
 
-The layout script places the block above the footer of Herdr's sidebar when the mod is installed. The mod needs `nc` to check that a server's port answers. It connects without an HTTP request, so the check adds no line to the server's log. macOS `nc` and the OpenBSD `nc` of Debian and Ubuntu work. Other versions, such as Ncat or BusyBox `nc`, may leave the dot amber. Spaces on another machine show no rows, and "Open dev URL…" leaves out their servers.
+The layout script places the block above the footer of Herdr's sidebar when the mod is installed. It also adds the dots to the space rows of the Argus sidebar. Run the layout script again after you install the mod, or the space rows show no dots. The mod needs `nc` to check that a server's port answers. It connects without an HTTP request, so the check adds no line to the server's log. macOS `nc` and the OpenBSD `nc` of Debian and Ubuntu work. Other versions, such as Ncat or BusyBox `nc`, may leave the dot amber. Spaces on another machine show no rows and no dot, and "Open dev URL…" leaves out their servers.
