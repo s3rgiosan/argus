@@ -7,6 +7,7 @@ A block at the bottom of the sidebar that starts, stops and restarts the dev ser
 - A running row shows Stop, a dot, a restart button and, once the server prints a local URL, an open button with the port.
 - When the server stops in its pane, for example after Ctrl-C, the row shows Start again. Start runs the command again in the same pane.
 - The dot is green when the server's port answers and amber when it does not. It is dim while the server starts, and red when the last lines show an error.
+- When a person has an unfinished line in the terminal, Herdr holds the command back. The row shows "Waiting for the terminal…" and does nothing on a click, so the command runs only once. The row clears when the command runs. After two minutes it shows an error: finish or clear the line in the terminal.
 - Stop closes the pane. Restart closes it, waits one second for the port to free up, and starts it again.
 - The command palette has "Open dev URL…". It lists the local URLs of every running `watch: …` pane whose server answers, in every space on this computer. With one URL it opens that page at once.
 
