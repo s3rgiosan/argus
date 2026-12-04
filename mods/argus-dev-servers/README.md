@@ -42,7 +42,7 @@ Inside a linked git worktree, `<folder>` is `<repo>@<folder>`. The terminal also
 
 ## Turn it off
 
-Turn the mod off in the Mods tab of Argus settings, or add `"argus-dev-servers"` to `mods.disabled` in `argus.json`. It turns on the same way. The change takes effect at once, with no layout rebuild. Off, the sidebar block takes no height. The mod stops following the focused project and reading its watchers. Dev servers that run keep running in their panes. Open dev URL… in the command palette shows a toast that says the mod is off, because Herdr lists palette entries from `mod.json`.
+Turn the mod off in the Mods tab of Argus settings, or add `"argus-dev-servers"` to `mods.disabled` in `argus.json`. It turns on the same way. The change takes effect at once, with no layout rebuild. Off, the sidebar block takes no height, and the space rows show no dots. The mod stops following the focused project and reading its watchers. Turned on, it reads every server again at once, and the dots come back. Dev servers that run keep running in their panes. Open dev URL… in the command palette shows a toast that says the mod is off, because Herdr lists palette entries from `mod.json`.
 
 ## Install
 

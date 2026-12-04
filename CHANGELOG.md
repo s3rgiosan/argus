@@ -17,7 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `argus-jobs`: turned off, the Jobs engine starts and moves no step. Agents that run keep running in their tabs.
 - `argus-space-groups` and `argus-space-style`: turned off, the Argus sidebar shows Herdr's plain space list, marks and Color item.
 - `lib/mod-switch.js` reads `mods.disabled` and follows it in each mod copy. `lib/ui.js` has `settingsGroup` and `settingRow`, copied from Herdr's Settings. `createBoardSync` in `lib/board-sync.js` takes a `paused` check.
-- `argus-dev-servers`: in the Argus sidebar, a space row ends with a dot when a dev server runs in that space. The dot has the colors of the dev servers block. With several servers in one space, it shows the worst state: red, then amber, then dim, then blue, then green. The narrow rail shows no dot. `build-layout.mjs` adds the dot only when `argus-dev-servers` is installed.
+- `argus-dev-servers`: in the Argus sidebar, a space row ends with a dot when a dev server runs in that space. The dot has the colors of the dev servers block. With several servers in one space, it shows the worst state: red, then amber, then dim, then blue, then green. The narrow rail shows no dot. `build-layout.mjs` adds the dot only when `argus-dev-servers` is installed. While `argus-dev-servers` is off, the space rows show no dot.
 
 ### Changed
 
