@@ -315,7 +315,7 @@ test("sheet side: with argus-dev-servers the space rows end with the server dot,
   assert.match(spaces, /^import \{ argusServerDot \} from "\.\/space-servers-view\.js";$/m);
   assert.match(spaces, /^\s+\.children\(argusServerDot\(w, t\)\),$/m);
   assert.match(spaces, /argusInit\(this, cx, "argus-sheet-side"\);/);
-  for (const name of ["space-servers-view.js", "space-servers.js", "values.js"]) {
+  for (const name of ["space-servers-view.js", "space-servers.js", "values.js", "mod-switch.js", "argus-file.js", "paths.js"]) {
     assert.equal(copyText(dir, "argus-sheet-side", name), readFileSync(new URL(`../lib/${name}`, import.meta.url), "utf8"), name);
   }
 });
@@ -325,6 +325,7 @@ test("sheet side: without argus-dev-servers the space rows have no server dot", 
   assert.equal(run(dir).status, 0);
   assert.doesNotMatch(copyText(dir, "argus-sheet-side", "spaces.js"), /argusServerDot/);
   assert.equal(existsSync(join(dir, "mods", "argus-sheet-side", "space-servers-view.js")), false);
+  assert.equal(existsSync(join(dir, "mods", "argus-sheet-side", "space-servers.js")), false);
 });
 
 test("sheet side: a space row without its git tail leaves out the server dot only, with a warning", () => {

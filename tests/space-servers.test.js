@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { SERVERS_KEY, healthColor, healthTip, readSummary, sameSummary, spaceHealth, worstHealth } from "../lib/space-servers.js";
+import { SERVERS_KEY, dotsShown, healthColor, healthTip, readSummary, sameSummary, serversSummary, spaceHealth, worstHealth } from "../lib/space-servers.js";
 
 test("SERVERS_KEY starts with the mod that writes it", () => {
   assert.equal(SERVERS_KEY, "argus-dev-servers.spaces");
@@ -74,4 +74,18 @@ test("healthColor takes the dev servers dot colors from the theme", () => {
   assert.equal(healthColor(t, "error"), "red");
   assert.equal(healthColor(t, "nopage"), "blue");
   assert.equal(healthColor(t, "stopped"), "grey");
+});
+
+test("serversSummary is empty while argus-dev-servers is off, so no stale dot stays", () => {
+  const watchers = [{ terminal: "a", tab: "t1" }];
+  const live = { a: { health: "ok" } };
+  assert.deepEqual(serversSummary({ off: false, spaces: SPACES, watchers, live }), { s1: "ok" });
+  assert.deepEqual(serversSummary({ off: true, spaces: SPACES, watchers, live }), {});
+});
+
+test("dotsShown is false while mods.disabled lists argus-dev-servers", () => {
+  assert.equal(dotsShown(undefined), true);
+  assert.equal(dotsShown([]), true);
+  assert.equal(dotsShown(["argus-space-style"]), true);
+  assert.equal(dotsShown(["argus-dev-servers"]), false);
 });

@@ -3,9 +3,22 @@
 // the end of each space row that has a live server. No Herdr imports, so Node can test it.
 
 import { isObject } from "./values.js";
+import { isModOff } from "./mod-switch.js";
+
+/** The mod that writes the summary. */
+const MOD = "argus-dev-servers";
 
 /** Shared: space id -> the state of its worst live dev server. Spaces with none have no entry. */
 export const SERVERS_KEY = "argus-dev-servers.spaces";
+
+/**
+ * True when the space rows show their dev server dots: not while `argus-dev-servers`
+ * is off in `mods.disabled`. The one place that turns the dots on or off.
+ * @param {unknown} disabled `shared(DISABLED_KEY)`.
+ */
+export function dotsShown(disabled) {
+  return !isModOff(disabled, MOD);
+}
 
 /** The states a dot shows, worst first. `nopage`: running with no web page. A stopped server shows no dot. */
 const ORDER = ["error", "down", "starting", "nopage", "ok"];
@@ -56,6 +69,15 @@ export function spaceHealth(spaces, watchers, live) {
     if (worst !== null) out[space] = worst;
   }
   return out;
+}
+
+/**
+ * The summary to store: `spaceHealth`, or an empty one while the mod is off.
+ * @param {{ off: boolean, spaces: Parameters<typeof spaceHealth>[0], watchers: Parameters<typeof spaceHealth>[1], live: Parameters<typeof spaceHealth>[2] }} state
+ * @returns {Record<string, string>}
+ */
+export function serversSummary({ off, spaces, watchers, live }) {
+  return off ? {} : spaceHealth(spaces, watchers, live);
 }
 
 /**

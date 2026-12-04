@@ -15,6 +15,9 @@ export const SERVER_DOT_FILES = {
   "space-servers-view.js": "lib/space-servers-view.js",
   "space-servers.js": "lib/space-servers.js",
   "values.js": "lib/values.js",
+  "mod-switch.js": "lib/mod-switch.js",
+  "argus-file.js": "lib/argus-file.js",
+  "paths.js": "lib/paths.js",
 };
 
 const HERDR_IMPORT = /^import \{[^}]*\} from "herdr";$/;

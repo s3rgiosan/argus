@@ -1,4 +1,5 @@
 import { test } from "node:test";
+import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { SERVER_DOT_FILES, ServerDotError, addServerDots } from "../scripts/space-servers.mjs";
 import { addStyleMarks } from "../scripts/space-style.mjs";
@@ -88,5 +89,20 @@ test("SERVER_DOT_FILES: the view hook and the lib files it imports", () => {
     "space-servers-view.js": "lib/space-servers-view.js",
     "space-servers.js": "lib/space-servers.js",
     "values.js": "lib/values.js",
+    "mod-switch.js": "lib/mod-switch.js",
+    "argus-file.js": "lib/argus-file.js",
+    "paths.js": "lib/paths.js",
   });
+});
+
+test("SERVER_DOT_FILES holds every local file the hook imports, and their imports", () => {
+  const seen = new Set();
+  const visit = (name) => {
+    if (seen.has(name)) return;
+    seen.add(name);
+    const source = readFileSync(new URL(`../lib/${name}`, import.meta.url), "utf8");
+    for (const [, dep] of source.matchAll(/from "\.\/([\w-]+\.js)"/g)) visit(dep);
+  };
+  visit("space-servers-view.js");
+  assert.deepEqual([...seen].sort(), Object.keys(SERVER_DOT_FILES).sort());
 });

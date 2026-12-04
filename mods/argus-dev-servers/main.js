@@ -15,7 +15,7 @@ import { followFolder } from "./follow.js";
 import { createModSwitch, offToast } from "./mod-switch.js";
 import { openInBrowser } from "./pane.js";
 import { iconResolver, probeIcons } from "./icons.js";
-import { SERVERS_KEY, healthColor, healthTip, sameSummary, spaceHealth } from "./space-servers.js";
+import { SERVERS_KEY, healthColor, healthTip, sameSummary, serversSummary } from "./space-servers.js";
 import { baseLabel, findProject, findUrl, healthOf, labelEntries, localWatchPanes, pollPlan, mergeUrls, ownsPane, portTarget, rowsHeight, shellIdle, shellQuote, sidebarNarrow, stripAnsi, parseJson, withTimeout, isTimeout, pendingState, PENDING_MS } from "./dev.js";
 
 const MOD = "argus-dev-servers";
@@ -88,8 +88,10 @@ export default class DevServers extends View {
       if (window()?.visible !== false) this.follow(cx, true);
     });
     cx.timer.every(POLL_MS, (cx) => this.poll(cx));
-    if (this.modSwitch.off) this.setProject(null, cx);
-    else {
+    if (this.modSwitch.off) {
+      this.setProject(null, cx);
+      this.publish(); // clears dots stored before the mod was turned off
+    } else {
       this.follow(cx, true);
       // The first poll reads every local watcher, so the space dots stored before a restart are fixed at once.
       this.poll(cx);
@@ -110,8 +112,17 @@ export default class DevServers extends View {
       return;
     }
     this.seq += 1;
-    if (off) this.setProject(null, cx);
-    else this.follow(cx, true);
+    if (off) {
+      this.setProject(null, cx);
+      // The space rows lose their dots at once; the states are read again when the mod turns on.
+      this.live = {};
+      this.publish();
+    } else {
+      this.follow(cx, true);
+      // The next poll reads every local watcher, so the space dots come back at once.
+      this.tick = 0;
+      this.poll(cx);
+    }
   }
 
   /** Closes the overlay of a turned-off mod, with a toast that says so. */
@@ -187,7 +198,7 @@ export default class DevServers extends View {
 
   /** Writes which spaces have a live server, from the last read of each open watcher, once per change. */
   publish() {
-    const next = spaceHealth(spaces(), localWatchPanes(panes(), spaces()), this.live);
+    const next = serversSummary({ off: this.modSwitch.off, spaces: spaces(), watchers: localWatchPanes(panes(), spaces()), live: this.live });
     if (!sameSummary(next, shared(SERVERS_KEY))) setShared(SERVERS_KEY, next);
   }
 
