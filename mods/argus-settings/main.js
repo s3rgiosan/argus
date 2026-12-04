@@ -1,16 +1,17 @@
 // The Settings window. The Mods tab turns Argus mods on and off; the `argus.json` tab
 // shows `argus.json` in Herdr's code editor. Save and the switches check the
 // text with the rules the mods use, and write only when the file on disk is
-// still the text the window last read.
+// still the text the window last read. The window follows the file on disk
+// while the editor has no unsaved edits.
 
 import { View, div } from "gpui-kit";
 import { v_flex, Editor, EditorState } from "gpui-base";
-import { appHome, home, readTextFile, writeTextFile, settings, setShared, theme, checking } from "herdr";
+import { appHome, home, readTextFile, writeTextFile, settings, setShared, theme, checking, watchFolder } from "herdr";
 import { SWITCHABLE_MODS, checkArgusFile, modSwitches } from "./argus-file.js";
-import { DISABLED_KEY } from "./mod-switch.js";
+import { DISABLED_KEY, POLL_MS, waitAfter } from "./mod-switch.js";
 import { tildePath } from "./paths.js";
 import { frame, header, footer, button, note, scrollArea, segmented, settingRow, settingsGroup, toggle } from "./ui.js";
-import { TEMPLATE, isDirty, modRows, revertStep, saveFailure, statusText, switchText } from "./settings-logic.js";
+import { MODS_CONFLICT, TEMPLATE, isDirty, modRows, revertStep, saveFailure, statusText, switchText, takesDiskText } from "./settings-logic.js";
 
 const FILE = "argus.json";
 const TABS = [
@@ -41,12 +42,16 @@ export default class ArgusSettings extends View {
     this.installed = null;
     // The text a switch is writing now, so its switch shows the new state at once.
     this.writing = null;
+    // The pending watch of Herdr's app folder.
+    this.watch = null;
     this.load(cx);
     this.findInstalled(cx);
+    this.follow(cx);
   }
 
   close() {
     this.closed = true;
+    this.watch?.cancel();
     this.state?.release();
     this.state = null;
   }
@@ -76,6 +81,57 @@ export default class ArgusSettings extends View {
         if (!this.closed) cx.notify();
       }
     });
+  }
+
+  /**
+   * Watches Herdr's app folder and takes the file's new text while the editor has no unsaved
+   * edits, so the switches show the file as it is. The file is read each time a new watch starts.
+   */
+  follow(cx) {
+    if (checking()) return;
+    cx.spawn(async (cx) => {
+      await cx.sleep(0);
+      const dir = appHome();
+      while (!this.closed) {
+        try {
+          this.watch = watchFolder(dir);
+        } catch {
+          this.watch = null;
+        }
+        await this.takeDisk(cx);
+        let wait = POLL_MS;
+        try {
+          if (this.watch) wait = waitAfter(await this.watch, dir, FILE);
+        } catch {
+          wait = POLL_MS;
+        }
+        this.watch = null;
+        if (this.closed) return;
+        await cx.sleep(wait);
+      }
+    });
+  }
+
+  /** Reads the file and shows its text when `takesDiskText` says so. */
+  async takeDisk(cx) {
+    if (!this.state) return;
+    let onDisk;
+    try {
+      onDisk = await readTextFile(this.path);
+    } catch {
+      return;
+    }
+    if (this.closed || !this.state) return;
+    if (!takesDiskText({ base: this.base, onDisk, dirty: this.dirty(), busy: this.saving || this.loading })) return;
+    this.show(onDisk);
+    cx.notify();
+  }
+
+  /** Makes `text` the file as last read, and puts it in the editor. */
+  show(text) {
+    this.base = text;
+    this.saved = null;
+    this.state.set_value(text ?? TEMPLATE);
   }
 
   /** Reads which switchable mods are installed: a mod folder with a `mod.json`. */
@@ -151,11 +207,11 @@ export default class ArgusSettings extends View {
       return;
     }
     this.writing = next.text;
-    this.write(next.text, this.base, cx);
+    this.write(next.text, this.base, cx, true);
   }
 
   /** Writes `text` only when the file still holds `expected`, then tells the mods which ones are off. */
-  write(text, expected, cx) {
+  write(text, expected, cx, fromSwitch = false) {
     this.saving = true;
     cx.notify();
     cx.spawn(async (cx) => {
@@ -176,7 +232,13 @@ export default class ArgusSettings extends View {
         } catch {
           // The file cannot be read now, so the write's own reason is the message.
         }
-        this.error = saveFailure(expected, onDisk, message);
+        if (fromSwitch && onDisk !== expected && this.state && !this.dirty()) {
+          // The Mods tab has no Revert: it loads the file, so the switches show it.
+          this.show(onDisk);
+          this.error = MODS_CONFLICT;
+        } else {
+          this.error = saveFailure(expected, onDisk, message);
+        }
       } finally {
         this.saving = false;
         this.writing = null;

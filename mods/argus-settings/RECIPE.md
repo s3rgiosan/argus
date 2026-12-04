@@ -18,14 +18,14 @@ A 640 x 640 window, opened by `mod.open {name: "argus-settings"}` (a second call
 - Status (`statusText`): the ask before a revert, else an error, else the problems of the last save, else `argus.json does not exist yet. Save creates it.` (no file), else `Unsaved changes` (`isDirty`: the editor text differs from `base`, or from `TEMPLATE` when there is no file), else `Saved at HH:MM`, else nothing.
 - An edit (the editor's `change` event) clears the ask and the problems.
 - Save: `checkArgusFile(text, home())` from `argus-file.js`, at most one problem per section, because each parser stops at its first error. Problems stop the save. Then `write`.
-- Write: `writeTextFile(path, text, base)`, which refuses when the file is not `base` (null: refuses when the file exists). On success `base` is the written text, the editor takes that text when it differs, and `setShared("argus.mods.disabled", modSwitches(text).disabled)` tells the sidebar hooks at once. On a refusal the window reads the file again and `saveFailure(expected, onDisk, message)` gives `argus.json changed on disk. Revert to load it, or copy your edits first.` when the file is not the expected text, else `Could not save argus.json (<reason>)`.
+- Write: `writeTextFile(path, text, base)`, which refuses when the file is not `base` (null: refuses when the file exists). On success `base` is the written text, the editor takes that text when it differs, and `setShared("argus.mods.disabled", modSwitches(text).disabled)` tells the sidebar hooks at once. On a refusal the window reads the file again and `saveFailure(expected, onDisk, message)` gives `argus.json changed on disk. Revert to load it, or copy your edits first.` when the file is not the expected text, else `Could not save argus.json (<reason>)`. A switch that finds the file changed, with no unsaved edits, shows the file instead (`show`) and says `MODS_CONFLICT`, because the Mods tab has no Revert.
 - Revert (`revertStep`): with unsaved changes, the first click asks (`Unsaved changes will be lost. Click Revert again to discard them.`), the second click reads the file again into the same editor state. Without changes it reads at once.
 - `close()` releases the editor state.
 
 ## Built from
 
 - `mod.json`: `{ "place": "none", "title": "Settings", "overlay": { "width": 640, "height": 640 }, "palette": [{ "title": "Argus settings", "command": "mod.open", "args": { "name": "argus-settings" }, "words": "argus.json preferences" }] }`. The `palette` entry puts the window in the command palette, in its default "Mod" group. No `panel`, so the Argus toolbar has no button for it. People open it from the command palette.
-- `settings-logic.js`: `TEMPLATE`, `CONFLICT`, `EDITS_FIRST`, `isDirty`, `revertStep`, `saveFailure`, `statusText`, `modRows`, `switchText`. No Herdr imports.
+- `settings-logic.js`: `TEMPLATE`, `CONFLICT`, `MODS_CONFLICT`, `takesDiskText`, `EDITS_FIRST`, `isDirty`, `revertStep`, `saveFailure`, `statusText`, `modRows`, `switchText`. No Herdr imports.
 - `main.js`: the view, the reads and the write.
 - Copies of lib files: `argus-file.js` (`checkArgusFile`, `modSwitches`, `SWITCHABLE_MODS`), `mod-switch.js` (`withModSwitch`, `DISABLED_KEY`), `follow.js` (`compareNames`), `paths.js`, `ui.js` (`settingsGroup`, `settingRow`, `toggle`, `segmented` and the panel parts), `menu.js` and `values.js`.
 
@@ -33,7 +33,7 @@ A 640 x 640 window, opened by `mod.open {name: "argus-settings"}` (a second call
 
 - `readTextFile` reads at most 1 MiB. A later read that fails (Revert) shows the reason in the status line and keeps the editor.
 - The syntax colors come from the theme when the editor state is made, so a theme change shows when a new copy of the mod starts.
-- The window does not watch the file. A change on disk shows at the next save, switch or revert.
+- Follow: a task loops on `watchFolder(appHome())` like the mods' off-switch follower (`waitAfter`, `POLL_MS` from `mod-switch.js`). It reads the file each time a watch starts. When `takesDiskText` says so (the text differs, no read or write runs, no unsaved edits), the window shows the new text in the editor and the switches. With unsaved edits it keeps them, and Save reports the conflict. `close()` cancels the watch.
 - A switch rewrites the whole file with `JSON.stringify(data, null, 2)`, so hand formatting is lost. Key order stays.
 - The window binds no save key: the Save button saves. Never add a binding to the person's `keys.json`.
 - The window has no switch for itself or for `argus-toolbar`: `modSwitches` refuses both, so nothing can lock the person out.

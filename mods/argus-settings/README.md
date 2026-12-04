@@ -11,6 +11,7 @@ The window opens on the Mods tab. It has one switch per installed Argus mod, in 
 - A switch rewrites `argus.json` as JSON with 2-space indents. The other settings stay as they were.
 - A switch saves through the same check and safe write as Save. When the file has another problem, the problem shows under the switches and nothing is written.
 - With unsaved edits in the `argus.json` tab, a switch writes nothing and asks you to save or revert them first.
+- The window follows the file. When another program changes `argus.json`, the switches and the editor show the new text, unless the editor has unsaved edits. A switch that still meets a change it has not seen loads the file and asks you to click the switch again.
 - The window lists the mods with a `mod.json` in Herdr's mods folder. When it cannot read that folder, it lists every Argus mod.
 
 ## argus.json tab

@@ -11,6 +11,20 @@ export const TEMPLATE = `${JSON.stringify({ toolbar: { display: "both" } }, null
 /** The message when the file on disk is not the text the panel last read. */
 export const CONFLICT = "argus.json changed on disk. Revert to load it, or copy your edits first.";
 
+/** The message when a switch found the file changed on disk, with no unsaved edits: the window loaded the new file. */
+export const MODS_CONFLICT = "argus.json changed on disk, so the switches now show the file. Click the switch again if you still want the change.";
+
+/**
+ * Whether the window takes the text it just read from disk: only when the text differs from
+ * `base`, no read or write runs, and the editor has no unsaved edits. With unsaved edits the
+ * window keeps them, and Save then reports the conflict.
+ *
+ * @param {{ base: string | null, onDisk: string | null, dirty: boolean, busy: boolean }} state
+ */
+export function takesDiskText({ base, onDisk, dirty, busy }) {
+  return onDisk !== base && !dirty && !busy;
+}
+
 const ASKING = "Unsaved changes will be lost. Click Revert again to discard them.";
 const MISSING = "argus.json does not exist yet. Save creates it.";
 const UNSAVED = "Unsaved changes";
