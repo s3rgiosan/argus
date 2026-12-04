@@ -18,6 +18,7 @@ import { PaneHeaderError, addFolderOption, patchPaneHeader, withFolderOption } f
 import { GROUP_FILES, GroupsError, SidebarError, addSheetGroups, addSheetGroupsMain, patchSidebarSwitch, withBranchOption } from "./sidebar.mjs";
 import { AGENT_LIST_FILES, AgentListError, addSheetAccountHooks } from "./agent-list.mjs";
 import { STYLE_FILES, StyleError, addStyleMarks, addStyleMenu, withMarksLabel } from "./space-style.mjs";
+import { SERVER_DOT_FILES, ServerDotError, addServerDots } from "./space-servers.mjs";
 import { SHEET_PANE, SHEET_SIDE, SHEET_TABS, SHIPPED_SHEET_PANE, SHIPPED_SHEET_SIDE, SHIPPED_SHEET_TABS, SKIPPED_FILES, SheetCopyError, copyManifest, ownsCopy, renameCopy, useCopy } from "./sheet-copies.mjs";
 import { TAB_ROW_FILES, TabRowError, addTabAccountHooks } from "./tab-row.mjs";
 import { buildLayout, panelsFromManifests, planLayoutFile, planStateFile, ArgusBlocksError, LAYOUT_NAME, LEGACY_NAME } from "./layout-build.mjs";
@@ -367,6 +368,9 @@ const folderSwitch = { apply: { "main.js": addFolderOption }, files: {}, errors:
 const spaceStyle = existsSync(join(modsDir, "argus-space-style", "main.js"));
 // The Space style hooks, with argus-space-style installed. When they apply, the layout's Letter marks read "Letter or icon".
 const styleHooks = { apply: { "spaces.js": addStyleMarks, "menus.js": addStyleMenu }, files: STYLE_FILES, errors: [StyleError], warning: "the sidebar shows no space emoji and keeps Herdr's Color item" };
+const devServers = existsSync(join(modsDir, "argus-dev-servers", "main.js"));
+// The dev server dots on the space rows, with argus-dev-servers installed.
+const serverDots = { apply: { "spaces.js": addServerDots }, files: SERVER_DOT_FILES, errors: [ServerDotError], warning: "the space rows show no dev server dots" };
 const copies = [
   // The mods of Herdr's main layout. Each is a whole-mod copy.
   {
@@ -384,6 +388,7 @@ const copies = [
         ...(groups ? [{ apply: { "spaces.js": (source) => addSheetGroups(source, SHEET_SIDE), "main.js": addSheetGroupsMain }, files: GROUP_FILES, errors: [GroupsError], warning: "the sidebar has no groups" }] : []),
         { apply: { "agents.js": addSheetAccountHooks }, files: AGENT_LIST_FILES, errors: [AgentListError], warning: "the agents list shows Herdr's icons" },
         ...(spaceStyle ? [styleHooks] : []),
+        ...(devServers ? [serverDots] : []),
       ],
     },
     use: (out, applied) => {

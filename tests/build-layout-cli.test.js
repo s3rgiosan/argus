@@ -220,9 +220,10 @@ function writeMod(dir, name, files) {
   mkdirSync(join(dir, "mods", name), { recursive: true });
   for (const [path, text] of Object.entries(files)) writeFileSync(join(dir, "mods", name, path), text);
 }
-function withSheet({ groups = true, spaces = fixture("sheet-spaces.txt"), pane = SHEET_PANE_MAIN } = {}) {
+function withSheet({ groups = true, devServers = false, spaces = fixture("sheet-spaces.txt"), pane = SHEET_PANE_MAIN } = {}) {
   const dir = home({ main: SHEET_MAIN });
   if (groups) writeMod(dir, "argus-space-groups", { "main.js": "" });
+  if (devServers) writeMod(dir, "argus-dev-servers", { "main.js": "" });
   const helpers = { "gpui-kit.d.ts": "// types", "jsconfig.json": "{}" };
   writeMod(dir, "sheet-side", {
     ...helpers,
@@ -303,6 +304,36 @@ test("sheet side: a space list without its branch text keeps the copy with its g
   const layout = builtLayout(dir);
   assert.equal(blockMod(layout, "spaces").mod, "argus-sheet-side");
   assert.deepEqual(Object.keys(layout.options), ["pane_gaps", "argus_pane_folder"]);
+});
+
+test("sheet side: with argus-dev-servers the space rows end with the server dot, and its files come along", () => {
+  const dir = withSheet({ devServers: true });
+  const r = run(dir);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stderr, "");
+  const spaces = copyText(dir, "argus-sheet-side", "spaces.js");
+  assert.match(spaces, /^import \{ argusServerDot \} from "\.\/space-servers-view\.js";$/m);
+  assert.match(spaces, /^\s+\.children\(argusServerDot\(w, t\)\),$/m);
+  assert.match(spaces, /argusInit\(this, cx, "argus-sheet-side"\);/);
+  for (const name of ["space-servers-view.js", "space-servers.js", "values.js"]) {
+    assert.equal(copyText(dir, "argus-sheet-side", name), readFileSync(new URL(`../lib/${name}`, import.meta.url), "utf8"), name);
+  }
+});
+
+test("sheet side: without argus-dev-servers the space rows have no server dot", () => {
+  const dir = withSheet();
+  assert.equal(run(dir).status, 0);
+  assert.doesNotMatch(copyText(dir, "argus-sheet-side", "spaces.js"), /argusServerDot/);
+  assert.equal(existsSync(join(dir, "mods", "argus-sheet-side", "space-servers-view.js")), false);
+});
+
+test("sheet side: a space row without its git tail leaves out the server dot only, with a warning", () => {
+  const dir = withSheet({ devServers: true, spaces: fixture("sheet-spaces.txt").replace(": div().flex_1()),", ": null),") });
+  const r = run(dir);
+  assert.equal(r.status, 0);
+  assert.match(r.stderr, /^build-layout: the dev server dots do not apply .*; the space rows show no dev server dots$/m);
+  assert.doesNotMatch(copyText(dir, "argus-sheet-side", "spaces.js"), /argusServerDot/);
+  assert.match(copyText(dir, "argus-sheet-side", "spaces.js"), /argusInit/);
 });
 
 test("sheet tabs: copies the mod with its pictures, the account hooks and its own asset paths", () => {

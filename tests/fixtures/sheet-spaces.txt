@@ -1,5 +1,6 @@
 // A made-up space list in the shape of spaces.js in Herdr's sheet-side mod: it holds
-// every line that addSheetGroups in scripts/sidebar.mjs looks for, and little else.
+// every line that addSheetGroups in scripts/sidebar.mjs and addServerDots in
+// scripts/space-servers.mjs look for, and little else.
 import { div, svg } from "gpui-kit";
 import { spaces, machines, panes, run, openOverlay, shared, setShared } from "herdr";
 
@@ -51,7 +52,7 @@ export class SpaceList {
     return [where, g.ahead, g.behind];
   }
 
-  row({ w }) {
+  row({ w, i, g, tree }, t, fill, fromIndex, sp) {
     return div()
       .on_mouse_up("left", () => {
         const from = this.pressed;
@@ -59,6 +60,10 @@ export class SpaceList {
           const index = spaces().findIndex(s => s.id === w.id);
           run("space.move", { id: from, index: index + 1 });
         }
-      });
+      })
+      .child(
+        div()
+          .child(g ? this.gitTail(g, tree, w.name, t) : div().flex_1()),
+      );
   }
 }
