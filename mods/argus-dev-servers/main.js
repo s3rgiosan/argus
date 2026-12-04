@@ -100,6 +100,7 @@ export default class DevServers extends View {
 
   /** Stops the switch follower. The sidebar's space rows lose their dots when the block goes, so no dot outlives its poll. */
   async close() {
+    this.closed = true; // a poll that ends after this writes no summary back
     this.modSwitch.stop();
     if (this.overlay || checking()) return;
     if (!sameSummary(shared(SERVERS_KEY), {})) setShared(SERVERS_KEY, {});
@@ -198,6 +199,7 @@ export default class DevServers extends View {
 
   /** Writes which spaces have a live server, from the last read of each open watcher, once per change. */
   publish() {
+    if (this.closed) return;
     const next = serversSummary({ off: this.modSwitch.off, spaces: spaces(), watchers: localWatchPanes(panes(), spaces()), live: this.live });
     if (!sameSummary(next, shared(SERVERS_KEY))) setShared(SERVERS_KEY, next);
   }
