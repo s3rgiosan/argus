@@ -5,7 +5,7 @@
 
 import { div, View } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { exec, home, appHome, readTextFile, checking, theme, shared, setShared, props, run, openOverlay, closeOverlay, panes, spaces, focused, watchFolder } from "herdr";
+import { exec, home, appHome, readTextFile, checking, theme, shared, setShared, props, run, openOverlay, closeOverlay, panes, spaces, focused, watchFolder, notify } from "herdr";
 import { randomUUID } from "crypto";
 import { localFolders, followProjectKey } from "./remote.js";
 import { GH_MISSING, GLAB_MISSING, cliError, glabArgs, issuesOffList, limitNote, missingNotes } from "./forge-cli.js";
@@ -26,9 +26,10 @@ import { frame, header, subHeader, badge, iconButton, dropdownButton, errorLine,
 import { probeIcons, iconResolver } from "./icons.js";
 import { menuKey, menuHeight, startAt } from "./menu.js";
 import { createFilterWatch, FILTER_TICK } from "./filter-watch.js";
-import { createModSwitch } from "./mod-switch.js";
+import { createModSwitch, offToast } from "./mod-switch.js";
 
 const MOD = "argus-issues";
+const TITLE = "Issues";
 const BOARD_KEY = "argus-issues.board";
 const SCOPE_KEY = "argus-issues.scope";
 const GROUP_KEY = "argus-issues.groupBy";
@@ -60,6 +61,11 @@ export default class Issues extends View {
     this.view = props()?.view ?? "board";
     this.modSwitch = createModSwitch(MOD, { appHome, readTextFile, watchFolder, shared, setShared, checking });
     this.modSwitch.follow(cx, { off: (cx, off) => this.turned(off, cx) });
+    // A popup opened while the mod is already off (for example with mod.open) closes at once.
+    if (this.modSwitch.off && !checking() && props()?.overlay) {
+      notify(offToast(TITLE));
+      closeOverlay(props().overlay);
+    }
     this.focused = null;
     // Makes the text inputs; each one tracks focus in `this.focused`.
     this.input = createInputs(this);

@@ -56,6 +56,34 @@ function fakeCx() {
   return cx;
 }
 
+for (const [mod, title, view] of [
+  ["argus-agents", "Overview", "snooze"],
+  ["argus-issues", "Issues", "scopes"],
+  ["argus-pull-requests", "Pull requests", "scopes"],
+  ["argus-tsk", "Tasks", "scopes"],
+  ["argus-dev-servers", "Dev servers", undefined],
+  ["argus-claude-usage", "Claude usage", undefined],
+  ["argus-space-style", "Space style", undefined],
+  ["argus-jobs", "Jobs", "new"],
+]) {
+  test(`${mod}: a popup opened while the mod is off closes with a toast`, async () => {
+    const View = await loadView(mod);
+    const herdr = fakeHerdr({ text: JSON.stringify({ mods: { disabled: [mod] } }), disabled: [mod], overlay: "o1" });
+    const props = herdr.props;
+    herdr.props = () => ({ ...props(), ...(view ? { view } : {}) });
+    herdr.spaces = () => [];
+    herdr.panes = () => [];
+    herdr.focused = () => null;
+    herdr.layoutOptions = () => ({});
+    herdr.terminals = () => [];
+    const instance = new View();
+    instance.init({}, { ...fakeCx(), spawn: () => {} });
+    assert.deepEqual(herdr.closed, ["o1"]);
+    assert.equal(herdr.toasts.length, 1);
+    assert.equal(herdr.toasts[0].title, `${title} is turned off`);
+  });
+}
+
 test("argus-stay-awake: ending keep-awake leaves the off switch running", async () => {
   const StayAwake = await loadView("argus-stay-awake");
   const herdr = fakeHerdr({ text: "{}", tree: { id: "root", children: [{ id: "argus-stay-awake", size: { px: 36 } }] } });

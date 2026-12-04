@@ -4,7 +4,7 @@
 
 import { div, svg, View } from "gpui-kit";
 import { h_flex, v_flex, Input } from "gpui-base";
-import { exec, home, appHome, readTextFile, checking, theme, shared, setShared, props, run, openOverlay, closeOverlay, panes, spaces, watchFolder, layout, focused } from "herdr";
+import { exec, home, appHome, readTextFile, checking, theme, shared, setShared, props, run, openOverlay, closeOverlay, panes, spaces, watchFolder, layout, focused, notify } from "herdr";
 import { randomUUID } from "crypto";
 import { listArgs, addArgs, taskArgs, statusArgs, editArgs, stepsArgs, replyArgs, archiveArgs, projectTitleArgs, withStateDir } from "./tsk.js";
 import { commandCandidates, normalizeSettings, storeDir, versionAtLeast, versionOk, MIN_TSK, TITLES_TSK } from "./locate.js";
@@ -22,7 +22,7 @@ import { frame, header, subHeader, badge, iconButton, chip as tint, dropdownButt
 import { probeIcons, iconResolver } from "./icons.js";
 import { MENU_ROW, MENU_TITLE, footHeight, menuKey, menuHeight, startAt } from "./menu.js";
 import { openModPane, setTitle, shareTitle, createInputs } from "./pane.js";
-import { createModSwitch } from "./mod-switch.js";
+import { createModSwitch, offToast } from "./mod-switch.js";
 
 const BOARD_KEY = "argus-tsk.board";
 const SCOPE_KEY = "argus-tsk.scope";
@@ -35,6 +35,7 @@ const TITLE_KEY = "argus-tsk.paneTitle";
 // The argus layout's panel column, made by scripts/build-layout.mjs.
 const PANEL_ID = "argus-panel";
 const MOD = "argus-tsk";
+const TITLE = "Tasks";
 const LIVE = { shelf: "live", group: "none", sort: "recent" };
 const EXEC_TIMEOUT = 15_000;
 const DEBOUNCE = 300;
@@ -62,6 +63,11 @@ export default class Tasks extends View {
     this.view = props()?.view ?? "board";
     this.modSwitch = createModSwitch(MOD, { appHome, readTextFile, watchFolder, shared, setShared, checking });
     this.modSwitch.follow(cx, { off: (cx, off) => this.turned(off, cx) });
+    // A popup opened while the mod is already off (for example with mod.open) closes at once.
+    if (this.modSwitch.off && !checking() && props()?.overlay) {
+      notify(offToast(TITLE));
+      closeOverlay(props().overlay);
+    }
     this.gate = createGate();
     this.force = false;
     // A read is due while the shared board is older than this time.

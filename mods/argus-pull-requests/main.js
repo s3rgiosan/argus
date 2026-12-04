@@ -37,7 +37,7 @@ import { frame, header, subHeader, badge, iconButton, dropdownButton, readAgeRow
 import { probeIcons, iconResolver } from "./icons.js";
 import { createFilterWatch, FILTER_TICK } from "./filter-watch.js";
 import { menuKey, menuHeight, startAt } from "./menu.js";
-import { createModSwitch } from "./mod-switch.js";
+import { createModSwitch, offToast } from "./mod-switch.js";
 
 const BOARD_KEY = "argus-pull-requests.board";
 const SCOPE_KEY = "argus-pull-requests.scope";
@@ -62,6 +62,7 @@ const REVIEW_TOAST_MS = 1_500;
 const REVIEW_WIDTH = 460;
 const REVIEW_HEIGHT = 600;
 const MOD = "argus-pull-requests";
+const TITLE = "Pull requests";
 const POLL = 5_000;
 const AGE_TICK = 60_000;
 
@@ -82,6 +83,11 @@ export default class PullRequests extends View {
     this.view = props()?.view ?? "board";
     this.modSwitch = createModSwitch(MOD, { appHome, readTextFile, watchFolder, shared, setShared, checking });
     this.modSwitch.follow(cx, { off: (cx, off) => this.turned(off, cx) });
+    // A popup opened while the mod is already off (for example with mod.open) closes at once.
+    if (this.modSwitch.off && !checking() && props()?.overlay) {
+      notify(offToast(TITLE));
+      closeOverlay(props().overlay);
+    }
     this.focused = null;
     // Makes the text inputs; each one tracks focus in `this.focused`.
     this.input = createInputs(this);

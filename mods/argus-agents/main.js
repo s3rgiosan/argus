@@ -51,10 +51,11 @@ import { frame, header, badge, row, scrollArea, sectionTitle, note, menuRow, men
 import { probeIcons, iconResolver } from "./icons.js";
 import { menuKey, menuHeight } from "./menu.js";
 import { argusAccountsInit, argusProgram } from "./agent-accounts-view.js";
-import { createModSwitch } from "./mod-switch.js";
+import { createModSwitch, offToast } from "./mod-switch.js";
 import { card, colorOf, focusRow, line, nameParts, programIcon, rowAction, trackHover } from "./cards.js";
 
 const MOD = "argus-agents";
+const TITLE = "Overview";
 const TRACK_KEY = "argus-agents.track";
 const HOLDS_KEY = "argus-agents.holds";
 const HISTORY_KEY = "argus-agents.history";
@@ -127,6 +128,11 @@ export default class AgentsBoard extends View {
         this.startReads(cx);
       },
     });
+    // A popup opened while the mod is already off (for example with mod.open) closes at once.
+    if (this.modSwitch.off && !checking() && props()?.overlay) {
+      notify(offToast(TITLE));
+      closeOverlay(props().overlay);
+    }
 
     if (checking()) return;
     cx.spawn(async (cx) => {

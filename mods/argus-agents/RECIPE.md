@@ -47,7 +47,7 @@ A Herdr panel of the agents that need the person: a card for each agent that wai
 - Render reads only shared state and live lists (`agents`, `terminals`, `spaces`, `panes`, `settings`); the reads and every write happen in the timer and the read task.
 - Older: `buildSections` moves a finished row whose `at` is more than `OLDER_MS` (1 hour) ago from Finished to Older; exactly 1 hour stays in Finished. A snoozed row goes to Snoozed whatever its age; Reopen returns it to Older or Finished.
 - Order in a section: pinned first (`terminal.pin`), then the newest `at`.
-- Off switch: `createModSwitch` (`mod-switch.js`) follows `mods.disabled`. While `argus-agents` is off, `render` gives an empty `div`, the tick and `startReads` return at once, `keepLock` gives false so a read that runs stops before its next screen or diff, and the turn-off gives the read lock back and closes a snooze popup. Turned on, the copy runs `tick()` and `startReads` at once.
+- Off switch: `createModSwitch` (`mod-switch.js`) follows `mods.disabled`. While `argus-agents` is off, `render` gives an empty `div`, the tick and `startReads` return at once, `keepLock` gives false so a read that runs stops before its next screen or diff, and the turn-off gives the read lock back and closes a snooze popup. Turned on, the copy runs `tick()` and `startReads` at once. A popup that opens while the mod is off closes at once with `offToast`.
 
 ## Built from
 
