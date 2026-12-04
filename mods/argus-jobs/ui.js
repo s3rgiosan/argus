@@ -248,6 +248,51 @@ export function toggle(t, id, on, onClick) {
 }
 
 /**
+ * A group of settings, as in Herdr's Settings: a 13 px semibold heading, the
+ * rows in a card with 11 px corners and a line between rows, and an optional caption.
+ *
+ * @param {object[]} rows Rows from `settingRow`.
+ * @param {string | null} [caption]
+ */
+export function settingsGroup(t, title, rows, caption = null) {
+  return v_flex()
+    .w_full()
+    .child(h_flex().items_center().gap(6).px(2).pb(8).text_size(13).font_semibold().text_color(t.foreground).child(title))
+    .child(
+      v_flex()
+        .w_full()
+        .rounded(11)
+        .border_1()
+        .border_color(t.border)
+        .bg(t.surface)
+        .children(rows.map((row, i) => (i ? row.border_t(1).border_color(t.border) : row))),
+    )
+    .when(Boolean(caption), (el) => el.child(div().px(2).pt(8).text_size(12).line_height("17px").text_color(t.muted).child(caption)));
+}
+
+/** One setting, as in Herdr's Settings: its name and a description on the left, the control on the right. */
+export function settingRow(t, title, about, control) {
+  return h_flex()
+    .w_full()
+    .min_h(52)
+    .px(16)
+    .py(12)
+    .gap(12)
+    .items_center()
+    .flex_wrap()
+    .child(
+      v_flex()
+        .flex_grow(1)
+        .flex_basis(130)
+        .min_w(0)
+        .gap(3)
+        .child(div().text_size(13.5).text_color(t.foreground).child(title))
+        .when(Boolean(about), (el) => el.child(div().text_size(12).line_height("17px").text_color(t.muted).child(about))),
+    )
+    .child(div().flex_none().max_w_full().child(control));
+}
+
+/**
  * A segmented control for a few short choices, as in Herdr's Settings.
  *
  * @param {{ value: unknown, label: string }[]} options

@@ -1,5 +1,9 @@
 // What the Settings panel says and does around a save or a revert of
-// `argus.json`. No Herdr imports, so Node can test it.
+// `argus.json`, and the rows of its Mods tab. No Herdr imports, so Node can test it.
+
+import { SWITCHABLE_MODS, modSwitches } from "./argus-file.js";
+import { withModSwitch } from "./mod-switch.js";
+import { compareNames } from "./follow.js";
 
 /** The text the panel shows when `argus.json` does not exist. */
 export const TEMPLATE = `${JSON.stringify({ toolbar: { display: "both" } }, null, 2)}\n`;
@@ -68,4 +72,49 @@ export function statusText({ base, dirty, asking, problems, saved, error }) {
 function clock(date) {
   const pad = (value) => String(value).padStart(2, "0");
   return `${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+/** The title and the one-line description of each mod that can be turned off. */
+const MOD_INFO = {
+  "argus-agents": { title: "Overview", about: "The board of agents that need you." },
+  "argus-claude-usage": { title: "Claude usage", about: "Plan limits of every Claude Code account." },
+  "argus-dev-servers": { title: "Dev servers", about: "The dev server rows at the bottom of the sidebar." },
+  "argus-issues": { title: "Issues", about: "GitHub and GitLab issues." },
+  "argus-jobs": { title: "Jobs", about: "Jobs that several agents run from a template. Off, no job step starts." },
+  "argus-pull-requests": { title: "Pull requests", about: "GitHub pull requests and GitLab merge requests." },
+  "argus-space-groups": { title: "Space groups", about: "Named groups of spaces in the sidebar." },
+  "argus-space-style": { title: "Space style", about: "Space colors and emoji. Off, the sidebar shows Herdr's own marks and Color item." },
+  "argus-stay-awake": { title: "Stay awake", about: "The coffee-cup button that keeps the display awake." },
+  "argus-tsk": { title: "Tasks", about: "The tsk task board." },
+};
+
+/** The message when a switch is used while the editor has unsaved edits. */
+export const EDITS_FIRST = "Save or revert your edits in the File tab first.";
+
+/**
+ * The rows of the Mods tab: one per mod that can be turned off, A to Z by title.
+ * With `installed`, only those mods; with null (unknown), every mod.
+ *
+ * @param {string|null} text The file text, null when the file is missing.
+ * @param {Set<string>|null} installed
+ * @returns {{name: string, title: string, about: string, on: boolean}[]}
+ */
+export function modRows(text, installed) {
+  const off = modSwitches(text).disabled;
+  return SWITCHABLE_MODS.filter((name) => installed === null || installed.has(name))
+    .map((name) => ({ name, ...MOD_INFO[name], on: !off.includes(name) }))
+    .sort((a, b) => compareNames(a.title, b.title));
+}
+
+/**
+ * The text to write for a click on a mod's switch, or the reason it cannot be written.
+ *
+ * @param {{ base: string | null, dirty: boolean }} state The file text last read, and whether the editor has unsaved edits.
+ * @param {string} name
+ * @param {boolean} on The new state.
+ * @returns {{text: string, error?: undefined} | {error: string}}
+ */
+export function switchText({ base, dirty }, name, on) {
+  if (dirty) return { error: EDITS_FIRST };
+  return withModSwitch(base, name, on);
 }
