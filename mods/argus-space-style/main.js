@@ -2,16 +2,20 @@
 // Herdr's shared "space.colors", which every Herdr sidebar reads. The emoji goes
 // to the shared "argus-space-style.emojis", for a sidebar to draw as the space's
 // icon; the space's name stays as it is. The emoji and "No color" show only with
-// letter marks; with color marks the popup offers only the colors.
+// letter marks; with color marks the popup offers only the colors. Turned off in
+// `argus.json`, the popup closes and says so.
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { spaces, shared, setShared, theme, props, checking, layoutOptions } from "herdr";
+import { spaces, shared, setShared, theme, props, checking, layoutOptions, appHome, readTextFile, watchFolder, closeOverlay, notify } from "herdr";
 import { field, button, fieldLabel, errorLine, mutedText } from "./ui.js";
 import { createInputs } from "./pane.js";
 import { CATEGORIES, SWATCHES, THEME_COLORS, markFill, markText, gridRows, findEmoji, normalHex, hexText, colorPlan, emojiPlan, emojiOf, leadingEmoji } from "./space-style.js";
 import { EMOJI_KEY } from "./space-emoji.js";
 import { CLEAR_FILL, CLEAR_KEY, clearPlan, isClear, lettersIn } from "./space-clear.js";
+import { createModSwitch, offToast } from "./mod-switch.js";
+
+const MOD = "argus-space-style";
 
 const stopPress = (_e, cx) => cx.stop_propagation();
 /** True when the sidebar shows letter marks, the mode with emoji and clear marks. */
@@ -49,6 +53,9 @@ function noColor(t, size, ring, width = 2) {
 
 export default class SpaceStyle extends View {
   init(_props, cx) {
+    this.modSwitch = createModSwitch(MOD, { appHome, readTextFile, watchFolder, shared, setShared, checking });
+    this.modSwitch.follow(cx, { off: (_cx, off) => off && this.closeOff() });
+    if (this.modSwitch.off && !checking()) this.closeOff();
     this.id = props()?.space ?? spaces().find((s) => s.active)?.id ?? null;
     this.focused = null;
     this.category = CATEGORIES[0].id;
@@ -74,6 +81,18 @@ export default class SpaceStyle extends View {
       // The popup can take the keyboard only after it shows.
       cx.timer.after(300, () => this.search.focus());
     }
+  }
+
+  close() {
+    this.modSwitch.stop();
+  }
+
+  /** Closes the popup of a turned-off mod, with a toast that says so. */
+  closeOff() {
+    const overlay = props()?.overlay;
+    if (!overlay) return;
+    notify(offToast("Space style"));
+    closeOverlay(overlay);
   }
 
   space() {
@@ -257,6 +276,7 @@ export default class SpaceStyle extends View {
   }
 
   render(cx) {
+    if (this.modSwitch.off) return div();
     const t = theme();
     const sp = this.space();
     const body = v_flex().size_full().p(12).gap(14).text_size(12).text_color(t.foreground);
