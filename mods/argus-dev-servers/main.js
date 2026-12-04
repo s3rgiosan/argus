@@ -16,7 +16,7 @@ import { createModSwitch, offToast } from "./mod-switch.js";
 import { openInBrowser } from "./pane.js";
 import { iconResolver, probeIcons } from "./icons.js";
 import { SERVERS_KEY, healthColor, healthTip, sameSummary, serversSummary } from "./space-servers.js";
-import { baseLabel, findProject, findUrl, healthOf, labelEntries, localWatchPanes, pollPlan, mergeUrls, ownsPane, portTarget, rowsHeight, shellIdle, shellQuote, sidebarNarrow, stripAnsi, parseJson, withTimeout, isTimeout, pendingState, PENDING_MS } from "./dev.js";
+import { baseLabel, findProject, findUrl, healthOf, labelEntries, localWatchPanes, pollPlan, OTHERS_MS, mergeUrls, ownsPane, portTarget, rowsHeight, shellIdle, shellQuote, sidebarNarrow, stripAnsi, parseJson, withTimeout, isTimeout, pendingState, PENDING_MS } from "./dev.js";
 
 const MOD = "argus-dev-servers";
 const TITLE = "Dev servers";
@@ -72,7 +72,8 @@ export default class DevServers extends View {
     this.pendingSend = {}; // label -> { terminal, until, verb, command, useUrl }: a send that timed out and may still type
     this.live = {}; // terminal -> { url, health, since }: since is when the server was first seen running
     this.polling = false; // one poll at a time, so an older one never writes over a newer one
-    this.tick = 0; // counts the polls; the watchers of other projects are read on some of them
+    this.othersAt = 0; // when the last batch of other projects' watchers was read; 0: due now
+    this.cursor = 0; // the next other watcher to read, so every one gets its turn
     this.bases = new Map(); // dir -> pane name base
     this.height = null;
     this.seq = 0;
@@ -120,8 +121,8 @@ export default class DevServers extends View {
       this.publish();
     } else {
       this.follow(cx, true);
-      // The next poll reads every local watcher, so the space dots come back at once.
-      this.tick = 0;
+      // The next poll reads the other projects' watchers too, so the space dots come back at once.
+      this.othersAt = 0;
       this.poll(cx);
     }
   }
@@ -206,7 +207,7 @@ export default class DevServers extends View {
 
   /**
    * Reads running watchers: their URL, an error in their last lines, and whether their port answers.
-   * The focused project's watchers are read on every poll, the other local ones on some (`pollPlan`).
+   * The focused project's watchers are read on every poll, the other local ones every `OTHERS_MS` (`pollPlan`).
    */
   poll(cx) {
     if (this.modSwitch.off || window()?.visible === false) return;
@@ -222,10 +223,16 @@ export default class DevServers extends View {
     if (gone) cx.notify();
     const mine = this.proj ? this.proj.entries.map((entry) => this.paneFor(entry)).filter(Boolean) : [];
     const others = localWatchPanes(all, spaces()).filter((p) => !mine.some((m) => m.terminal === p.terminal));
-    const watchers = pollPlan({ mine, others, tick: this.tick++ });
+    const plan = pollPlan({ mine, others, due: Date.now() - this.othersAt >= OTHERS_MS, cursor: this.cursor });
+    const watchers = plan.watchers;
     this.publish();
     if (watchers.length === 0 || this.polling) return;
     this.polling = true;
+    // This poll reads the batch, so the cursor and the time move on.
+    if (plan.others) {
+      this.othersAt = Date.now();
+      this.cursor = plan.cursor;
+    }
     cx.spawn(async (cx) => {
       await cx.sleep(0);
       const found = {};

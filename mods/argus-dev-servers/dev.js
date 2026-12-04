@@ -384,24 +384,26 @@ export function localWatchPanes(panes, spaces) {
   return (panes ?? []).filter((p) => isWatchPane(p) && !away.has(p.tab));
 }
 
-/** The watchers of other projects are read on every third poll. */
-export const OTHERS_EVERY = 3;
+/** The watchers of other projects are read at most this often. */
+export const OTHERS_MS = 15_000;
 /** At most this many watchers of other projects are read in one poll. */
 export const MAX_OTHERS = 8;
 
 /**
- * The watchers one poll reads: the focused project's on every poll, and on every
- * `OTHERS_EVERY`th poll up to `MAX_OTHERS` others. With more others than that, each
- * turn goes on where the last one stopped, so every watcher gets its turn.
+ * The watchers one poll reads: the focused project's on every poll and, when `due`,
+ * up to `MAX_OTHERS` others from `cursor` on. `cursor` is the next one to read. The
+ * caller stores the returned cursor only when it reads the batch, so a poll that does
+ * not run never skips a watcher. `others` says whether the batch holds other watchers.
  * @template T
- * @param {{ mine: T[], others: T[], tick: number }} plan
- * @returns {T[]}
+ * @param {{ mine: T[], others: T[], due: boolean, cursor: number }} plan
+ * @returns {{ watchers: T[], cursor: number, others: boolean }}
  */
-export function pollPlan({ mine, others, tick }) {
-  if (tick % OTHERS_EVERY !== 0 || others.length === 0) return [...mine];
-  if (others.length <= MAX_OTHERS) return [...mine, ...others];
-  const start = ((tick / OTHERS_EVERY) * MAX_OTHERS) % others.length;
-  return [...mine, ...Array.from({ length: MAX_OTHERS }, (_, i) => others[(start + i) % others.length])];
+export function pollPlan({ mine, others, due, cursor }) {
+  if (!due || others.length === 0) return { watchers: [...mine], cursor, others: false };
+  if (others.length <= MAX_OTHERS) return { watchers: [...mine, ...others], cursor: 0, others: true };
+  const start = cursor % others.length;
+  const batch = Array.from({ length: MAX_OTHERS }, (_, i) => others[(start + i) % others.length]);
+  return { watchers: [...mine, ...batch], cursor: (start + MAX_OTHERS) % others.length, others: true };
 }
 
 /** Below this width the sidebar is a rail of icons. */

@@ -33,7 +33,7 @@ import {
   isWatchPane,
   localWatchPanes,
   pollPlan,
-  OTHERS_EVERY,
+  OTHERS_MS,
   MAX_OTHERS,
 } from "../mods/argus-dev-servers/dev.js";
 
@@ -394,24 +394,32 @@ test("localWatchPanes keeps the watcher panes of spaces on this computer", () =>
   assert.deepEqual(localWatchPanes(panes, spaces).map((p) => p.terminal), ["a", "d"]);
 });
 
-test("pollPlan reads the project's watchers on every poll and the others on every third", () => {
+test("pollPlan reads the project's watchers on every poll, and the others only when they are due", () => {
   const mine = [{ terminal: "m" }];
   const others = [{ terminal: "o1" }, { terminal: "o2" }];
-  assert.equal(OTHERS_EVERY, 3);
-  assert.deepEqual(pollPlan({ mine, others, tick: 0 }).map((p) => p.terminal), ["m", "o1", "o2"]);
-  assert.deepEqual(pollPlan({ mine, others, tick: 1 }).map((p) => p.terminal), ["m"]);
-  assert.deepEqual(pollPlan({ mine, others, tick: 2 }).map((p) => p.terminal), ["m"]);
-  assert.deepEqual(pollPlan({ mine, others, tick: 3 }).map((p) => p.terminal), ["m", "o1", "o2"]);
-  assert.deepEqual(pollPlan({ mine: [], others: [], tick: 0 }), []);
+  assert.equal(OTHERS_MS, 15_000);
+  assert.deepEqual(pollPlan({ mine, others, due: true, cursor: 0 }).watchers.map((p) => p.terminal), ["m", "o1", "o2"]);
+  assert.deepEqual(pollPlan({ mine, others, due: false, cursor: 0 }), { watchers: mine, cursor: 0, others: false });
+  assert.deepEqual(pollPlan({ mine: [], others: [], due: true, cursor: 0 }), { watchers: [], cursor: 0, others: false });
+  assert.equal(pollPlan({ mine, others, due: true, cursor: 0 }).others, true);
 });
 
-test("pollPlan reads at most MAX_OTHERS other watchers per turn, and the next turn goes on from there", () => {
+test("pollPlan reads at most MAX_OTHERS other watchers per turn, and the cursor goes on from there", () => {
   const others = Array.from({ length: MAX_OTHERS + 3 }, (_, i) => ({ terminal: `o${i}` }));
-  const first = pollPlan({ mine: [], others, tick: 0 }).map((p) => p.terminal);
-  const second = pollPlan({ mine: [], others, tick: OTHERS_EVERY }).map((p) => p.terminal);
-  assert.equal(first.length, MAX_OTHERS);
-  assert.equal(second.length, MAX_OTHERS);
-  assert.deepEqual(first.slice(0, 2), ["o0", "o1"]);
-  assert.deepEqual(second.slice(0, 3), [`o${MAX_OTHERS}`, `o${MAX_OTHERS + 1}`, `o${MAX_OTHERS + 2}`]);
-  assert.equal(new Set([...first, ...second]).size, others.length);
+  const first = pollPlan({ mine: [], others, due: true, cursor: 0 });
+  const second = pollPlan({ mine: [], others, due: true, cursor: first.cursor });
+  assert.equal(first.watchers.length, MAX_OTHERS);
+  assert.equal(second.watchers.length, MAX_OTHERS);
+  assert.deepEqual(first.watchers.slice(0, 2).map((p) => p.terminal), ["o0", "o1"]);
+  assert.deepEqual(second.watchers.slice(0, 3).map((p) => p.terminal), [`o${MAX_OTHERS}`, `o${MAX_OTHERS + 1}`, `o${MAX_OTHERS + 2}`]);
+  assert.equal(new Set([...first.watchers, ...second.watchers]).size, others.length);
+});
+
+test("pollPlan keeps the cursor when the others are not due, so no watcher misses its turn", () => {
+  const others = Array.from({ length: MAX_OTHERS + 3 }, (_, i) => ({ terminal: `o${i}` }));
+  const skipped = pollPlan({ mine: [{ terminal: "m" }], others, due: false, cursor: 5 });
+  assert.equal(skipped.cursor, 5);
+  assert.equal(pollPlan({ mine: [], others, due: true, cursor: 5 }).watchers[0].terminal, "o5");
+  // A cursor past a list that shrank starts again inside it.
+  assert.equal(pollPlan({ mine: [], others, due: true, cursor: 40 }).watchers[0].terminal, `o${40 % others.length}`);
 });
