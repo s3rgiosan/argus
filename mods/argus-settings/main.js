@@ -1,4 +1,4 @@
-// The Settings window. The Mods tab turns Argus mods on and off; the File tab
+// The Settings window. The Mods tab turns Argus mods on and off; the `argus.json` tab
 // shows `argus.json` in Herdr's code editor. Save and the switches check the
 // text with the rules the mods use, and write only when the file on disk is
 // still the text the window last read.
@@ -234,7 +234,7 @@ export default class ArgusSettings extends View {
     return scrollArea("argus-settings-mods", [settingsGroup(t, "Mods", rows, CAPTION)], { padding: 22 });
   }
 
-  /** The File tab: the editor of `argus.json`. */
+  /** The `argus.json` tab: the editor of `argus.json`. */
   renderFile(t) {
     if (!this.state) return this.waiting(t);
     const font = settings();

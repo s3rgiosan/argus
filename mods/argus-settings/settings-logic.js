@@ -89,7 +89,7 @@ const MOD_INFO = {
 };
 
 /** The message when a switch is used while the editor has unsaved edits. */
-export const EDITS_FIRST = "Save or revert your edits in the File tab first.";
+export const EDITS_FIRST = "Save or revert your edits in the argus.json tab first.";
 
 /**
  * The rows of the Mods tab: one per mod that can be turned off, A to Z by title.
