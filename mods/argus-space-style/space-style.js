@@ -16,6 +16,52 @@ export const SWATCHES = [
   "#6366f1", "#8b5cf6", "#d946ef", "#ec4899", "#f43f5e", "#78716c", "#64748b", "#94a3b8",
 ];
 
+/**
+ * Herdr's six theme colors, in the order of its own Color menu (`PALETTE` in
+ * sheet-side's spaces.js). They follow the theme, so a space keeps them as names.
+ */
+export const THEME_COLORS = [
+  { color: "ansi6", label: "Cyan" }, { color: "ansi3", label: "Yellow" }, { color: "ansi4", label: "Blue" },
+  { color: "ansi5", label: "Magenta" }, { color: "ansi2", label: "Green" }, { color: "ansi1", label: "Red" },
+];
+const DEFAULT_COLOR = "ansi6";
+
+// Herdr's sidebar draws letter marks in one strong color per hue, because theme
+// colors can be too pale under a letter. These are Herdr's values (STRONG in
+// sheet-side's spaces.js), so the preview shows what the sidebar shows.
+const STRONG = { ansi6: "#1b8a7e", ansi3: "#c8653a", ansi4: "#3f74d9", ansi5: "#7461e0", ansi2: "#2f8f55", ansi1: "#c24f84" };
+const HEX = /^#[0-9a-f]{6}$/i;
+
+/**
+ * The fill of a space's mark, as Herdr's `markFill` draws it.
+ * @param {Record<string, string>} t the theme
+ * @param {unknown} color the stored color: a hex color, a theme color name or null
+ * @param {boolean} letters true when the sidebar shows letter marks
+ * @returns {string}
+ */
+export function markFill(t, color, letters) {
+  const name = color ?? DEFAULT_COLOR;
+  if (letters && typeof name === "string" && STRONG[name]) return STRONG[name];
+  if (typeof color === "string" && HEX.test(color)) return color;
+  return t[name] ?? t[DEFAULT_COLOR];
+}
+
+const luminance = (hex) => {
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
+    .map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+
+/**
+ * The text color on a space's mark, as Herdr's `letterMark` picks it: white,
+ * or near-black on a light custom color.
+ * @param {string} fill
+ * @returns {string}
+ */
+export function markText(fill) {
+  return HEX.test(fill) && !Object.values(STRONG).includes(fill) && luminance(fill) > 0.18 ? "#1b1b1b" : "#ffffff";
+}
+
 // One entry per emoji: the emoji, a space, then its search words.
 const RAW = [
   ["work", "Work", "💼", [

@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   CATEGORIES, SWATCHES, gridRows, leadingEmoji, findEmoji, normalHex, colorPlan, emojiPlan, emojiOf, hexText,
+  THEME_COLORS, markFill, markText,
 } from "../mods/argus-space-style/space-style.js";
 
 test("every category has a label, an icon and emoji that Herdr reads as a leading emoji", () => {
@@ -93,4 +94,33 @@ test("hexText is the field text for a stored color: hex in lower case, else empt
   assert.equal(hexText("#AABBCC"), "#aabbcc");
   assert.equal(hexText("ansi1"), "");
   assert.equal(hexText(undefined), "");
+});
+
+test("THEME_COLORS are Herdr's six theme colors, in the order of its Color menu", () => {
+  assert.deepEqual(THEME_COLORS.map((c) => c.color), ["ansi6", "ansi3", "ansi4", "ansi5", "ansi2", "ansi1"]);
+  for (const c of THEME_COLORS) assert.match(c.label, /^[A-Z][a-z]+$/);
+});
+
+test("markFill draws a space's color as Herdr's sidebar does", () => {
+  const t = { ansi6: "#00ffff", ansi4: "#0000ff" };
+  // Letter marks: a theme color, or no color, shows Herdr's strong color for its hue.
+  assert.equal(markFill(t, "ansi4", true), "#3f74d9");
+  assert.equal(markFill(t, null, true), "#1b8a7e");
+  // Other marks: the theme's own color, and no color is Herdr's default, ansi6.
+  assert.equal(markFill(t, "ansi4", false), "#0000ff");
+  assert.equal(markFill(t, null, false), "#00ffff");
+  // A hex color shows as it is in both modes; an unknown name falls back to ansi6.
+  assert.equal(markFill(t, "#94A3B8", true), "#94A3B8");
+  assert.equal(markFill(t, "#94a3b8", false), "#94a3b8");
+  assert.equal(markFill(t, "ansi9", false), "#00ffff");
+});
+
+test("markText is white, or near-black on a light custom color, as in Herdr's letterMark", () => {
+  assert.equal(markText("#94a3b8"), "#1b1b1b");
+  assert.equal(markText("#64748b"), "#ffffff");
+  assert.equal(markText("#3b82f6"), "#1b1b1b");
+  assert.equal(markText("#1b8a7e"), "#ffffff");
+  // A theme color that is not hex, or one of Herdr's strong colors, keeps white text.
+  assert.equal(markText("rgba(1,2,3,1)"), "#ffffff");
+  assert.equal(markText("#c8653a"), "#ffffff");
 });

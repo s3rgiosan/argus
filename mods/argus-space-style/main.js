@@ -5,16 +5,14 @@
 
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { spaces, shared, setShared, theme, props, checking } from "herdr";
+import { spaces, shared, setShared, theme, props, checking, layoutOptions } from "herdr";
 import { field, button, fieldLabel, errorLine, mutedText } from "./ui.js";
 import { createInputs } from "./pane.js";
-import { CATEGORIES, SWATCHES, gridRows, findEmoji, normalHex, hexText, colorPlan, emojiPlan, emojiOf, leadingEmoji } from "./space-style.js";
+import { CATEGORIES, SWATCHES, THEME_COLORS, markFill, markText, gridRows, findEmoji, normalHex, hexText, colorPlan, emojiPlan, emojiOf, leadingEmoji } from "./space-style.js";
 import { EMOJI_KEY } from "./space-emoji.js";
 
 const stopPress = (_e, cx) => cx.stop_propagation();
 
-/** What a stored color looks like: a hex color as it is, a theme color name by the theme, else `raised`. */
-const fillOf = (t, color) => (typeof color === "string" ? (color.startsWith("#") ? color : t[color] ?? t.raised) : t.raised);
 
 /** Emoji per grid row. */
 const PER_ROW = 9;
@@ -102,31 +100,36 @@ export default class SpaceStyle extends View {
     if (plan) setShared(EMOJI_KEY, plan);
   }
 
-  colorPart(t, cur) {
+  colorPart(t, cur, letters) {
     // The typed color shows only while the field has the keyboard; else the stored color shows.
     const typed = this.focused === "hex" ? normalHex(this.hex.value()) : null;
     const stored = normalHex(cur);
-    const swatch = (color) => div()
+    // A theme color swatch shows the fill the sidebar gives that color, and carries its name.
+    const swatch = (color, label) => div()
       .id(`swatch-${color}`)
       .size(22)
       .flex_none()
       .rounded_full()
-      .bg(color)
+      .bg(markFill(t, color, letters))
       .border_2()
-      .border_color(stored === color ? t.foreground : t.background)
+      .border_color(stored === color || cur === color ? t.foreground : t.background)
+      .when(Boolean(label), (el) => el.tooltip(label))
       .cursor_pointer()
       .hover((s) => s.opacity(0.8))
       .on_mouse_down("left", stopPress)
       .on_click(() => this.setColor(color));
-    const rows = [SWATCHES.slice(0, 8), SWATCHES.slice(8)];
+    const hexRow = (r) => h_flex().justify_between().children(r.map((c) => swatch(c)));
+    const themeRow = h_flex().justify_between().children(THEME_COLORS.map((c) => swatch(c.color, c.label)));
     return v_flex()
       .gap(8)
       .child(fieldLabel(t, "Color"))
-      .children(rows.map((r) => h_flex().justify_between().children(r.map(swatch))))
+      .child(themeRow)
+      .child(hexRow(SWATCHES.slice(0, 8)))
+      .child(hexRow(SWATCHES.slice(8)))
       .child(h_flex()
         .gap(6)
         .items_center()
-        .child(div().size(20).flex_none().rounded_full().border_1().border_color(t.border).bg(typed ?? fillOf(t, cur)))
+        .child(div().size(20).flex_none().rounded_full().border_1().border_color(t.border).bg(typed ?? markFill(t, cur, letters)))
         .child(field(t, "hex", this.hex, this.focused === "hex"))
         .child(button(t, "hex-set", "Set", (_e, cx) => this.submitHex(cx)))
         .child(button(t, "auto", "Automatic", () => this.setColor(null))))
@@ -209,7 +212,8 @@ export default class SpaceStyle extends View {
     // A preview of the space's icon, as the sidebar draws it: the stored emoji, else the
     // name's whole leading emoji, else its first letter, on its color.
     const mark = emoji ?? leadingEmoji(sp.name);
-    const fill = fillOf(t, cur);
+    const letters = layoutOptions().space_marks === "letter";
+    const fill = markFill(t, cur, letters);
     const preview = h_flex()
       .size(22)
       .flex_none()
@@ -219,11 +223,11 @@ export default class SpaceStyle extends View {
       .justify_center()
       .text_size(mark ? 14 : 11)
       .font_bold()
-      .text_color(t.solid_foreground)
+      .text_color(markText(fill))
       .child(mark ?? ([...sp.name][0]?.toUpperCase() ?? "?"));
     return body
       .child(h_flex().gap(8).items_center().child(preview).child(div().min_w(0).text_color(t.muted).truncate().child(sp.name)))
-      .child(this.colorPart(t, cur))
+      .child(this.colorPart(t, cur, letters))
       .child(this.emojiPart(t, emoji));
   }
 }
