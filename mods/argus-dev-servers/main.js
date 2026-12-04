@@ -94,7 +94,8 @@ export default class DevServers extends View {
       this.publish(); // clears dots stored before the mod was turned off
     } else {
       this.follow(cx, true);
-      // The first poll reads every local watcher, so the space dots stored before a restart are fixed at once.
+      // The first poll replaces the space dots stored before a restart: it starts from no states, then reads
+      // the focused project's watchers and the first batch of up to MAX_OTHERS others. The rest follow every OTHERS_MS.
       this.poll(cx);
     }
   }
