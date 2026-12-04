@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- You can turn Argus mods off and on while Herdr runs. The setting is `mods.disabled` in `argus.json`, a list of mod names. `argus-toolbar` and `argus-settings` always stay on, so you can always turn the others back on.
+- `argus-settings`: the window opens on a Mods tab with one switch per installed Argus mod, in the look of Herdr's Settings. A switch saves at once, with the same check and safe write as Save. The editor moves to the `argus.json` tab.
+- A mod that is off draws nothing and stops its timers, reads and watches. Its tab-row or sidebar block takes no space. Turned on again, it starts its work again without a layout rebuild.
+- `argus-toolbar`: a mod that is off has no button, and its panel closes when it is open.
+- `argus-stay-awake`: turned off, it stops keeping the display awake. The last `caffeinate` run ends within 120 seconds.
+- `argus-jobs`: turned off, the Jobs engine starts and moves no step. Agents that run keep running in their tabs.
+- `argus-space-groups` and `argus-space-style`: turned off, the Argus sidebar shows Herdr's plain space list, marks and Color item.
+- `lib/mod-switch.js` reads `mods.disabled` and follows it in each mod copy. `lib/ui.js` has `settingsGroup` and `settingRow`, copied from Herdr's Settings. `createBoardSync` in `lib/board-sync.js` takes a `paused` check.
+
+### Changed
+
+- The command palette still lists "Claude usage", "Open dev URL…" and "Space color and emoji…" while their mod is off, because Herdr reads palette entries from `mod.json`. Picking one shows a toast that the mod is off.
+
 ## [1.22.1] - 2026-12-04
 
 ### Changed

@@ -21,6 +21,7 @@ A popup that sets a space's color and emoji icon. The color goes to Herdr's shar
 - Search (`findEmoji`): every typed word must start one of the emoji's words. A search that is one whole emoji gives that emoji, also one the list does not have, so a pasted emoji can be picked. Enter takes the first match.
 - With letter marks, the search field takes the keyboard on open, and again after 300 ms, as Herdr's picker does.
 - The popup stays open after a pick. Esc closes it (Herdr).
+- Off switch: `createModSwitch` (`mod-switch.js`) follows `mods.disabled`. While `argus-space-style` is off, `render` gives an empty `div`, and the popup closes with `offToast("Space style")`, also when it opens from the palette or the sidebar while the mod is off. The sidebar hooks in `lib/space-style-view.js` read `shared("argus.mods.disabled")` with `isModOff`: `argusMark` gives the space and fill as Herdr picked them, `argusMarkText` gives Herdr's color, and `argusStyleItem(id, herdr)` gives Herdr's own Color item, which the patch in `scripts/space-style.mjs` passes in. The stored emoji and clear marks stay.
 
 ## Built from
 
@@ -30,6 +31,7 @@ A popup that sets a space's color and emoji icon. The color goes to Herdr's shar
 - `space-clear.js` (from `lib/`): `CLEAR_KEY`, `CLEAR_FILL`, `isClear`, `clearPlan`, `lettersIn` (letter marks from `layoutOptions()`) and `markPlan` (the space and fill a sidebar row draws). Tested in `tests/space-clear.test.js`. The sidebar copy uses the same file.
 - `ui.js`, `menu.js`, `pane.js`, `values.js`, `space-emoji.js` and `space-clear.js` are copies of the files in `lib/`.
 - The sidebar hooks: `scripts/space-style.mjs` patches the `argus-sheet-side` copy when this mod is installed. `addStyleMenu` puts `argusStyleItem(id)` in the place of Herdr's Color item in `menus.js`. The item reads "Color and emoji…" with letter marks and "Color" with color marks. `addStyleMarks` adds `({ w, fill } = argusMark(w, fill))` at the top of `row` (not for a worktree row) and `compact` in `spaces.js`, and wraps the letter color of `letterMark` in `argusMarkText(fill, …)`. `argusMark` reads the stored marks and passes them to `markPlan`: with letter marks, the space with its stored emoji and `CLEAR_FILL` for a clear space; with color marks, no change. `argusMarkText` gives `theme().foreground` on `CLEAR_FILL`. When the hooks apply, `withMarksLabel` renames the Letter choice of the layout's `space_marks` option to "Letter or icon". `lib/space-style-view.js` holds both hooks. Tested in `tests/space-style-patch.test.js` and `tests/space-emoji.test.js`.
+- `mod-switch.js`: a copy of `lib/mod-switch.js` (`createModSwitch`), with the copies of `argus-file.js`, `paths.js` and `values.js` that it imports.
 
 ## Watch out
 

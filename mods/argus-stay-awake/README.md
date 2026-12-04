@@ -10,6 +10,10 @@ While on, the mod runs `caffeinate -di -t 120` at once and again every 60 second
 
 `scripts/build-layout.mjs` places the button in the `Argus` layout, right of the toolbar.
 
+## Turn it off
+
+Turn the mod off in the Mods tab of Argus settings, or add `"argus-stay-awake"` to `mods.disabled` in `argus.json`. It turns on the same way. The change takes effect at once, with no layout rebuild. Off, the button goes away and its block takes no width. Keep-awake turns off, and the last `caffeinate` run ends within 120 seconds.
+
 ## Install
 
 From the repo root:

@@ -28,6 +28,7 @@ Runs a job as a graph of agent steps from a template in `argus.json`. Each step'
 - New job: Start checks the template, the text, the agents, then reads `git rev-parse HEAD` in the folder; a template with a `worktree` step and no commit shows an error. It queues `{ type: "new", template, text, folder, base }` and closes.
 - Result window: Save writes with `writeTextFile(path, text, expected)`; a stale file shows "The result file changed on disk. Reload to see it, or copy your edits first."
 - Engine errors show as one error toast, "Jobs could not run a step", until the message changes or a tick runs clean.
+- Off switch: `createModSwitch` (`mod-switch.js`) follows `mods.disabled`. While `argus-jobs` is off, `startTick` returns at once, so the engine starts and moves no step, and every view but `result` renders `div().size(0)`. The turn-off runs `engine.close()`, which gives the engine lock back unless a tick runs, and closes the popups. A result window with unsaved edits stays open and drawn. A popup that opens while the mod is off closes with `offToast("Jobs")`. Turned on, the next tick runs the engine again.
 
 ## Built from
 
@@ -35,6 +36,7 @@ Runs a job as a graph of agent steps from a template in `argus.json`. Each step'
 - `cards.js` (the job card), `main.js` (the engine and the views).
 - From `lib/`: `argus-file.js`, `values.js`, `agent-choices.js`, `accounts.js`, `profile-io.js`, `worktree.js`, `paths.js`, `follow.js`, `sync.js`, `gate.js`, `duration.js`, `ui.js`, `menu.js`, `icons.js`, `pane.js`.
 - `buildLayout` in `scripts/layout-build.mjs` adds the engine block `argus-jobs-engine` (`{ px: 0 }`, `window_drag: true`, props `{ view: "engine" }`) after the stay-awake block when `scripts/build-layout.mjs` finds `argus-jobs` installed.
+- `mod-switch.js`: a copy of `lib/mod-switch.js` (`createModSwitch`), with the copies of `argus-file.js`, `paths.js` and `values.js` that it imports.
 
 ## Watch out
 

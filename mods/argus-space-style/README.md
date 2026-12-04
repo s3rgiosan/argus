@@ -11,6 +11,10 @@ The emoji is the space's icon: it does not change the space's name. It is kept i
 
 The popup stays open after a pick, so you can set both. Esc closes it.
 
+## Turn it off
+
+Turn the mod off in the Mods tab of Argus settings, or add `"argus-space-style"` to `mods.disabled` in `argus.json`. It turns on the same way. The change takes effect at once, with no layout rebuild. Off, the Argus sidebar draws Herdr's own space marks, and the space menu shows Herdr's own Color item. The emoji stay saved and come back when you turn the mod on. A color set with the popup is Herdr's own space color, so it stays. Space color and emoji… in the command palette shows a toast that says the mod is off, because Herdr lists palette entries from `mod.json`.
+
 ## Install
 
 From the repo root:

@@ -65,6 +65,10 @@ In the `Argus` layout: the Jobs button beside the tab bar. `scripts/build-layout
 
 - Icons: [Lucide](https://lucide.dev) (ISC, `icons/LICENSE-Lucide.txt`).
 
+## Turn it off
+
+Turn the mod off in the Mods tab of Argus settings, or add `"argus-jobs"` to `mods.disabled` in `argus.json`. It turns on the same way. The change takes effect at once, with no layout rebuild. Off, the Jobs engine starts and moves no step, and the Jobs button and panel go away. Agents that run keep running in their tabs. Turned on, the engine moves the jobs on from where they stopped. A result window with unsaved edits stays open.
+
 ## Install
 
 From the repo root: `sh scripts/install.sh argus-jobs`, then `node scripts/build-layout.mjs`.

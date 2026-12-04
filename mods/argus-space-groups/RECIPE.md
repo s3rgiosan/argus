@@ -23,12 +23,14 @@ The popups of the space groups in Argus's sidebar copies (`argus-sheet-side` for
 - In this computer's section, the group headers show also when the machine has no spaces, so an empty group can still be renamed or deleted.
 - The hooks refuse to apply when a name they use (`cx`, `out`, `t`, `collapsed`, `m`, `from`) is not on its anchor line in Herdr's sidebar.
 - Fight guard (`guardPaused`): when Herdr's order leaves the group order 3 times within 60 s with the same groups and spaces, the copy stops sorting that machine until the groups or its spaces change. Two apps with different groups on one machine would else move its spaces back and forth.
+- Off switch: `createModSwitch` (`mod-switch.js`) follows `mods.disabled`. While `argus-space-groups` is off, `render` gives an empty `div` and the turn-off closes the popup. The sidebar hooks in `lib/space-groups-view.js` read `shared("argus.mods.disabled")` with `isModOff`: `argusSort` gives the rows as they came, `argusSections` draws the rows with no headers, `argusDropOnRow` does nothing and `argusNewGroupButton` gives an empty `div`. The groups in `argus-spaces.groups` stay.
 
 ## Built from
 
 - `main.js`: the `View`, with `menuPopup`, `menuRow`, `field` and `errorLine` from `ui.js`, `menuKey` and `menuHeight` from `menu.js`, `createInputs` from `pane.js`, and the icon loader of `icons.js`; `spaces`, `theme`, `shared`, `setShared`, `props`, `openOverlay`, `closeOverlay`, `checking`, `readTextFile`, `appHome` from `herdr`; `View` from `gpui-kit`; `h_flex` and `v_flex` from `gpui-base`.
 - `space-groups.js`: the store, the order, the sections, the checklist, the group menu and the fight guard. Pure, tested with `node --test` (`tests/space-groups.test.js`).
 - `ui.js`, `menu.js`, `pane.js`, `icons.js`, `values.js` and `space-groups.js` are copies of the files in `lib/`.
+- `mod-switch.js`: a copy of `lib/mod-switch.js` (`createModSwitch`), with the copies of `argus-file.js`, `paths.js` and `values.js` that it imports.
 
 ## Watch out
 

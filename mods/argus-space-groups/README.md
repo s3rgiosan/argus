@@ -21,6 +21,10 @@ In the `Argus` layout: the sidebar's New group button and its group headers.
 
 - Icons: [Lucide](https://lucide.dev) (ISC, `icons/LICENSE-Lucide.txt`).
 
+## Turn it off
+
+Turn the mod off in the Mods tab of Argus settings, or add `"argus-space-groups"` to `mods.disabled` in `argus.json`. It turns on the same way. The change takes effect at once, with no layout rebuild. Off, the Argus sidebar shows Herdr's plain space list: no group headers, no New group button, and Herdr's own space order. The groups stay saved and come back when you turn the mod on.
+
 ## Install
 
 From the repo root:

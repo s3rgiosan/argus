@@ -33,12 +33,14 @@ The tsk board as a Herdr panel, with the task in a pane beside the terminals. Ev
 - Expand: the board reads the live layout (`layout()`) for the `argus-panel` column and its width. At or within 20 px of the column's `max` (900) it counts as expanded, so a drag or a restart reads the same. A click on a panel that is not expanded keeps its width in `argus-tsk.panelWidth` and runs `layout.resize { id: "argus-panel", px: <max> }`; on an expanded one it resizes back to that width, else to 368, Herdr's panel width (`panel.js`).
 - Answer and Send Back use `flows.js` with `{ reply, setStatus }` built on `runTsk`: one reply, then the status the flow picks. When the reply went out but the status change failed, "Retry Status Change" repeats only the status change.
 - Row click: sets `argus-tsk.selected`. If the shown tab has a pane of this mod, `pane.focus` it; else `pane.split { pane: <tab's focused pane>, direction: "right", mod: "argus-tsk", props: { view: "task" } }`.
+- Off switch: `createModSwitch` (`mod-switch.js`) follows `mods.disabled`. While `argus-tsk` is off, `render` gives an empty `div` before `followStore`, `startSync` returns at once and the poll timer does nothing. The turn-off runs `pause()`: it ends the store watch, cancels the debounced reload, gives the lock back, and closes a popup. Turned on, `resume()` starts the watch and a sync, and a task pane reads its task again.
 
 ## Built from
 
 - `main.js`: the `View`; `exec`, `home`, `appHome`, `readTextFile`, `checking`, `theme`, `shared`, `setShared`, `props`, `run`, `openOverlay`, `closeOverlay`, `panes`, `spaces`, `watchFolder`, `layout`, `focused` from `herdr`; `randomUUID` from `crypto`; `h_flex`, `v_flex` and `Input` from `gpui-base` (the textarea comes from `createInputs` in `pane.js`). Every `cx.spawn` body starts with `await cx.sleep(0)`.
 - `tsk.js` (argv for every command), `locate.js` (tsk lookup, store folder, version check, settings), `model.js` (JSON to camelCase rows), `board.js` (sections, scopes, the followed project, capture target), `flows.js` (block and review flows), `detail.js` (task read state, status choices and actions per status, status dropdown picks, form changes, optimistic patches), `timing.js` (debounce with an injectable clock), `panel.js` (the panel column's width and the expand button's resize), `store.js` (the `tsk.json` stamp that tells a real store change from read noise). All pure, tested with `node --test`.
 - Copies of the files in `lib/`: `ui.js`, `menu.js` (`menuHeight` sizes the scopes and status popups), `icons.js`, `pane.js` (`openModPane`, `setTitle`, `shareTitle`, `createInputs`), `follow.js`, `paths.js`, `gate.js`, `sync.js` and `values.js`.
+- `mod-switch.js`: a copy of `lib/mod-switch.js` (`createModSwitch`), with the copies of `argus-file.js`, `paths.js` and `values.js` that it imports.
 
 ## Watch out
 

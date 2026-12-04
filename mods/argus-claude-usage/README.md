@@ -34,6 +34,10 @@ For each account, the mod runs Claude Code (`usage.sh`) and asks it for usage wi
 - An account whose sign-in no longer works shows "Open Claude with this account to sign in". Asking such an account can leave its stored tokens empty; Claude Code does that, not the mod.
 - macOS or Linux (`sh`, `mkfifo`).
 
+## Turn it off
+
+Turn the mod off in the Mods tab of Argus settings, or add `"argus-claude-usage"` to `mods.disabled` in `argus.json`. It turns on the same way. The change takes effect at once, with no layout rebuild. Off, the Usage button and panel go away and no Claude Code run starts. A fetch that runs stops after the account it reads now. Claude usage in the command palette shows a toast that says the mod is off, because Herdr lists palette entries from `mod.json`.
+
 ## Install
 
 From the repo root:

@@ -29,6 +29,10 @@ In the `Argus` layout: the Tasks button beside the tab bar.
 - The functionality follows [tskdeck](https://github.com/s3rgiosan/tskdeck), by the same author. Not affiliated with tsk (gettsk.sh).
 - Icons: [Lucide](https://lucide.dev) (ISC, `icons/LICENSE-Lucide.txt`).
 
+## Turn it off
+
+Turn the mod off in the Mods tab of Argus settings, or add `"argus-tsk"` to `mods.disabled` in `argus.json`. It turns on the same way. The change takes effect at once, with no layout rebuild. Off, the Tasks button and panel go away, task panes draw nothing, the store watch stops, and no `tsk` command runs. Turned on, the board and the shown task read again.
+
 ## Install
 
 From the repo root:
