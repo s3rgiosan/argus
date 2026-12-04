@@ -30,11 +30,16 @@ export default class StayAwake extends View {
     if (this.modSwitch.off && !checking()) this.fit(true);
   }
 
-  /** Stops the timer. A `caffeinate` already running ends within 120 s. */
+  /** Stops the timer and the off-switch follower when the copy goes. */
   close() {
+    this.stopTimer();
+    this.modSwitch.stop();
+  }
+
+  /** Stops the timer. A `caffeinate` already running ends within 120 s. The follower keeps running. */
+  stopTimer() {
     this.timer?.cancel();
     this.timer = null;
-    this.modSwitch.stop();
   }
 
   /** The mod turned off or on in `argus.json`: off ends keep-awake, and the block follows. */
@@ -97,7 +102,7 @@ export default class StayAwake extends View {
   apply(mode, cx) {
     this.mode = mode;
     if (mode === "off") {
-      this.close();
+      this.stopTimer();
       this.warned = false;
     } else if (!this.timer) {
       this.timer = cx.timer.every(TICK_MS, (cx) => this.onTick(cx));
