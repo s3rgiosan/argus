@@ -1,8 +1,19 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
+import { ALWAYS_ON, SWITCHABLE_MODS } from "../lib/argus-file.js";
 import { DISABLED_KEY, POLL_MS, SETTLE_MS, blockResize, createModSwitch, disabledList, isModOff, offToast, touchesFile, waitAfter, withModSwitch } from "../lib/mod-switch.js";
 
 const DIR = "/home/test/.config/herdr-app";
+
+test("every mod in the repo is switchable or always on, and every switchable mod follows the switch", () => {
+  const mods = readdirSync(new URL("../mods/", import.meta.url), { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name);
+  assert.deepEqual([...mods].sort(), [...SWITCHABLE_MODS, ...ALWAYS_ON].sort());
+  for (const name of SWITCHABLE_MODS) {
+    const main = readFileSync(new URL(`../mods/${name}/main.js`, import.meta.url), "utf8");
+    assert.match(main, /createModSwitch\(/, name);
+  }
+});
 const FILE = `${DIR}/argus.json`;
 
 test("disabledList keeps Argus mod names in switch order", () => {
