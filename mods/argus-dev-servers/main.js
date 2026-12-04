@@ -11,7 +11,7 @@ import { appHome, checking, closeOverlay, exec, focused, hc, home, layout, notif
 import { followFolder } from "./follow.js";
 import { openInBrowser } from "./pane.js";
 import { iconResolver, probeIcons } from "./icons.js";
-import { baseLabel, findProject, findUrl, healthOf, isWatchPane, labelEntries, mergeUrls, ownsPane, portTarget, rowsHeight, shellIdle, shellQuote, sidebarNarrow, stripAnsi } from "./dev.js";
+import { baseLabel, findProject, findUrl, healthOf, isWatchPane, labelEntries, mergeUrls, ownsPane, portTarget, rowsHeight, shellIdle, shellQuote, sidebarNarrow, stripAnsi, parseJson, withTimeout } from "./dev.js";
 
 const MOD = "argus-dev-servers";
 /** The layout block this view sizes; `scripts/build-layout.mjs` places it. */
@@ -20,6 +20,10 @@ const FOLLOW_MS = 1000;
 const DETECT_MS = 10_000;
 const POLL_MS = 5000;
 const READ_LINES = "80";
+/** Longest wait for a `hc` read, label or get. */
+const READ_MS = 5000;
+/** Longest wait for `hc send`, which can wait while a person has an unfinished draft in the terminal. */
+const SEND_MS = 15_000;
 /** Shared: terminal -> the last local URL its watcher printed, so it outlives the read lines and a restart. */
 const URLS = `${MOD}.urls`;
 
@@ -27,15 +31,6 @@ const URLS = `${MOD}.urls`;
 function storeUrls(updates) {
   const next = mergeUrls(shared(URLS), panes().map((p) => p.terminal).filter(Boolean), updates);
   if (next) setShared(URLS, next);
-}
-
-/** Parsed JSON, or null. */
-function parseJson(text) {
-  try {
-    return JSON.parse(text);
-  } catch {
-    return null;
-  }
 }
 
 /** The stored URL of `terminal`, or null. */
@@ -76,7 +71,9 @@ export default class DevServers extends View {
       cx.notify();
     });
     cx.timer.every(FOLLOW_MS, (cx) => this.follow(cx, false));
-    cx.timer.every(DETECT_MS, (cx) => this.follow(cx, true));
+    cx.timer.every(DETECT_MS, (cx) => {
+      if (window()?.visible !== false) this.follow(cx, true);
+    });
     cx.timer.every(POLL_MS, (cx) => this.poll(cx));
     this.follow(cx, true);
   }
@@ -104,6 +101,11 @@ export default class DevServers extends View {
       }
       if (seq === this.seq) this.setProject(next, cx);
     });
+  }
+
+  /** Runs `hc` with `args`; a call that takes longer than `ms` fails. */
+  call(cx, args, ms) {
+    return withTimeout(hc(args), (n) => cx.sleep(n), ms);
   }
 
   /** The pane name base of `dir`, from git once per folder. */
@@ -156,8 +158,8 @@ export default class DevServers extends View {
         await Promise.all(watchers.map(async (w) => {
           try {
             const [r, info] = await Promise.all([
-              hc(["read", w.terminal, "--lines", READ_LINES]),
-              hc(["get", w.terminal, "--json"]).catch(() => null),
+              this.call(cx, ["read", w.terminal, "--lines", READ_LINES], READ_MS),
+              this.call(cx, ["get", w.terminal, "--json"], READ_MS).catch(() => null),
             ]);
             if (r.code !== 0) return;
             const text = stripAnsi(r.stdout);
@@ -197,8 +199,10 @@ export default class DevServers extends View {
     return next;
   }
 
-  /** Splits `from` down, names the new pane, and types the command into its shell. */
+  /** Splits `from` down (or the focused terminal when `from` closed), names the new pane, and types the command into its shell. */
   async launchNow(from, entry, dir, cx) {
+    from = panes().find((p) => p.pane === from.pane && p.terminal) ?? this.source();
+    if (!from) throw new Error("No terminal is open to split.");
     const before = new Set(panes().map((p) => p.pane));
     run("pane.split", { direction: "down", pane: from.pane });
     let made = null;
@@ -209,9 +213,9 @@ export default class DevServers extends View {
     if (!made) throw new Error("The new pane did not open.");
     run("pane.rename", { pane: made.pane, name: entry.label });
     run("pane.focus", { pane: from.pane });
-    // The pane name shows in the window; this label lets `hc ls` find watchers.
-    await hc(["label", made.terminal, `watch=${entry.label}`]).catch(() => null);
-    const sent = await hc(["send", made.terminal, `cd ${shellQuote(dir)} && ${entry.command}`]);
+    // The pane name shows in the window; the `watch=` label lets `hc ls` find watchers.
+    await this.call(cx, ["label", made.terminal, `watch=${entry.label}`], READ_MS).catch(() => null);
+    const sent = await this.call(cx, ["send", made.terminal, `cd ${shellQuote(dir)} && ${entry.command}`], SEND_MS);
     if (sent.code !== 0) throw new Error((sent.stderr || sent.stdout).trim() || "hc send failed.");
   }
 
@@ -246,11 +250,11 @@ export default class DevServers extends View {
   /** Types the command again into a watcher pane whose server stopped. */
   resume(entry, w, cx) {
     this.act(entry, "Starting…", "start", async (dir, cx) => {
-      const sent = await hc(["send", w.terminal, `cd ${shellQuote(dir)} && ${entry.command}`]);
+      const sent = await this.call(cx, ["send", w.terminal, `cd ${shellQuote(dir)} && ${entry.command}`], SEND_MS);
       if (sent.code !== 0) throw new Error((sent.stderr || sent.stdout).trim() || "hc send failed.");
       // Wait up to 3 s for the server's process to take over, so the next poll does not see the idle shell.
       for (let i = 0; i < 30; i++) {
-        const info = await hc(["get", w.terminal, "--json"]).catch(() => null);
+        const info = await this.call(cx, ["get", w.terminal, "--json"], READ_MS).catch(() => null);
         if (info?.code === 0 && !shellIdle(parseJson(info.stdout))) break;
         await cx.sleep(100);
       }
@@ -344,7 +348,7 @@ export default class DevServers extends View {
       const found = await Promise.all(local.map(async (p) => {
         let url = null;
         try {
-          const r = await hc(["read", p.terminal, "--lines", READ_LINES]);
+          const r = await this.call(cx, ["read", p.terminal, "--lines", READ_LINES], READ_MS);
           url = r.code === 0 ? findUrl(stripAnsi(r.stdout)) : null;
         } catch {
           // Use the stored URL.

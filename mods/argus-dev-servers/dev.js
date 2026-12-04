@@ -27,7 +27,8 @@ export function scriptRank(name) {
 
 const devNames = (obj) => (isObject(obj) ? Object.keys(obj).filter((k) => scriptRank(k) >= 0) : []);
 
-function parseJson(text) {
+/** Parsed JSON, or null. */
+export function parseJson(text) {
   try {
     return JSON.parse(text);
   } catch {
@@ -177,7 +178,7 @@ export function pickEntries(entries) {
 }
 
 /**
- * Gives each entry its pane name, as `herdr-watch` names them: `watch: <base>` for the
+ * Gives each entry its pane name: `watch: <base>` for the
  * first `dev`, `watch: <base> <name>` for the others, and `watch: <base> <tool> <name>`
  * when an earlier row has the same name.
  *
@@ -366,7 +367,7 @@ export function ownsPane(dir, pane) {
 /** True for a terminal pane named `watch: …`. */
 export const isWatchPane = (p) => typeof p?.terminal === "string" && typeof p?.name === "string" && p.name.startsWith("watch: ");
 
-/** Below this width Herdr's sidebar is a rail of icons (`expanded` in Herdr's `sheet-side`). */
+/** Below this width the sidebar is a rail of icons. */
 export const EXPANDED_MIN = 160;
 
 /**
@@ -385,4 +386,22 @@ export function sidebarNarrow(tree) {
   };
   const px = find(tree)?.size?.px;
   return typeof px === "number" && px < EXPANDED_MIN;
+}
+
+/**
+ * Resolves with `promise`, or rejects when `sleep(ms)` ends first. The call itself
+ * keeps running; only the wait ends.
+ * @template T
+ * @param {Promise<T>} promise
+ * @param {(ms: number) => Promise<unknown>} sleep
+ * @param {number} ms
+ * @returns {Promise<T>}
+ */
+export function withTimeout(promise, sleep, ms) {
+  return Promise.race([
+    promise,
+    Promise.resolve(sleep(ms)).then(() => {
+      throw new Error(`The call timed out after ${ms} ms.`);
+    }),
+  ]);
 }
