@@ -41,6 +41,9 @@ function switchTo(p, view, extra, width, height, kind = "popup") {
   openOverlay({ mod: GROUP_POPUP, kind, width, height, props: { view, ...extra } });
 }
 
+/** Shown when the group a popup acts on no longer exists. */
+const GONE = "This group was deleted.";
+
 export default class SpaceGroups extends View {
   init(_props, cx) {
     const p = props() ?? {};
@@ -54,6 +57,7 @@ export default class SpaceGroups extends View {
     if (this.view === "name") {
       const group = store().groups.find((item) => item.id === p.group);
       this.renaming = group?.id ?? null;
+      this.renamingGone = p.group !== undefined && !group;
       this.nameInput = createInputs(this)("name", { value: group?.name ?? "", placeholder: "Group name" }, (cx) => this.saveName(cx));
     }
     if (checking()) return;
@@ -90,7 +94,7 @@ export default class SpaceGroups extends View {
     const active = this.at ?? 0;
     const parts = items.length
       ? items.map((item, index) => menuRow(t, `group-${item.id}`, { label: item.label, active: index === active, tick: this.icon("check"), onClick: () => this.pick(p, item.id) }))
-      : [menuRow(t, "group-gone", { label: "This group was deleted.", enabled: false, tick: this.icon("check"), onClick: () => {} })];
+      : [menuRow(t, "group-gone", { label: GONE, enabled: false, tick: this.icon("check"), onClick: () => {} })];
     return menuPopup(t, {
       id: "argus-space-groups-group",
       listId: "argus-space-groups-group-list",
@@ -195,6 +199,11 @@ export default class SpaceGroups extends View {
   saveName(cx) {
     const p = props() ?? {};
     const current = store();
+    if (this.renamingGone || (this.renaming !== null && !current.groups.some((item) => item.id === this.renaming))) {
+      this.error = GONE;
+      cx.notify();
+      return;
+    }
     const name = this.nameInput.value();
     const error = checkName(current, name, this.renaming ?? undefined);
     if (error !== null) {
