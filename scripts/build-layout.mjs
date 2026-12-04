@@ -18,7 +18,7 @@ import { toolbarSettings } from "../lib/argus-file.js";
 import { PANE_HEADER, SHIPPED_HEADER, PaneHeaderError, addFolderOption, ownsHeader, paneHeaderManifest, patchPaneHeader, useHeader, withFolderOption } from "./pane-header.mjs";
 import { GROUP_FILES, GroupsError, SIDEBAR, SHIPPED_SIDEBAR, SidebarError, addGroups, addSheetGroups, addSheetGroupsMain, ownsSidebar, sidebarManifest, patchSidebar, patchSidebarSwitch, useSidebar, withBranchOption } from "./sidebar.mjs";
 import { AGENT_LIST, AGENT_LIST_FILES, AgentListError, SHIPPED_AGENT_LIST, addAccountHooks, addSheetAccountHooks, agentListManifest, ownsAgentList, useAgentList } from "./agent-list.mjs";
-import { STYLE_FILES, StyleError, addStyleMarks, addStyleMenu } from "./space-style.mjs";
+import { STYLE_FILES, StyleError, addStyleMarks, addStyleMenu, withMarksLabel } from "./space-style.mjs";
 import { SHEET_PANE, SHEET_SIDE, SHEET_TABS, SHIPPED_SHEET_PANE, SHIPPED_SHEET_SIDE, SHIPPED_SHEET_TABS, SKIPPED_FILES, SheetCopyError, copyManifest, ownsCopy, renameCopy, useCopy } from "./sheet-copies.mjs";
 import { SHIPPED_TAB_ROW, TAB_ROW, TAB_ROW_FILES, TabRowError, addTabAccountHooks, ownsTabRow, tabRowManifest, useTabRow } from "./tab-row.mjs";
 import { buildLayout, panelsFromManifests, planLayoutFile, planStateFile, ArgusBlocksError, LAYOUT_NAME, LEGACY_NAME } from "./layout-build.mjs";
@@ -349,6 +349,8 @@ const groups = existsSync(join(modsDir, "argus-space-groups", "main.js"));
 const branchSwitch = { apply: { "spaces.js": patchSidebarSwitch }, files: {}, errors: [SidebarError], warning: "the space rows show the repo and branch" };
 const folderSwitch = { apply: { "main.js": addFolderOption }, files: {}, errors: [PaneHeaderError], warning: "the pane headers always show the folder" };
 const spaceStyle = existsSync(join(modsDir, "argus-space-style", "main.js"));
+// The Space style hooks, with argus-space-style installed. When they apply, the layout's Letter marks read "Letter or icon".
+const styleHooks = { apply: { "spaces.js": addStyleMarks, "menus.js": addStyleMenu }, files: STYLE_FILES, errors: [StyleError], warning: "the sidebar shows no space emoji and keeps Herdr's Color item" };
 const copies = [
   {
     spec: { shipped: SHIPPED_HEADER, copy: PANE_HEADER, what: "pane header", patch: { "main.js": patchPaneHeader }, manifest: paneHeaderManifest, owns: ownsHeader, errors: [PaneHeaderError] },
@@ -411,12 +413,13 @@ const copies = [
         branchSwitch,
         ...(groups ? [{ apply: { "spaces.js": (source) => addSheetGroups(source, SHEET_SIDE), "main.js": addSheetGroupsMain }, files: GROUP_FILES, errors: [GroupsError], warning: "the sidebar has no groups" }] : []),
         { apply: { "agents.js": addSheetAccountHooks }, files: AGENT_LIST_FILES, errors: [AgentListError], warning: "the agents list shows Herdr's icons" },
-        ...(spaceStyle ? [{ apply: { "spaces.js": addStyleMarks, "menus.js": addStyleMenu }, files: STYLE_FILES, errors: [StyleError], warning: "the sidebar shows no space emoji and keeps Herdr's Color item" }] : []),
+        ...(spaceStyle ? [styleHooks] : []),
       ],
     },
     use: (out, applied) => {
       const used = useCopy(out, SHIPPED_SHEET_SIDE, SHEET_SIDE);
-      return applied.includes(branchSwitch) ? withBranchOption(used) : used;
+      const switched = applied.includes(branchSwitch) ? withBranchOption(used) : used;
+      return applied.includes(styleHooks) ? withMarksLabel(switched) : switched;
     },
   },
   {

@@ -20,9 +20,73 @@ test("every category has a label, an icon and emoji that Herdr reads as a leadin
   }
 });
 
-test("swatches are 16 lower-case hex colors that normalHex keeps", () => {
-  assert.equal(SWATCHES.length, 16);
+test("swatches are 12 lower-case hex colors that normalHex keeps", () => {
+  assert.equal(SWATCHES.length, 12);
   assert.ok(SWATCHES.every((s) => normalHex(s) === s));
+});
+
+// CIEDE2000 color difference: under about 20, two 22 px dots are easy to confuse.
+const lab = (hex) => {
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
+    .map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+  const f = (v) => (v > 0.008856 ? Math.cbrt(v) : 7.787 * v + 16 / 116);
+  const x = f((0.4124 * r + 0.3576 * g + 0.1805 * b) / 0.95047);
+  const y = f(0.2126 * r + 0.7152 * g + 0.0722 * b);
+  const z = f((0.0193 * r + 0.1192 * g + 0.9505 * b) / 1.08883);
+  return [116 * y - 16, 500 * (x - y), 200 * (y - z)];
+};
+const rad = (deg) => (deg * Math.PI) / 180;
+const deg = (r) => ((r * 180) / Math.PI + 360) % 360;
+function apart(hexA, hexB) {
+  const [L1, a1, b1] = lab(hexA);
+  const [L2, a2, b2] = lab(hexB);
+  const C = (Math.hypot(a1, b1) + Math.hypot(a2, b2)) / 2;
+  const G = 0.5 * (1 - Math.sqrt(C ** 7 / (C ** 7 + 25 ** 7)));
+  const C1 = Math.hypot(a1 * (1 + G), b1);
+  const C2 = Math.hypot(a2 * (1 + G), b2);
+  const h1 = deg(Math.atan2(b1, a1 * (1 + G)));
+  const h2 = deg(Math.atan2(b2, a2 * (1 + G)));
+  let dh = C1 * C2 === 0 ? 0 : h2 - h1;
+  if (dh > 180) dh -= 360;
+  else if (dh < -180) dh += 360;
+  const dH = 2 * Math.sqrt(C1 * C2) * Math.sin(rad(dh / 2));
+  const L = (L1 + L2) / 2;
+  const Cp = (C1 + C2) / 2;
+  const h = C1 * C2 === 0 ? h1 + h2 : Math.abs(h1 - h2) <= 180 ? (h1 + h2) / 2 : (h1 + h2 + (h1 + h2 < 360 ? 360 : -360)) / 2;
+  const T = 1 - 0.17 * Math.cos(rad(h - 30)) + 0.24 * Math.cos(rad(2 * h)) + 0.32 * Math.cos(rad(3 * h + 6)) - 0.2 * Math.cos(rad(4 * h - 63));
+  const SL = 1 + (0.015 * (L - 50) ** 2) / Math.sqrt(20 + (L - 50) ** 2);
+  const SC = 1 + 0.045 * Cp;
+  const SH = 1 + 0.015 * Cp * T;
+  const RT = -2 * Math.sqrt(Cp ** 7 / (Cp ** 7 + 25 ** 7)) * Math.sin(rad(60 * Math.exp(-(((h - 275) / 25) ** 2))));
+  const dL = (L2 - L1) / SL;
+  const dC = (C2 - C1) / SC;
+  const dHs = dH / SH;
+  return Math.sqrt(dL ** 2 + dC ** 2 + dHs ** 2 + RT * dC * dHs);
+}
+
+test("apart gives 0 for one color and about 100 for black and white", () => {
+  assert.equal(apart("#808080", "#808080"), 0);
+  assert.ok(apart("#000000", "#ffffff") > 99 && apart("#000000", "#ffffff") < 101);
+});
+
+test("swatches stay apart from each other", () => {
+  for (const [i, a] of SWATCHES.entries()) {
+    for (const b of SWATCHES.slice(i + 1)) assert.ok(apart(a, b) >= 18, `${a} and ${b} look alike`);
+  }
+});
+
+test("swatches run as a rainbow, from red to pink", () => {
+  const hue = (hex) => {
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
+    const max = Math.max(r, g, b);
+    const d = max - Math.min(r, g, b);
+    const h = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+    return (h * 60 + 360) % 360;
+  };
+  // The last swatch is pink, past 300 degrees; every other one has a larger hue than the one before.
+  const hues = SWATCHES.slice(0, -1).map(hue);
+  assert.ok(hues.every((h, i) => i === 0 || h > hues[i - 1]), hues.join(", "));
+  assert.ok(hue(SWATCHES.at(-1)) > 300);
 });
 
 test("leadingEmoji keeps joiners, skin tones and flags, and ignores plain text", () => {

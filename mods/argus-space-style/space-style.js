@@ -7,13 +7,16 @@ import { leadingEmoji } from "./space-emoji.js";
 export { leadingEmoji, emojiOf, emojiPlan } from "./space-emoji.js";
 
 /**
- * The swatches the popup offers: strong colors that read under white text on
- * a space mark, in light and dark themes. They are values a person stores, as
- * Herdr's own sidebar keeps hex colors in "space.colors", not colors of the UI.
+ * The hex swatches the popup offers under Herdr's 6 theme colors: a rainbow in two
+ * rows of 6, one color per hue from red to pink. Each is the Tailwind CSS shade (400
+ * to 600) that keeps the 12 as far apart as they can be (a test keeps every pair
+ * apart). They are
+ * values a person stores, as Herdr's own sidebar keeps hex colors in "space.colors",
+ * not colors of the UI.
  */
 export const SWATCHES = [
-  "#ef4444", "#f97316", "#f59e0b", "#84cc16", "#22c55e", "#14b8a6", "#06b6d4", "#3b82f6",
-  "#6366f1", "#8b5cf6", "#d946ef", "#ec4899", "#f43f5e", "#78716c", "#64748b", "#94a3b8",
+  "#f87171", "#fb923c", "#fbbf24", "#a3e635", "#16a34a", "#14b8a6",
+  "#38bdf8", "#3b82f6", "#4f46e5", "#c084fc", "#c026d3", "#db2777",
 ];
 
 /**

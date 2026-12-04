@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { STYLE_FILES, StyleError, addStyleMarks, addStyleMenu } from "../scripts/space-style.mjs";
+import { STYLE_FILES, StyleError, addStyleMarks, addStyleMenu, withMarksLabel } from "../scripts/space-style.mjs";
 
 const parses = (source) => {
   try {
@@ -15,6 +15,10 @@ const parses = (source) => {
 // Made-up files with the lines of Herdr's sheet-side that the hooks need.
 const SPACES = `import { div } from "gpui-kit";
 import { spaces, shared } from "herdr";
+
+const letterMark = (name, fill, size, text) => div().bg(fill)
+  .text_color(/^#[0-9a-f]{6}$/i.test(fill) && luminance(fill) > 0.18 ? "#1b1b1b" : "#ffffff")
+  .child(name);
 
 export class SpaceList {
   row({ w, i, g, tree }, t, fill, fromIndex, sp) {
@@ -44,11 +48,12 @@ export class SidebarMenu {
 }
 `;
 
-test("addStyleMarks: rows and folded rows draw the stored emoji; worktree rows stay", () => {
+test("addStyleMarks: rows and folded rows take the stored mark; worktree rows stay", () => {
   const out = addStyleMarks(SPACES);
-  assert.match(out, /^import \{ spaces, shared \} from "herdr";\nimport \{ argusStyled \} from "\.\/space-style-view\.js";$/m);
-  assert.ok(out.includes("  row({ w, i, g, tree }, t, fill, fromIndex, sp) {\n    if (!tree) w = argusStyled(w);\n    const on = w.active;"));
-  assert.ok(out.includes("  compact({ w }, t, fill) {\n    w = argusStyled(w);\n    const emoji = w.name;"));
+  assert.match(out, /^import \{ spaces, shared \} from "herdr";\nimport \{ argusMark, argusMarkText \} from "\.\/space-style-view\.js";$/m);
+  assert.ok(out.includes("  row({ w, i, g, tree }, t, fill, fromIndex, sp) {\n    if (!tree) ({ w, fill } = argusMark(w, fill));\n    const on = w.active;"));
+  assert.ok(out.includes("  compact({ w }, t, fill) {\n    ({ w, fill } = argusMark(w, fill));\n    const emoji = w.name;"));
+  assert.ok(out.includes('  .text_color(argusMarkText(fill, /^#[0-9a-f]{6}$/i.test(fill) && luminance(fill) > 0.18 ? "#1b1b1b" : "#ffffff"))\n'));
   assert.ok(parses(out));
 });
 
@@ -57,6 +62,7 @@ test("addStyleMarks: refuses a missing or doubled anchor", () => {
     ["row({ w, i, g, tree }, t, fill, fromIndex, sp) {", "row({ w, i, g }, t, fill) {"],
     ["compact({ w }, t, fill) {", "compact(r, t, fill) {"],
     ['import { spaces, shared } from "herdr";', 'import * as herdr from "herdr";'],
+    ['"#1b1b1b" : "#ffffff")', '"#000" : "#fff")'],
   ]) {
     assert.throws(() => addStyleMarks(SPACES.replace(anchor, changed)), StyleError, anchor);
   }
@@ -80,6 +86,23 @@ test("STYLE_FILES: the view hooks and the lib files they import", () => {
   assert.deepEqual(STYLE_FILES, {
     "space-style-view.js": "lib/space-style-view.js",
     "space-emoji.js": "lib/space-emoji.js",
+    "space-clear.js": "lib/space-clear.js",
     "values.js": "lib/values.js",
   });
+});
+
+test("withMarksLabel: the Letter choice of Space marks reads Letter or icon", () => {
+  const layout = { options: {
+    space_marks: { kind: "choice", label: "Space marks", default: "color", choices: [{ value: "color", label: "Color" }, { value: "letter", label: "Letter" }] },
+    compact: { kind: "switch" },
+  } };
+  const out = withMarksLabel(layout);
+  assert.deepEqual(out.options.space_marks.choices, [{ value: "color", label: "Color" }, { value: "letter", label: "Letter or icon" }]);
+  assert.deepEqual(out.options.compact, { kind: "switch" });
+  assert.equal(layout.options.space_marks.choices[1].label, "Letter");
+  // A layout without the option, or without a letter choice, stays as it is.
+  assert.deepEqual(withMarksLabel({ options: {} }), { options: {} });
+  assert.deepEqual(withMarksLabel({}), {});
+  const other = { options: { space_marks: { kind: "choice", choices: [{ value: "color", label: "Color" }] } } };
+  assert.deepEqual(withMarksLabel(other), other);
 });

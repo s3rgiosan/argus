@@ -14,6 +14,7 @@ export class StyleError extends Error {
 export const STYLE_FILES = {
   "space-style-view.js": "lib/space-style-view.js",
   "space-emoji.js": "lib/space-emoji.js",
+  "space-clear.js": "lib/space-clear.js",
   "values.js": "lib/values.js",
 };
 
@@ -38,17 +39,22 @@ function findAnchors(lines, anchors) {
 
 const indentOf = (line) => line.match(/^[ \t]*/)[0];
 
-/** The anchors of `spaces.js`. The hooks reassign `w`, so it must be a parameter of both methods. */
+// The line of Herdr's letterMark that picks the letter's color from the fill.
+const LETTER_TEXT = /^\.text_color\((.*"#1b1b1b".*)\)$/;
+
+/** The anchors of `spaces.js`. The hooks reassign `w` and `fill`, so both must be parameters of both methods. */
 const MARK_ANCHORS = {
   herdrImport: (text) => HERDR_IMPORT.test(text),
   row: (text) => text === "row({ w, i, g, tree }, t, fill, fromIndex, sp) {",
   compact: (text) => text === "compact({ w }, t, fill) {",
+  letterText: (text) => LETTER_TEXT.test(text),
 };
 
 /**
- * `spaces.js` of Herdr's `sheet-side` with the stored emoji as each space's mark. A row
- * and a folded row draw the space with its emoji at the start of its name, where Herdr
- * takes the mark from. A worktree row draws a branch icon and keeps the plain name.
+ * `spaces.js` of Herdr's `sheet-side` with the stored mark of each space, in letter marks
+ * only. A row and a folded row draw the space with its emoji at the start of its name,
+ * where Herdr takes the mark from, and with no fill when it is clear. A letter on a clear
+ * mark takes the theme's text color. A worktree row draws a branch icon and keeps the plain name.
  * @param {string} source
  * @returns {string}
  * @throws {StyleError} When an anchor is missing or is on more than one line.
@@ -59,10 +65,15 @@ export function addStyleMarks(source) {
   const body = (i) => `${indentOf(lines[i])}  `;
   const out = [];
   lines.forEach((line, i) => {
+    if (i === at.letterText) {
+      const color = LETTER_TEXT.exec(line.trim())[1];
+      out.push(`${indentOf(line)}.text_color(argusMarkText(fill, ${color}))`);
+      return;
+    }
     out.push(line);
-    if (i === at.herdrImport) out.push('import { argusStyled } from "./space-style-view.js";');
-    if (i === at.row) out.push(`${body(i)}if (!tree) w = argusStyled(w);`);
-    if (i === at.compact) out.push(`${body(i)}w = argusStyled(w);`);
+    if (i === at.herdrImport) out.push('import { argusMark, argusMarkText } from "./space-style-view.js";');
+    if (i === at.row) out.push(`${body(i)}if (!tree) ({ w, fill } = argusMark(w, fill));`);
+    if (i === at.compact) out.push(`${body(i)}({ w, fill } = argusMark(w, fill));`);
   });
   return out.join("\n");
 }
@@ -94,4 +105,19 @@ export function addStyleMenu(source) {
     if (i === at.herdrImport) out.push('import { argusStyleItem } from "./space-style-view.js";');
   });
   return out.join("\n");
+}
+
+/**
+ * A copy of `layout` where the Letter choice of Space marks reads "Letter or icon",
+ * because the Argus sidebar draws a space's stored emoji only in that mode. A layout
+ * without that choice comes back as it is.
+ * @param {object} layout
+ * @returns {object}
+ */
+export function withMarksLabel(layout) {
+  const choices = layout?.options?.space_marks?.choices;
+  if (!Array.isArray(choices) || !choices.some((c) => c?.value === "letter")) return layout;
+  const out = structuredClone(layout);
+  out.options.space_marks.choices = choices.map((c) => (c?.value === "letter" ? { ...c, label: "Letter or icon" } : c));
+  return out;
 }

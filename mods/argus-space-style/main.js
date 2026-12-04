@@ -1,21 +1,51 @@
 // Space style: a popup that sets a space's color and emoji. The color goes to
 // Herdr's shared "space.colors", which every Herdr sidebar reads. The emoji goes
 // to the shared "argus-space-style.emojis", for a sidebar to draw as the space's
-// icon; the space's name stays as it is.
+// icon; the space's name stays as it is. The emoji and "No color" show only with
+// letter marks; with color marks the popup offers only the colors.
 
-import { View, div } from "gpui-kit";
+import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { spaces, shared, setShared, theme, props, checking, layoutOptions } from "herdr";
 import { field, button, fieldLabel, errorLine, mutedText } from "./ui.js";
 import { createInputs } from "./pane.js";
 import { CATEGORIES, SWATCHES, THEME_COLORS, markFill, markText, gridRows, findEmoji, normalHex, hexText, colorPlan, emojiPlan, emojiOf, leadingEmoji } from "./space-style.js";
 import { EMOJI_KEY } from "./space-emoji.js";
+import { CLEAR_FILL, CLEAR_KEY, clearPlan, isClear, lettersIn } from "./space-clear.js";
 
 const stopPress = (_e, cx) => cx.stop_propagation();
+/** True when the sidebar shows letter marks, the mode with emoji and clear marks. */
+const lettersOn = () => lettersIn(layoutOptions());
 
+/** The red bar of the "No color" ring, tinted by `text_color`. */
+const NO_COLOR_ICON = "mods/argus-space-style/icons/no-color.svg";
+/** Colors per row, as Herdr's own 6 theme colors. */
+const PER_SWATCH_ROW = 6;
+/** Slots per row: the colors, then one for No color on the theme row, empty on the others. */
+const SWATCH_SLOTS = PER_SWATCH_ROW + 1;
 
 /** Emoji per grid row. */
 const PER_ROW = 9;
+
+/**
+ * A round mark with no fill: a ring with a red bar across it, so it does not read as a color.
+ * @param {Record<string, string>} t the theme
+ * @param {number} size
+ * @param {string} ring the ring's color
+ * @param {number} [width] the ring's width, 2 or 1
+ */
+function noColor(t, size, ring, width = 2) {
+  return h_flex()
+    .size(size)
+    .flex_none()
+    .rounded_full()
+    .when(width === 2, (el) => el.border_2())
+    .when(width === 1, (el) => el.border_1())
+    .border_color(ring)
+    .items_center()
+    .justify_center()
+    .child(svg(NO_COLOR_ICON).size(size - 2 * width).text_color(t.ansi1));
+}
 
 export default class SpaceStyle extends View {
   init(_props, cx) {
@@ -39,7 +69,7 @@ export default class SpaceStyle extends View {
       if (first) this.setEmoji(first.emoji);
     });
     this.search.on("change", (_e, cx) => cx.notify());
-    if (!checking()) {
+    if (!checking() && lettersOn()) {
       this.search.focus();
       // The popup can take the keyboard only after it shows.
       cx.timer.after(300, () => this.search.focus());
@@ -63,11 +93,18 @@ export default class SpaceStyle extends View {
     return this.hex.value() !== this.filled;
   }
 
-  /** Saves the color and shows it in the hex field. */
+  /** Saves the color and shows it in the hex field. A color ends a clear mark. */
   setColor(color) {
     if (!this.space()) return;
     this.fillHex(color);
     setShared("space.colors", colorPlan(shared("space.colors"), this.id, color));
+    this.setClear(false);
+  }
+
+  /** Stores the space's mark as clear, or not. Herdr's color stays for color marks. */
+  setClear(on) {
+    if (!this.space() || isClear(shared(CLEAR_KEY), this.id) === on) return;
+    setShared(CLEAR_KEY, clearPlan(shared(CLEAR_KEY), this.id, on));
   }
 
   /**
@@ -100,10 +137,12 @@ export default class SpaceStyle extends View {
     if (plan) setShared(EMOJI_KEY, plan);
   }
 
-  colorPart(t, cur, letters) {
+  colorPart(t, cur, letters, clear) {
     // The typed color shows only while the field has the keyboard; else the stored color shows.
     const typed = this.focused === "hex" ? normalHex(this.hex.value()) : null;
-    const stored = normalHex(cur);
+    // A clear mark hides the stored color, so no color swatch shows as picked.
+    const stored = clear ? null : normalHex(cur);
+    const picked = clear ? null : cur;
     // A theme color swatch shows the fill the sidebar gives that color, and carries its name.
     const swatch = (color, label) => div()
       .id(`swatch-${color}`)
@@ -112,24 +151,40 @@ export default class SpaceStyle extends View {
       .rounded_full()
       .bg(markFill(t, color, letters))
       .border_2()
-      .border_color(stored === color || cur === color ? t.foreground : t.background)
+      .border_color(stored === color || picked === color ? t.foreground : t.background)
       .when(Boolean(label), (el) => el.tooltip(label))
       .cursor_pointer()
       .hover((s) => s.opacity(0.8))
       .on_mouse_down("left", stopPress)
       .on_click(() => this.setColor(color));
-    const hexRow = (r) => h_flex().justify_between().children(r.map((c) => swatch(c)));
-    const themeRow = h_flex().justify_between().children(THEME_COLORS.map((c) => swatch(c.color, c.label)));
+    // "No color", with letter marks only: an empty ring with a red bar, ringed in the text color when picked.
+    const none = noColor(t, 22, clear ? t.foreground : t.border)
+      .id("swatch-none")
+      .cursor_pointer()
+      .hover((s) => s.opacity(0.8))
+      .tooltip("No color")
+      .on_mouse_down("left", stopPress)
+      .on_click(() => this.setClear(true));
+    // Each row has the same number of slots, spread with justify_between, so all columns line up.
+    const row = (cells) => h_flex().justify_between().children([
+      ...cells,
+      ...Array.from({ length: SWATCH_SLOTS - cells.length }, () => div().size(22).flex_none()),
+    ]);
+    const themeCells = THEME_COLORS.map((c) => swatch(c.color, c.label));
+    // The dot beside the hex field: the typed color, a clear mark, or the stored color.
+    const dot = typed ? div().size(20).flex_none().rounded_full().border_1().border_color(t.border).bg(typed)
+      : clear ? noColor(t, 20, t.border, 1)
+      : div().size(20).flex_none().rounded_full().border_1().border_color(t.border).bg(markFill(t, cur, letters));
     return v_flex()
       .gap(8)
       .child(fieldLabel(t, "Color"))
-      .child(themeRow)
-      .child(hexRow(SWATCHES.slice(0, 8)))
-      .child(hexRow(SWATCHES.slice(8)))
+      .child(row(letters ? [...themeCells, none] : themeCells))
+      .child(row(SWATCHES.slice(0, PER_SWATCH_ROW).map((c) => swatch(c))))
+      .child(row(SWATCHES.slice(PER_SWATCH_ROW).map((c) => swatch(c))))
       .child(h_flex()
         .gap(6)
         .items_center()
-        .child(div().size(20).flex_none().rounded_full().border_1().border_color(t.border).bg(typed ?? markFill(t, cur, letters)))
+        .child(dot)
         .child(field(t, "hex", this.hex, this.focused === "hex"))
         .child(button(t, "hex-set", "Set", (_e, cx) => this.submitHex(cx)))
         .child(button(t, "auto", "Automatic", () => this.setColor(null))))
@@ -209,12 +264,14 @@ export default class SpaceStyle extends View {
     const cur = (shared("space.colors") ?? {})[this.id] ?? null;
     this.followColor(cx, cur);
     const emoji = emojiOf(shared(EMOJI_KEY), this.id);
-    // A preview of the space's icon, as the sidebar draws it: the stored emoji, else the
-    // name's whole leading emoji, else its first letter, on its color.
+    // A preview of the space's icon, as the sidebar draws it. Letter marks: the stored
+    // emoji, else the name's whole leading emoji, else its first letter, on its color.
+    // Color marks: the color only, as a dot the size of the sidebar's folded color mark.
     const mark = emoji ?? leadingEmoji(sp.name);
-    const letters = layoutOptions().space_marks === "letter";
-    const fill = markFill(t, cur, letters);
-    const preview = h_flex()
+    const letters = lettersOn();
+    const clear = letters && isClear(shared(CLEAR_KEY), this.id);
+    const fill = clear ? CLEAR_FILL : markFill(t, cur, letters);
+    const letterPreview = h_flex()
       .size(22)
       .flex_none()
       .rounded(6)
@@ -223,11 +280,13 @@ export default class SpaceStyle extends View {
       .justify_center()
       .text_size(mark ? 14 : 11)
       .font_bold()
-      .text_color(markText(fill))
+      .text_color(clear ? t.foreground : markText(fill))
       .child(mark ?? ([...sp.name][0]?.toUpperCase() ?? "?"));
+    const preview = letters ? letterPreview
+      : h_flex().size(22).flex_none().items_center().justify_center().child(div().size(12).rounded(4).bg(fill));
     return body
       .child(h_flex().gap(8).items_center().child(preview).child(div().min_w(0).text_color(t.muted).truncate().child(sp.name)))
-      .child(this.colorPart(t, cur, letters))
-      .child(this.emojiPart(t, emoji));
+      .child(this.colorPart(t, cur, letters, clear))
+      .when(letters, (el) => el.child(this.emojiPart(t, emoji)));
   }
 }
