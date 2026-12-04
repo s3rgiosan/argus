@@ -151,7 +151,8 @@ function findBlock(node, id) {
  * shared state, so a copy knows the last state before it reads the file.
  * `follow` reads `argus.json` and watches Herdr's app folder. When the list
  * changes it writes the shared state (only when it differs), calls `list`, then
- * calls `off` when this mod turned off or on, then re-renders the copy.
+ * calls `off` when this mod turned off or on, then re-renders the copy. The
+ * first read of the file also calls `list` when the list did not change.
  *
  * @param {string} name The mod folder name.
  * @param {SwitchHost} host The Herdr functions.
@@ -164,8 +165,13 @@ export function createModSwitch(name, host) {
   let watch = null;
   let stopped = false;
 
-  const apply = (cx, next, handlers) => {
-    if (next.length === disabled.length && next.every((mod, i) => mod === disabled[i])) return;
+  // The first read calls `list` even when the list did not change, because the list from shared state
+  // may already hold a mod whose panel is open from before.
+  const apply = (cx, next, handlers, first) => {
+    if (next.length === disabled.length && next.every((mod, i) => mod === disabled[i])) {
+      if (first) handlers.list?.(cx, disabled);
+      return;
+    }
     const was = disabled.includes(name);
     disabled = next;
     if (!isSame(host.shared(DISABLED_KEY), next)) host.setShared(DISABLED_KEY, next);
@@ -184,8 +190,9 @@ export function createModSwitch(name, host) {
       return;
     }
     if (stopped || now === text) return;
+    const first = text === undefined;
     text = now;
-    apply(cx, modSwitches(now).disabled, handlers);
+    apply(cx, modSwitches(now).disabled, handlers, first);
   };
 
   return {

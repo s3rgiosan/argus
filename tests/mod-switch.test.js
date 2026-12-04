@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { ALWAYS_ON, SWITCHABLE_MODS } from "../lib/argus-file.js";
+import { hideDisabled } from "../mods/argus-toolbar/toolbar-logic.js";
 import { DISABLED_KEY, POLL_MS, SETTLE_MS, blockResize, createModSwitch, disabledList, isModOff, offToast, touchesFile, waitAfter, withModSwitch } from "../lib/mod-switch.js";
 
 const DIR = "/home/test/.config/herdr-app";
@@ -169,6 +170,34 @@ test("createModSwitch writes shared state only when it differs", async () => {
   assert.equal(other.off, true);
   sw.stop();
   other.stop();
+});
+
+test("createModSwitch calls list on the first read when the list did not change, so the toolbar closes an open panel", async () => {
+  const host = fakeHost('{"mods":{"disabled":["argus-tsk"]}}', ["argus-tsk"]);
+  const sw = createModSwitch("argus-toolbar", host);
+  const calls = [];
+  sw.follow(fakeCx(), { list: (_cx, list) => calls.push(list), off: () => calls.push("off") });
+  await settle();
+  assert.deepEqual(calls, [["argus-tsk"]]);
+  assert.equal(host.writes, 0);
+  // A later read of a new text with the same list calls nothing.
+  host.text = '{"mods":{"disabled":["argus-tsk"]},"toolbar":{}}';
+  host.watches.at(-1).settle([FILE]);
+  await settle();
+  assert.equal(calls.length, 1);
+  sw.stop();
+});
+
+test("the toolbar's first read hides a panel that shows a turned-off mod", async () => {
+  const tree = { id: "root", children: [{ id: "argus-panel", hidden: false, children: [{ id: "argus-panels", active: "argus-tsk", children: [] }] }] };
+  const ids = { panel: "argus-panel", stack: "argus-panels" };
+  const host = fakeHost('{"mods":{"disabled":["argus-tsk"]}}', ["argus-tsk"]);
+  const sw = createModSwitch("argus-toolbar", host);
+  const commands = [];
+  sw.follow(fakeCx(), { list: (_cx, list) => commands.push(...hideDisabled(tree, ids, list)) });
+  await settle();
+  assert.deepEqual(commands, [["layout.hide", { id: "argus-panel" }]]);
+  sw.stop();
 });
 
 test("createModSwitch keeps the last state when the file cannot be read", async () => {
