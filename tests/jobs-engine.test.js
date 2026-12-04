@@ -247,3 +247,80 @@ test("Stop job before Herdr lists terminals ends a starting step's agent once it
   await late.engine.tick();
   assert.equal(count, 1);
 });
+
+test("one kill that throws is reported and the other kills and actions still run", async () => {
+  const job = withStep(withStep(makeJob("j1"), "plan", { state: "done", terminal: "t1" }), "build", { state: "running", terminal: "t2" });
+  const other = makeJob("j2");
+  const { engine, store, calls } = world({
+    jobs: { j1: job, j2: other },
+    actions: [
+      { id: "a1", type: "stop", job: "j1" },
+      { id: "a2", type: "pause", job: "j2" },
+    ],
+    terminals: [live("t1"), live("t2")],
+  });
+  engine.runner.killStep = (target, stepId) => {
+    const terminal = target.steps[stepId].terminal;
+    if (terminal === "t1") throw new Error("no such terminal");
+    calls.kills.push(terminal);
+    return terminal;
+  };
+  await engine.tick();
+  assert.deepEqual(calls.kills, ["t2"]);
+  assert.equal(calls.reports.length, 1);
+  assert.match(calls.reports[0], /no such terminal/);
+  assert.equal(store[JOBS].j1.stopped, true);
+  assert.equal(store[JOBS].j2.paused, true);
+});
+
+test("Clean up removes nothing when an agent could not be ended", async () => {
+  const job = withStep(withStep(makeJob("j1"), "plan", { state: "done", terminal: "t1" }), "build", { state: "done" });
+  const { engine, store } = world({ jobs: { j1: job }, actions: [{ id: "a1", type: "cleanUp", job: "j1" }], terminals: [live("t1")] });
+  let cleaned = 0;
+  engine.runner.killStep = () => {
+    throw new Error("no such terminal");
+  };
+  engine.runner.cleanUp = async () => {
+    cleaned += 1;
+    return { removed: [], kept: [] };
+  };
+  await engine.tick();
+  assert.equal(cleaned, 0);
+  assert.equal(store[JOBS].j1.kept[0].note, "An agent did not end, so Clean up removed nothing");
+  assert.equal(store[JOBS].j1.cleaning, null);
+});
+
+test("a clean up that waits is saved on the job, so another engine finishes it", async () => {
+  const job = withStep(withStep(makeJob("j1"), "plan", { state: "done", terminal: "t1" }), "build", { state: "done" });
+  const first = world({ jobs: { j1: job }, actions: [{ id: "a1", type: "cleanUp", job: "j1" }], terminals: [live("t1")] });
+  await first.engine.tick();
+  assert.deepEqual(first.store[JOBS].j1.cleaning, { addresses: ["t1"], until: NOW + CLEAN_UP_WAIT_MS });
+
+  // A new engine (a reload, or another copy) with the saved jobs and no memory of the wait.
+  const second = world({ jobs: first.store[JOBS], terminals: [live("t1", { state: "finished" })] });
+  let cleaned = 0;
+  second.engine.runner.cleanUp = async () => {
+    cleaned += 1;
+    return { removed: [], kept: [] };
+  };
+  second.state.now += 1_000;
+  await second.engine.tick();
+  assert.equal(cleaned, 1);
+  assert.equal(second.store[JOBS].j1, undefined);
+});
+
+test("a saved clean up that waits too long keeps the folders and clears the wait", async () => {
+  const job = { ...withStep(withStep(makeJob("j1"), "plan", { state: "done", terminal: "t1" }), "build", { state: "done" }), cleaning: { addresses: ["t1"], until: NOW - 1 } };
+  const { engine, store } = world({ jobs: { j1: job }, terminals: [live("t1")] });
+  await engine.tick();
+  assert.equal(store[JOBS].j1.cleaning, null);
+  assert.equal(store[JOBS].j1.kept.length, 1);
+});
+
+test("a result over 1 MiB ends the step with a clear note", async () => {
+  const job = withStep(makeJob("j1"), "plan", { state: "running", terminal: "t1", startedAt: NOW - 60_000 });
+  const { engine, store } = world({ jobs: { j1: job }, terminals: [live("t1", { status: "done", turn: 1 })], read: async () => "x".repeat(1024 * 1024) });
+  await engine.tick();
+  assert.equal(store[JOBS].j1.steps.plan.state, "needs-you");
+  assert.equal(store[JOBS].j1.steps.plan.note, "The result is over 1 MiB.");
+});

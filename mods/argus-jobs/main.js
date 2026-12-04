@@ -93,11 +93,11 @@ function queue(action) {
   setShared(ACTIONS_KEY, queueAction(shared(ACTIONS_KEY), { id: randomUUID(), ...action }));
 }
 
-/** The folder of the focused terminal, else the folder where the shown space starts terminals, else the home folder. */
+/** The folder of the focused terminal on this machine, else the folder where the shown space starts terminals, else the home folder. */
 function defaultFolder() {
   const where = focused();
-  if (typeof where?.cwd === "string" && where.cwd !== "") return where.cwd;
   const space = spaces().find((entry) => entry.id === where?.space);
+  if (space?.machine === null && typeof where?.cwd === "string" && where.cwd !== "") return where.cwd;
   return space && space.machine === null && space.folder !== "" ? space.folder : home();
 }
 
