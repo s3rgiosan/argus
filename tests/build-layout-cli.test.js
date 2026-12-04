@@ -615,13 +615,18 @@ test("sheet side: group anchors that moved leave out the groups only, with a war
   assert.equal(blockMod(builtLayout(dir), "spaces").mod, "argus-sheet-side");
 });
 
-test("sheet side: a space list without its branch text keeps Herdr's sidebar, with a message", () => {
+test("sheet side: a space list without its branch text keeps the copy with its groups and account hooks, without the switch", () => {
   const dir = withSheet({ spaces: fixture("sheet-spaces.txt").replace("gitTail(g", "spaceTail(g") });
   const r = run(dir);
   assert.equal(r.status, 0);
-  assert.match(r.stderr, /^build-layout: Herdr's sidebar changed .*; the layout uses Herdr's sidebar$/m);
-  assert.equal(existsSync(join(dir, "mods", "argus-sheet-side")), false);
-  assert.equal(blockMod(builtLayout(dir), "spaces").mod, "sheet-side");
+  assert.match(r.stderr, /^build-layout: Herdr's sidebar changed \(.*\); the space rows show the repo and branch$/m);
+  const spaces = copyText(dir, "argus-sheet-side", "spaces.js");
+  assert.doesNotMatch(spaces, /argusBranchShown/);
+  assert.match(spaces, /argusInit\(this, cx, "argus-sheet-side"\);/);
+  assert.match(copyText(dir, "argus-sheet-side", "agents.js"), /argusAccountsInit/);
+  const layout = builtLayout(dir);
+  assert.equal(blockMod(layout, "spaces").mod, "argus-sheet-side");
+  assert.deepEqual(Object.keys(layout.options), ["pane_gaps", "argus_pane_folder"]);
 });
 
 test("sheet tabs: copies the mod with its pictures, the account hooks and its own asset paths", () => {
@@ -643,7 +648,7 @@ test("sheet pane: the header copy shows mod titles and the folder switch, which 
   assert.match(main, /argusFolderShown\(\)/);
   const layout = builtLayout(dir);
   assert.equal(blockMod(layout, "main").pane.header.content.mod, "argus-sheet-pane");
-  assert.deepEqual(Object.keys(layout.options), ["pane_gaps", "space_branch", "pane_folder"]);
+  assert.deepEqual(Object.keys(layout.options), ["pane_gaps", "argus_space_branch", "argus_pane_folder"]);
 });
 
 test("sheet pane: a header without the folder element keeps the copy, without the switch", () => {
@@ -653,7 +658,7 @@ test("sheet pane: a header without the folder element keeps the copy, without th
   assert.match(r.stderr, /^build-layout: Herdr's pane header changed \(expected one folder element, found 0\); the pane headers always show the folder$/m);
   const layout = builtLayout(dir);
   assert.equal(blockMod(layout, "main").pane.header.content.mod, "argus-sheet-pane");
-  assert.deepEqual(Object.keys(layout.options), ["pane_gaps", "space_branch"]);
+  assert.deepEqual(Object.keys(layout.options), ["pane_gaps", "argus_space_branch"]);
 });
 
 test("sheet copies: the Argus panel sits in the sheet, after Herdr's panel", () => {

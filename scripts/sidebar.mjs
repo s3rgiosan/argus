@@ -48,8 +48,8 @@ export function patchSidebar(source) {
   return source.slice(0, at) + patched + source.slice(at + line.length);
 }
 
-/** The key of the Settings › Look switch that shows the repo and branch text on space rows. */
-export const BRANCH_OPTION = "space_branch";
+/** The key of the Settings › Look switch that shows the repo and branch text on space rows. The `argus_` prefix keeps it apart from Herdr's own option keys. */
+export const BRANCH_OPTION = "argus_space_branch";
 
 /** The switch's declaration in the layout's `options`. Off by default: the rows show only the counts. */
 export const BRANCH_OPTION_DECLARATION = {
@@ -61,7 +61,7 @@ export const BRANCH_OPTION_DECLARATION = {
 
 /**
  * Herdr's sidebar source with the repo and branch text behind the layout's
- * `space_branch` switch: the `where` line of `gitTail` gives an empty string while
+ * `argus_space_branch` switch: the `where` line of `gitTail` gives an empty string while
  * the switch is off. The ahead and behind counts always show.
  *
  * @param {string} source The shipped `mods/sheet-side/spaces.js`.
@@ -320,7 +320,7 @@ const SHEET_SPACES_ANCHORS = {
 };
 
 /**
- * `spaces.js` of Herdr's `sheet-side` sidebar, after `patchSidebar`, with the space groups
+ * `spaces.js` of Herdr's `sheet-side` sidebar, with or without `patchSidebarSwitch`, with the space groups
  * hooks. The view of the hooks is the `SpaceList`. `copy` names the copy's folder, where
  * the hooks find the group icons. Every hook applies, or none does.
  *

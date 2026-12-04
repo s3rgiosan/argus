@@ -113,8 +113,8 @@ export function useHeader(layout, mod) {
   return out;
 }
 
-/** The key of the Settings › Look switch that shows or hides the folder and branch in pane headers. */
-export const FOLDER_OPTION = "pane_folder";
+/** The key of the Settings › Look switch that shows or hides the folder and branch in pane headers. The `argus_` prefix keeps it apart from Herdr's own option keys. */
+export const FOLDER_OPTION = "argus_pane_folder";
 
 /** The switch's declaration in the layout's `options`. */
 export const FOLDER_OPTION_DECLARATION = {
@@ -129,7 +129,7 @@ const FOLDER_ELEMENT = /^([ \t]*)\.child\((div\(\)\.flex_1\(\)\..*folder\(p\.cwd
 
 /**
  * Herdr's `sheet-pane` header with the folder switch: the folder and branch show only while
- * the layout's `pane_folder` option is on. Off, an empty element keeps their room, so the
+ * the layout's `argus_pane_folder` option is on. Off, an empty element keeps their room, so the
  * status and the hover buttons stay at the right end.
  *
  * @param {string} source The shipped `mods/sheet-pane/main.js`, before or after `patchPaneHeader`.

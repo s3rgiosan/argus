@@ -221,10 +221,11 @@ function shippedFiles(dir) {
  * opens on itself renamed to the copy. `patch` changes files by name and must apply.
  * Each `extends` step adds more to the patched files and writes its `files` (copy
  * path to repo path); a step that does not apply is left out, and its `warning` says so.
+ * `applied` lists the steps that applied.
  * @param {{ shipped: string, copy: string, what: string, all?: boolean, patch: Record<string, (source: string) => string>,
  *   manifest: (shipped: object) => object, owns: (manifest: object | null) => boolean, errors: Function[],
  *   extends?: { apply: Record<string, (source: string) => string>, files: Record<string, string>, errors: Function[], warning: string }[] }} spec
- * @returns {{ written: boolean, error: string | null, warnings: string[], applied: string[] }}
+ * @returns {{ written: boolean, error: string | null, warnings: string[], applied: object[] }}
  */
 function writeCopy({ shipped, copy: name, what, all = false, patch, manifest, owns, errors, extends: steps = [] }) {
   const none = (error) => ({ written: false, error, warnings: [], applied: [] });
@@ -285,7 +286,7 @@ function writeCopy({ shipped, copy: name, what, all = false, patch, manifest, ow
     }
     for (const [path, text] of result.sources) texts.set(path, text);
     Object.assign(extra, result.files);
-    applied.push(step.warning);
+    applied.push(step);
   }
   try {
     mkdirSync(copy, { recursive: true });
@@ -343,6 +344,9 @@ function extendCopy(texts, { apply, files, errors }, isPatchError) {
 }
 
 const groups = existsSync(join(modsDir, "argus-space-groups", "main.js"));
+// The switch steps: the layout declares a switch in Settings › Look only when its step applied.
+const branchSwitch = { apply: { "spaces.js": patchSidebarSwitch }, files: {}, errors: [SidebarError], warning: "the space rows show the repo and branch" };
+const folderSwitch = { apply: { "main.js": addFolderOption }, files: {}, errors: [PaneHeaderError], warning: "the pane headers always show the folder" };
 const copies = [
   {
     spec: { shipped: SHIPPED_HEADER, copy: PANE_HEADER, what: "pane header", patch: { "main.js": patchPaneHeader }, manifest: paneHeaderManifest, owns: ownsHeader, errors: [PaneHeaderError] },
@@ -397,17 +401,20 @@ const copies = [
       copy: SHEET_SIDE,
       what: "sidebar",
       all: true,
-      patch: { "spaces.js": patchSidebarSwitch },
+      patch: {},
       manifest: (shipped) => copyManifest(shipped, "Sidebar"),
       owns: ownsCopy,
-      errors: [SidebarError, SheetCopyError],
+      errors: [SheetCopyError],
       extends: [
+        branchSwitch,
         ...(groups ? [{ apply: { "spaces.js": (source) => addSheetGroups(source, SHEET_SIDE), "main.js": addSheetGroupsMain }, files: GROUP_FILES, errors: [GroupsError], warning: "the sidebar has no groups" }] : []),
         { apply: { "agents.js": addSheetAccountHooks }, files: AGENT_LIST_FILES, errors: [AgentListError], warning: "the agents list shows Herdr's icons" },
       ],
     },
-    // The branch switch shows in Settings › Look with the copy.
-    use: (out) => withBranchOption(useCopy(out, SHIPPED_SHEET_SIDE, SHEET_SIDE)),
+    use: (out, applied) => {
+      const used = useCopy(out, SHIPPED_SHEET_SIDE, SHEET_SIDE);
+      return applied.includes(branchSwitch) ? withBranchOption(used) : used;
+    },
   },
   {
     spec: {
@@ -433,12 +440,11 @@ const copies = [
       manifest: (shipped) => copyManifest(shipped, "Pane header"),
       owns: ownsCopy,
       errors: [PaneHeaderError, SheetCopyError],
-      extends: [{ apply: { "main.js": addFolderOption }, files: {}, errors: [PaneHeaderError], warning: "the pane headers always show the folder" }],
+      extends: [folderSwitch],
     },
-    // The folder switch shows in Settings › Look only when the copy has it.
     use: (out, applied) => {
       const used = useCopy(out, SHIPPED_SHEET_PANE, SHEET_PANE);
-      return applied.length > 0 ? withFolderOption(used) : used;
+      return applied.includes(folderSwitch) ? withFolderOption(used) : used;
     },
   },
 ];
