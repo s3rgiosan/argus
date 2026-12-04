@@ -23,6 +23,8 @@ import {
   healthOf,
   shellIdle,
   stripAnsi,
+  withTimeout,
+  parseJson,
   isWatchPane,
 } from "../mods/argus-dev-servers/dev.js";
 
@@ -295,4 +297,30 @@ test("ownsPane: a watcher pane belongs to the project when its folder is inside 
   assert.equal(ownsPane("/home/test/a/web", { cwd: "/home/test/b/web" }), false);
   assert.equal(ownsPane("/home/test/a/web", { cwd: "/home/test/a/web2" }), false);
   assert.equal(ownsPane("/home/test/a/web", { cwd: null }), false);
+});
+
+test("withTimeout gives the result of a call that finishes in time", async () => {
+  const sleep = () => new Promise(() => {});
+  assert.equal(await withTimeout(Promise.resolve("done"), sleep, 100), "done");
+});
+
+test("withTimeout rejects when the sleep ends first", async () => {
+  const never = new Promise(() => {});
+  await assert.rejects(withTimeout(never, () => Promise.resolve(), 100), /timed out after 100 ms/);
+});
+
+test("withTimeout passes on the error of a call that fails in time", async () => {
+  const sleep = () => new Promise(() => {});
+  await assert.rejects(withTimeout(Promise.reject(new Error("boom")), sleep, 100), /boom/);
+});
+
+test("withTimeout hands the limit to the sleep", async () => {
+  let seen = null;
+  await withTimeout(Promise.resolve(1), (ms) => { seen = ms; return new Promise(() => {}); }, 250);
+  assert.equal(seen, 250);
+});
+
+test("parseJson gives the value, or null for text that is not JSON", () => {
+  assert.deepEqual(parseJson('{"a":1}'), { a: 1 });
+  assert.equal(parseJson("{nope"), null);
 });

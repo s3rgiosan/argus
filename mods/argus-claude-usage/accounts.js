@@ -93,9 +93,20 @@ function nonEmpty(value) {
   return typeof value === "string" && value.trim() ? value.trim() : null;
 }
 
+/** True when `text` is valid JSON. */
+function parses(text) {
+  try {
+    JSON.parse(text);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Reads a text file with the first reader that returns text. A reader that
- * rejects or returns null passes the read on to the next one.
+ * rejects or returns null passes the read on to the next one. For a `.json`
+ * file, text that does not parse (a read cut at a size limit) does the same.
  *
  * @param {((path: string) => Promise<string | null>)[]} readers
  * @param {string} path
@@ -105,7 +116,7 @@ export async function readFirst(readers, path) {
   for (const read of readers) {
     try {
       const text = await read(path);
-      if (typeof text === "string") return text;
+      if (typeof text === "string" && (!path.endsWith(".json") || parses(text))) return text;
     } catch {
       // Try the next reader.
     }

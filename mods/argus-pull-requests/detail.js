@@ -3,6 +3,7 @@
 
 import { buildGroups, groupOf, prsInScope } from "./board.js";
 import { prKey } from "./model.js";
+import { compareNames } from "./follow.js";
 import { displayName, shownOrder as orderOf } from "./forge-board.js";
 import { NO_METHOD, pickMergeMethod } from "./actions.js";
 
@@ -188,7 +189,7 @@ export function summaryOf(detail) {
 
 /** Orders threads by path, then line. */
 function byPlace(a, b) {
-  if (a.path !== b.path) return a.path < b.path ? -1 : 1;
+  if (a.path !== b.path) return compareNames(a.path, b.path);
   return (a.line ?? 0) - (b.line ?? 0);
 }
 

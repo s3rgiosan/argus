@@ -17,8 +17,6 @@ export const FINISH_WINDOW_MS = 600_000;
 /** Interval between diff reads of one folder. */
 export const DIFF_MS = 30_000;
 
-/** @param {unknown} value @returns {value is Record<string, unknown>} */
-
 /** @param {unknown} value @returns {value is number} */
 const isTime = (value) => typeof value === "number" && Number.isFinite(value);
 

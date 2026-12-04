@@ -9,7 +9,7 @@
 
 import { compareNames } from "./follow.js";
 import { projectKey } from "./remote.js";
-import { isObject } from "./forge-cli.js";
+import { glabLoginNote, isObject } from "./forge-cli.js";
 
 /**
  * @typedef {import("./remote.js").Project} Project
@@ -349,7 +349,7 @@ export function scopeRepos(board, scope, followed) {
 }
 
 /**
- * True when a failure note comes from a read for `repo`: `gh` notes for GitHub, `glab (<host>)` notes for GitLab.
+ * True when a failure note comes from a read for `repo`: `gh` notes for GitHub, `glab (<host>)` notes and the glab login note of the host for GitLab.
  * @param {string} note
  * @param {{provider: string, host: string}} repo
  * @returns {boolean}
@@ -357,7 +357,7 @@ export function scopeRepos(board, scope, followed) {
 export function noteIsFor(note, repo) {
   if (repo.provider === "github") return note.startsWith("gh: ") || note.startsWith("gh not found");
   if (note.startsWith("glab not found")) return true;
-  return note.startsWith(`glab (${repo.host}): `);
+  return note.startsWith(`glab (${repo.host}): `) || note === glabLoginNote(repo.host);
 }
 
 /**

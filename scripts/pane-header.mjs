@@ -1,14 +1,6 @@
-// Builds Argus's copy of Herdr's pane header mod. The copy shows, for a mod
+// Patches for Argus's copy of Herdr's `sheet-pane` header. The copy shows, for a mod
 // pane, the title that mod shares under `<mod>.paneTitle`, so a detail pane
 // reads "T12 · Fix the parser" in place of the mod's folder name.
-
-/** The folder name of the copy in Herdr's mods folder. */
-export const PANE_HEADER = "argus-pane";
-
-/** The shipped mod the copy is made from. */
-export const SHIPPED_HEADER = "pane";
-
-const MARKER = "argus";
 
 const IMPORT = /^import \{([^}]*)\} from "herdr";$/m;
 // The indent is spaces and tabs only, so a blank line before the match stays out of it.
@@ -39,7 +31,7 @@ export class PaneHeaderError extends Error {
  * shared title of a mod pane, and the name element shrinks, so a long title
  * leaves room for the hover buttons.
  *
- * @param {string} source The shipped `mods/pane/main.js`.
+ * @param {string} source The shipped `mods/sheet-pane/main.js`.
  * @returns {string}
  * @throws {PaneHeaderError} When the `herdr` import, a single `const name` line or a single name element is not found.
  */
@@ -70,47 +62,6 @@ export function patchPaneHeader(source) {
   const shrinking = element.replace(".flex_none()", ".flex_initial().min_w(0)");
   const patched = `${imported.slice(0, elementAt)}${shrinking}${imported.slice(elementAt + element.length)}`;
   return patched.trimEnd() + "\n" + HELPER;
-}
-
-/**
- * The copy's `mod.json`: the shipped one, renamed, with a marker that says this
- * script owns the folder.
- *
- * @param {object} shipped The shipped `mods/pane/mod.json`.
- * @returns {object}
- */
-export function paneHeaderManifest(shipped) {
-  const title = typeof shipped?.title === "string" && shipped.title !== "" ? shipped.title : "Pane header";
-  return { ...shipped, title: `${title} (Argus)`, generated_by: MARKER };
-}
-
-/**
- * True when a mod folder holds a copy this script wrote, so it may be replaced.
- *
- * @param {object | null} manifest The folder's `mod.json`, or null when it has none.
- * @returns {boolean}
- */
-export function ownsHeader(manifest) {
-  return manifest?.generated_by === MARKER;
-}
-
-/**
- * A copy of `layout` where every pane header that shows the shipped header mod shows `mod`.
- *
- * @param {object} layout
- * @param {string} mod
- * @returns {object}
- */
-export function useHeader(layout, mod) {
-  const out = structuredClone(layout);
-  const visit = (node) => {
-    if (!node || typeof node !== "object") return;
-    const header = node.content?.pane?.header;
-    if (header?.content?.mod === SHIPPED_HEADER) header.content.mod = mod;
-    for (const child of node.children ?? []) visit(child);
-  };
-  visit(out);
-  return out;
 }
 
 /** The key of the Settings › Look switch that shows or hides the folder and branch in pane headers. The `argus_` prefix keeps it apart from Herdr's own option keys. */

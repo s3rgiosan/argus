@@ -30,15 +30,16 @@ test("checkoutPlan creates a worktree", () => {
     branch: "pr/42",
     prune: null,
     exists: ["rev-parse", "--verify", "--quiet", "refs/heads/pr/42"],
-    peek: ["fetch", "--no-tags", "origin", "refs/pull/42/head"],
-    ahead: ["rev-list", "--count", "FETCH_HEAD..refs/heads/pr/42"],
+    peek: ["fetch", "--no-tags", "origin", "+refs/pull/42/head:refs/argus/fetch/pr/42"],
+    ahead: ["rev-list", "--count", "refs/argus/fetch/pr/42..refs/heads/pr/42"],
+    drop: ["update-ref", "-d", "refs/argus/fetch/pr/42"],
     fetch: ["fetch", "--no-tags", "origin", "+refs/pull/42/head:refs/heads/pr/42"],
     add: ["worktree", "add", "/wt/example-org/example-repo/pr-42", "pr/42"],
   });
   const mr = { provider: "gitlab", number: 12, headRef: "x", repo: "example-group/example-sub/example-project", host: "gitlab.example.com" };
   const plan = checkoutPlan({ pr: mr, localPath: "/home/test/example-project/", root: "/wt", porcelain });
   assert.equal(plan.fetch[3], "+refs/merge-requests/12/head:refs/heads/mr/12");
-  assert.equal(plan.peek[3], "refs/merge-requests/12/head");
+  assert.equal(plan.peek[3], "+refs/merge-requests/12/head:refs/argus/fetch/mr/12");
   assert.equal(plan.path, "/wt/example-group/example-sub/example-project/mr-12");
 });
 

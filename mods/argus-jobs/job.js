@@ -12,7 +12,8 @@ import { isObject } from "./values.js";
  * @typedef {{state: StepState, terminal: string|null, tab: string, folder: string|null, branch: string|null, startedAt: number|null, endedAt: number|null, checkedTurn: number, note: string|null, attempt: number, named: boolean}} StepRun
  *   `attempt` counts the retries; the terminal of an attempt carries it as a label. `named`: the engine named the step's tab.
  * @typedef {{folder: string, note: string}} Kept A worktree that clean up kept, with the reason.
- * @typedef {{id: string, name: string, template: JobTemplate, text: string, folder: string, base: string|null, space: string, createdAt: number, paused: boolean, stopped: boolean, steps: Record<string, StepRun>, kept: Kept[], named: boolean}} Job
+ * @typedef {{addresses: string[], until: number}} Cleaning A clean up that waits for the ended agents to stop: their addresses and the time to give up.
+ * @typedef {{id: string, name: string, template: JobTemplate, text: string, folder: string, base: string|null, space: string, createdAt: number, paused: boolean, stopped: boolean, steps: Record<string, StepRun>, kept: Kept[], cleaning: Cleaning|null, named: boolean}} Job
  * @typedef {{present: boolean, status: string|null, turn: number}} Seen
  */
 
@@ -21,6 +22,9 @@ const STATES = ["pending", "starting", "running", "waiting", "done", "needs-you"
 export const JOB_DIR = ".argus-job";
 const MAX_NAME = 60;
 const NO_RESULT = "Stopped without a result";
+/** The size at which `readTextFile` cuts a file. A result this long is cut, so its last line is not known. */
+export const MAX_RESULT = 1024 * 1024;
+const TOO_BIG = "The result is over 1 MiB.";
 /** The note of a step whose agent waits for the person, for example at a permission or folder trust prompt. */
 export const BLOCKED_NOTE = "The agent waits for your answer";
 // Herdr lists a new terminal a moment after `hc run` returns, so a step's terminal counts as gone only after this time.
@@ -41,7 +45,7 @@ export function newJob({ id, template, text, folder, base, now, ids }) {
     steps[step.id] = { state: "pending", terminal: null, tab: ids("tb"), folder: null, branch: null, startedAt: null, endedAt: null, checkedTurn: 0, note: null, attempt: 0, named: false };
   }
   const first = text.trim().split("\n")[0].trim();
-  return { id, name: cut(first, MAX_NAME), template: copy, text, folder, base, space, createdAt: now, paused: false, stopped: false, steps, kept: [], named: false };
+  return { id, name: cut(first, MAX_NAME), template: copy, text, folder, base, space, createdAt: now, paused: false, stopped: false, steps, kept: [], cleaning: null, named: false };
 }
 
 /**
@@ -217,6 +221,7 @@ export function settle(job, stepId, resultText, gone, now) {
   const step = job.template.steps.find((entry) => entry.id === stepId);
   if (isDoneText(resultText, job.id, stepId)) return withRun(job, stepId, { state: step.wait ? "waiting" : "done", endedAt: now, note: null });
   if (job.steps[stepId].state !== "running") return job;
+  if (typeof resultText === "string" && resultText.length >= MAX_RESULT) return withRun(job, stepId, { state: "needs-you", endedAt: now, note: TOO_BIG });
   if (gone) return withRun(job, stepId, { state: "failed", endedAt: now, note: "The agent is gone" });
   return withRun(job, stepId, { state: "needs-you", endedAt: now, note: NO_RESULT });
 }
@@ -324,7 +329,8 @@ function normalizeJob(id, raw) {
   }
   const { name, text, folder, base, space, createdAt, paused, stopped } = raw;
   const kept = Array.isArray(raw.kept) ? raw.kept.filter((entry) => isObject(entry) && isText(entry.folder) && isText(entry.note)).map(({ folder: at, note }) => ({ folder: at, note })) : [];
-  return { id, name, template, text, folder, base, space, createdAt, paused, stopped, steps: runs, kept, named: raw.named === true };
+  const cleaning = isObject(raw.cleaning) && Array.isArray(raw.cleaning.addresses) && raw.cleaning.addresses.every(isText) && Number.isFinite(raw.cleaning.until) ? { addresses: [...raw.cleaning.addresses], until: raw.cleaning.until } : null;
+  return { id, name, template, text, folder, base, space, createdAt, paused, stopped, steps: runs, kept, cleaning, named: raw.named === true };
 }
 
 /**

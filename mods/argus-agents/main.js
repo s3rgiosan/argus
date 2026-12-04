@@ -194,6 +194,8 @@ export default class AgentsBoard extends View {
       const folderList = dueDiffs(folders, diffs, this.diffAt, now);
       const live = new Set(items.map((item) => item.address));
       const used = new Set(folders.map((item) => item.folder));
+      for (const address of Object.keys(this.readAt)) if (!live.has(address)) delete this.readAt[address];
+      for (const folder of Object.keys(this.diffAt)) if (!used.has(folder)) delete this.diffAt[folder];
       // With nothing due, the loop still runs once to drop dead entries.
       if (!readsNeeded(reads, folderList, screens, diffs, live, used)) return;
       if (!this.keepLock()) return;

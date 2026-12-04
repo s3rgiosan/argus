@@ -1,5 +1,11 @@
-// The pure parts of herdr-diff.mjs: version order, the changelog sections of a
-// version range, and the Argus code that follows each Herdr file.
+// The helpers of herdr-diff.mjs and build-layout.mjs: version order, the changelog
+// sections of a version range, the Argus code that follows each Herdr file, the
+// clone folder, and the parse check of a patched source.
+
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 /**
  * The Herdr files that Argus follows, with the Argus code to check when one changes.
@@ -9,10 +15,6 @@ export const TRACKED = [
   { herdr: "defaults/herdr.d.ts", argus: "mods/, lib/", why: "The mod API. A removed or changed signature breaks a mod; a new one can improve one." },
   { herdr: "defaults/AGENTS.md", argus: "mods/, lib/, .claude/skills/argus-mod/SKILL.md", why: "The mod rules and limits, and the version notes in SKILL.md." },
   { herdr: "docs/commands.md", argus: "mods/, lib/", why: "The commands that mods run with run()." },
-  { herdr: "defaults/mods/spaces/main.js", argus: "scripts/sidebar.mjs", why: "argus-spaces is a patched copy; the hooks must still find their anchors." },
-  { herdr: "defaults/mods/pane/main.js", argus: "scripts/pane-header.mjs", why: "argus-pane is a patched copy; the name line and element must still match." },
-  { herdr: "defaults/mods/agents/main.js", argus: "mods/argus-agents/model.js, scripts/agent-list.mjs", why: "cleanTitle follows the title rule (clean) of Herdr's agents list; argus-agent-list is a patched copy whose hooks must still find their anchors." },
-  { herdr: "defaults/mods/tabs/main.js", argus: "scripts/tab-row.mjs", why: "argus-tabs is a patched copy; the account hooks must still find their anchors." },
   { herdr: "defaults/layouts/main.json", argus: "scripts/layout-build.mjs, scripts/sheet-copies.mjs", why: "The Argus layout is built from it: the tabs, work-body, sheet and panel ids, the mods each block shows, and the options that restyle the panel." },
   { herdr: "defaults/mods/sheet-side/spaces.js", argus: "scripts/sidebar.mjs, scripts/space-style.mjs, lib/space-emoji.js", why: "argus-sheet-side is a patched copy; the branch switch, the group hooks and the space emoji hooks must still find their anchors, and space-emoji.js keeps Herdr's leading-emoji rule." },
   { herdr: "defaults/mods/sheet-side/menus.js", argus: "scripts/space-style.mjs, lib/space-style-view.js", why: "argus-sheet-side puts \"Color and emoji…\" in the place of the space menu's Color item; that hook must still find its anchors." },
@@ -76,4 +78,34 @@ export function changelogSections(text, from, to) {
 export function trackedChanges(changed) {
   const set = new Set(changed);
   return TRACKED.filter((entry) => set.has(entry.herdr));
+}
+
+/**
+ * The per-user folder that keeps the herdr-app clone.
+ * @param {Record<string, string | undefined>} env
+ * @param {string} home
+ * @param {string} platform
+ * @returns {string}
+ */
+export function cacheFolder(env, home, platform) {
+  const base = env.XDG_CACHE_HOME || (platform === "darwin" ? join(home, "Library", "Caches") : join(home, ".cache"));
+  return join(base, "argus-herdr-app");
+}
+
+/**
+ * The first error line of `node --check` for an ES module source, or null when it parses.
+ * @param {string} source
+ * @returns {string | null}
+ */
+export function syntaxError(source) {
+  const dir = mkdtempSync(join(tmpdir(), "argus-syntax-"));
+  try {
+    const file = join(dir, "main.mjs");
+    writeFileSync(file, source);
+    const check = spawnSync(process.execPath, ["--check", file], { encoding: "utf8" });
+    if (check.status === 0) return null;
+    return (check.stderr.split("\n").find((line) => /Error/.test(line)) ?? "node --check failed").trim();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 }

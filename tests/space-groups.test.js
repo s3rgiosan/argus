@@ -17,6 +17,7 @@ import {
   moveGroup,
   newGroupId,
   pruneSpaces,
+  allSpacesListed,
   readStore,
   renameGroup,
   sections,
@@ -253,4 +254,11 @@ test("viewportShrank: true only when the visible height drops by more than 1 px"
   assert.equal(viewportShrank(300, 400), false);
   assert.equal(viewportShrank(undefined, 300), false);
   assert.equal(viewportShrank(0, 300), false);
+});
+
+test("allSpacesListed is true only when every machine layout is ready", () => {
+  assert.equal(allSpacesListed([]), true);
+  assert.equal(allSpacesListed([{ name: null, layout: "ready" }, { name: "box", layout: "ready" }]), true);
+  assert.equal(allSpacesListed([{ name: null, layout: "ready" }, { name: "box", layout: "loading" }]), false);
+  assert.equal(allSpacesListed([{ name: "box", layout: "unavailable" }]), false);
 });

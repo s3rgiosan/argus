@@ -3,24 +3,23 @@
 // button and a toolbar beside the tab bar, a panel column for the installed
 // panel mods, and Argus's copies of the mods the layout uses: the sidebar,
 // the tab row and the pane header (`argus-sheet-side`, `argus-sheet-tabs` and
-// `argus-sheet-pane` since Herdr 0.1.19, and `argus-spaces`, `argus-agent-list`,
-// `argus-tabs` and `argus-pane` for Herdr's older mods). Run it again after a
-// Herdr update or after installing a mod.
+// `argus-sheet-pane`). Run it again after a Herdr update or after installing a mod.
 //
 //   node scripts/build-layout.mjs [--name Argus] [--switch]
 
-import { readFileSync, writeFileSync, readdirSync, existsSync, renameSync, rmSync, mkdirSync, mkdtempSync, statSync, lstatSync } from "node:fs";
-import { execFileSync, spawnSync } from "node:child_process";
-import { homedir, tmpdir } from "node:os";
+import { readFileSync, writeFileSync, readdirSync, existsSync, renameSync, rmSync, mkdirSync, statSync, lstatSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { homedir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { toolbarSettings } from "../lib/argus-file.js";
-import { PANE_HEADER, SHIPPED_HEADER, PaneHeaderError, addFolderOption, ownsHeader, paneHeaderManifest, patchPaneHeader, useHeader, withFolderOption } from "./pane-header.mjs";
-import { GROUP_FILES, GroupsError, SIDEBAR, SHIPPED_SIDEBAR, SidebarError, addGroups, addSheetGroups, addSheetGroupsMain, ownsSidebar, sidebarManifest, patchSidebar, patchSidebarSwitch, useSidebar, withBranchOption } from "./sidebar.mjs";
-import { AGENT_LIST, AGENT_LIST_FILES, AgentListError, SHIPPED_AGENT_LIST, addAccountHooks, addSheetAccountHooks, agentListManifest, ownsAgentList, useAgentList } from "./agent-list.mjs";
+import { syntaxError } from "./herdr-diff-lib.mjs";
+import { PaneHeaderError, addFolderOption, patchPaneHeader, withFolderOption } from "./pane-header.mjs";
+import { GROUP_FILES, GroupsError, SidebarError, addSheetGroups, addSheetGroupsMain, patchSidebarSwitch, withBranchOption } from "./sidebar.mjs";
+import { AGENT_LIST_FILES, AgentListError, addSheetAccountHooks } from "./agent-list.mjs";
 import { STYLE_FILES, StyleError, addStyleMarks, addStyleMenu, withMarksLabel } from "./space-style.mjs";
 import { SHEET_PANE, SHEET_SIDE, SHEET_TABS, SHIPPED_SHEET_PANE, SHIPPED_SHEET_SIDE, SHIPPED_SHEET_TABS, SKIPPED_FILES, SheetCopyError, copyManifest, ownsCopy, renameCopy, useCopy } from "./sheet-copies.mjs";
-import { SHIPPED_TAB_ROW, TAB_ROW, TAB_ROW_FILES, TabRowError, addTabAccountHooks, ownsTabRow, tabRowManifest, useTabRow } from "./tab-row.mjs";
+import { TAB_ROW_FILES, TabRowError, addTabAccountHooks } from "./tab-row.mjs";
 import { buildLayout, panelsFromManifests, planLayoutFile, planStateFile, ArgusBlocksError, LAYOUT_NAME, LEGACY_NAME } from "./layout-build.mjs";
 
 const MARKER = "argus";
@@ -99,8 +98,19 @@ if (!existsSync(join(modsDir, "argus-toolbar", "main.js"))) {
   process.exit(1);
 }
 
+/** True for a folder, or a symbolic link that points to a folder (`install.sh --link`). */
+function isFolder(entry) {
+  if (entry.isDirectory()) return true;
+  if (!entry.isSymbolicLink()) return false;
+  try {
+    return statSync(join(modsDir, entry.name)).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
 const entries = readdirSync(modsDir, { withFileTypes: true })
-  .filter((entry) => entry.isDirectory())
+  .filter(isFolder)
   .map((entry) => {
     try {
       return { name: entry.name, manifest: JSON.parse(readFileSync(join(modsDir, entry.name, "mod.json"), "utf8")) };
@@ -160,24 +170,6 @@ function readJson(path) {
 }
 
 /**
- * The first error line of `node --check` for an ES module source, or null when it parses.
- * @param {string} source
- * @returns {string | null}
- */
-function syntaxError(source) {
-  const dir = mkdtempSync(join(tmpdir(), "argus-pane-"));
-  try {
-    const file = join(dir, "main.mjs");
-    writeFileSync(file, source);
-    const check = spawnSync(process.execPath, ["--check", file], { encoding: "utf8" });
-    if (check.status === 0) return null;
-    return (check.stderr.split("\n").find((line) => /Error/.test(line)) ?? "node --check failed").trim();
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-}
-
-/**
  * Writes a file through a temporary file in the same folder, so a cut-off write
  * never leaves a half-written file at `path`.
  * @param {string} path
@@ -192,6 +184,27 @@ function writeAtomic(path, text) {
     rmSync(temp, { force: true });
     throw error;
   }
+}
+
+/**
+ * Removes the files in `dir` that are not in `keep` (paths inside `dir`, with "/"),
+ * then the folders that this leaves empty. A symbolic link is removed, never followed.
+ * @param {string} dir
+ * @param {Set<string>} keep
+ */
+function pruneFolder(dir, keep) {
+  const walk = (sub) => {
+    for (const entry of readdirSync(join(dir, sub), { withFileTypes: true })) {
+      const path = sub ? `${sub}/${entry.name}` : entry.name;
+      if (entry.isDirectory()) {
+        walk(path);
+        if (readdirSync(join(dir, path)).length === 0) rmSync(join(dir, path), { recursive: true });
+      } else if (!keep.has(path)) {
+        rmSync(join(dir, path), { force: true });
+      }
+    }
+  };
+  walk("");
 }
 
 /**
@@ -301,6 +314,8 @@ function writeCopy({ shipped, copy: name, what, all = false, patch, manifest, ow
       writeAtomic(join(copy, path), text);
     }
     writeAtomic(join(copy, "main.js"), texts.get("main.js"));
+    // A file that no step writes any more is a leftover of an earlier run.
+    pruneFolder(copy, new Set(["mod.json", ...Object.keys(extra), ...texts.keys()]));
   } catch (error) {
     return none(`cannot write ${copy} (${error.message})`);
   }
@@ -353,53 +368,7 @@ const spaceStyle = existsSync(join(modsDir, "argus-space-style", "main.js"));
 // The Space style hooks, with argus-space-style installed. When they apply, the layout's Letter marks read "Letter or icon".
 const styleHooks = { apply: { "spaces.js": addStyleMarks, "menus.js": addStyleMenu }, files: STYLE_FILES, errors: [StyleError], warning: "the sidebar shows no space emoji and keeps Herdr's Color item" };
 const copies = [
-  {
-    spec: { shipped: SHIPPED_HEADER, copy: PANE_HEADER, what: "pane header", patch: { "main.js": patchPaneHeader }, manifest: paneHeaderManifest, owns: ownsHeader, errors: [PaneHeaderError] },
-    use: (out) => useHeader(out, PANE_HEADER),
-  },
-  {
-    spec: {
-      shipped: SHIPPED_SIDEBAR,
-      copy: SIDEBAR,
-      what: "sidebar",
-      patch: { "main.js": patchSidebar },
-      manifest: sidebarManifest,
-      owns: ownsSidebar,
-      errors: [SidebarError],
-      // The groups hooks (section headers, the New group button) come only with argus-space-groups installed.
-      extends: groups ? [{ apply: { "main.js": addGroups }, files: GROUP_FILES, errors: [GroupsError], warning: "the sidebar has no groups" }] : [],
-    },
-    use: (out) => useSidebar(out, SIDEBAR),
-  },
-  {
-    spec: {
-      shipped: SHIPPED_AGENT_LIST,
-      copy: AGENT_LIST,
-      what: "agents list",
-      // The copy is Herdr's file as it is; the account hooks are the extend step.
-      patch: {},
-      manifest: agentListManifest,
-      owns: ownsAgentList,
-      errors: [AgentListError],
-      extends: [{ apply: { "main.js": addAccountHooks }, files: AGENT_LIST_FILES, errors: [AgentListError], warning: "the agents list shows Herdr's icons" }],
-    },
-    use: (out) => useAgentList(out, AGENT_LIST),
-  },
-  {
-    spec: {
-      shipped: SHIPPED_TAB_ROW,
-      copy: TAB_ROW,
-      what: "tab row",
-      // The copy is Herdr's file as it is; the account hooks are the extend step.
-      patch: {},
-      manifest: tabRowManifest,
-      owns: ownsTabRow,
-      errors: [TabRowError],
-      extends: [{ apply: { "main.js": addTabAccountHooks }, files: TAB_ROW_FILES, errors: [TabRowError], warning: "the tab row shows Herdr's icons" }],
-    },
-    use: (out) => useTabRow(out, TAB_ROW),
-  },
-  // The mods of Herdr's main layout since Herdr 0.1.19. Each is a whole-mod copy.
+  // The mods of Herdr's main layout. Each is a whole-mod copy.
   {
     spec: {
       shipped: SHIPPED_SHEET_SIDE,
@@ -466,6 +435,19 @@ const preview = `layouts/${name}.svg`;
 writeAtomic(join(layouts, `${name}.svg`), readFileSync(join(repoRoot, "layouts", "Argus.svg"), "utf8"));
 writeAtomic(target, JSON.stringify({ ...layout, preview, generated_by: MARKER }, null, 2) + "\n");
 console.log(`${name}: ${panels.length} panel(s): ${panels.map((p) => p.label).join(", ") || "none"}`);
+
+// Argus's copies of Herdr's older sidebar, agents list, tab row and pane header are no longer used.
+// A folder goes only when it is a real folder whose mod.json carries this script's marker.
+for (const legacy of ["argus-spaces", "argus-agent-list", "argus-tabs", "argus-pane"]) {
+  const folder = join(modsDir, legacy);
+  try {
+    if (!lstatSync(folder).isDirectory() || !ownsCopy(readJson(join(folder, "mod.json")))) continue;
+    rmSync(folder, { recursive: true });
+    console.log(`removed mods/${legacy}`);
+  } catch {
+    // Missing, or not removable: the folder stays.
+  }
+}
 
 // A shown layout that was just renamed would no longer exist, so show the new one.
 let shown = null;

@@ -7,7 +7,7 @@
 // a parameter, so Node can test the runner.
 
 import { mapPool } from "./pool.js";
-import { GL_USERNAME_QUERY, cliError, commandCandidates, glabArgs, glabAuthArgs, glabLoginNote, glabLoginState, parseGlUsername } from "./forge-cli.js";
+import { GIT_TIMEOUT, GL_USERNAME_QUERY, cliError, commandCandidates, glabArgs, glabAuthArgs, glabLoginNote, glabLoginState, parseGlUsername } from "./forge-cli.js";
 import { mergeProjects, needsGlabLogin, needsProbe, parseRevParse, remoteArgs, revParseArgs } from "./remote.js";
 
 /** How many git, gh or glab calls a board read runs at once. */
@@ -17,10 +17,9 @@ export const CLI_CONCURRENCY = 4;
 export const CLI_TIMEOUT = 30_000;
 
 /** How long a command that was not found stays cached before the next lookup, in ms. */
-export const MISSING_TTL_MS = 60_000;
+const MISSING_TTL_MS = 60_000;
 
-/** The timeout of one quick git call, in ms. */
-export const GIT_TIMEOUT = 15_000;
+export { GIT_TIMEOUT };
 
 /**
  * @typedef {{code: number, stdout: string, stderr: string}} Reply

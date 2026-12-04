@@ -48,6 +48,15 @@ test("readFirst falls back when a reader rejects or returns null", async () => {
   assert.equal(await readFirst([none, fails], "/a"), null);
 });
 
+test("readFirst skips a .json text that does not parse and falls through to the next reader", async () => {
+  const { readFirst } = await import("../lib/accounts.js");
+  const cut = async () => '{"oauthAccount":';
+  const whole = async () => '{"oauthAccount":{}}';
+  assert.equal(await readFirst([cut, whole], "/a/.claude.json"), '{"oauthAccount":{}}');
+  assert.equal(await readFirst([cut], "/a/.claude.json"), null);
+  assert.equal(await readFirst([cut, whole], "/a/label"), '{"oauthAccount":');
+});
+
 test("discoveryIO lists the home folder and reads with the first reader that answers", async () => {
   const listed = discoveryIO({
     home: "/home/test",
@@ -56,11 +65,11 @@ test("discoveryIO lists the home folder and reads with the first reader that ans
       assert.deepEqual(options, { withFileTypes: true });
       return [{ name: ".claude-work", isDirectory: () => true }, { name: "notes.txt", isDirectory: () => false }];
     },
-    readers: [async () => null, async (path) => `text of ${path}`],
+    readers: [async () => null, async (path) => `{"path":"${path}"}`],
   });
   assert.equal(listed.home, "/home/test");
   assert.deepEqual(await listed.listHome(), [{ name: ".claude-work", isDirectory: true }, { name: "notes.txt", isDirectory: false }]);
-  assert.equal(await listed.readText("/home/test/.claude.json"), "text of /home/test/.claude.json");
+  assert.equal(await listed.readText("/home/test/.claude.json"), '{"path":"/home/test/.claude.json"}');
   const failing = discoveryIO({ home: "/home/test", readdir: async () => { throw new Error("denied"); }, readers: [] });
   assert.deepEqual(await failing.listHome(), []);
   assert.equal(await failing.readText("/home/test/.claude.json"), null);

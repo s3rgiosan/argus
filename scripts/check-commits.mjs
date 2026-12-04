@@ -9,7 +9,7 @@
 import { readdirSync, readFileSync, existsSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { execFileSync, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 
 const TYPES = ["feat", "fix", "docs", "refactor", "perf", "test", "build", "ci", "chore", "style", "revert"];
 // Scopes for commits that touch no single mod.
@@ -77,14 +77,29 @@ function main() {
   const args = process.argv.slice(2);
   const messages = [];
   if (args[0] === "--file") {
-    messages.push({ name: "this commit", text: readFileSync(args[1], "utf8") });
+    if (!args[1]) {
+      console.error("check-commits: --file needs a path");
+      process.exit(2);
+    }
+    try {
+      messages.push({ name: "this commit", text: readFileSync(args[1], "utf8") });
+    } catch (error) {
+      console.error(`check-commits: cannot read ${args[1]} (${error.code ?? error.message})`);
+      process.exit(1);
+    }
   } else {
     const range = args[0] ?? "main..HEAD";
     // A branch can add a mod that this checkout does not have yet.
     const tip = range.includes("..") ? range.split(/\.{2,3}/).pop() || "HEAD" : range;
     const tree = spawnSync("git", ["-C", repo, "ls-tree", "-d", "--name-only", `${tip}:mods`], { encoding: "utf8" });
     if (tree.status === 0) scopes.push(...tree.stdout.split("\n").filter(Boolean));
-    const out = execFileSync("git", ["-C", repo, "log", "--format=%h%x00%B%x01", range], { encoding: "utf8" });
+    const log = spawnSync("git", ["-C", repo, "log", "--format=%h%x00%B%x01", range], { encoding: "utf8" });
+    if (log.status !== 0) {
+      const reason = (log.stderr ?? "").split("\n").find(Boolean) ?? log.error?.message ?? "git log failed";
+      console.error(`check-commits: cannot read the commits of ${range} (${reason.trim()}); pass a range, for example origin/main..HEAD`);
+      process.exit(1);
+    }
+    const out = log.stdout;
     for (const entry of out.split("\x01")) {
       const [hash, text] = entry.replace(/^\n/, "").split("\x00");
       if (hash) messages.push({ name: hash, text });

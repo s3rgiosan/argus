@@ -375,3 +375,13 @@ test("normalizeJobs drops a job whose step ids are not short names, repeat, or w
   const read = normalizeJobs({ j1: job, j2: badPath, j3: twice, j4: missing });
   assert.deepEqual(Object.keys(read), ["j1"]);
 });
+
+test("normalizeJobs keeps a saved clean up wait and drops a bad one", () => {
+  const job = make();
+  const good = normalizeJobs({ j1: { ...job, cleaning: { addresses: ["t1"], until: 5 } } });
+  assert.deepEqual(good.j1.cleaning, { addresses: ["t1"], until: 5 });
+  assert.equal(normalizeJobs({ j1: { ...job, cleaning: { addresses: [1], until: 5 } } }).j1.cleaning, null);
+  assert.equal(normalizeJobs({ j1: { ...job, cleaning: { addresses: ["t1"], until: "x" } } }).j1.cleaning, null);
+  const { cleaning: _drop, ...older } = job;
+  assert.equal(normalizeJobs({ j1: older }).j1.cleaning, null);
+});

@@ -68,7 +68,10 @@ export function reviewInstructions(text, home = "") {
   } catch (error) {
     return { ...none, error: `argus.json is not valid JSON (${error instanceof Error ? error.message : String(error)})` };
   }
-  const review = data?.pullRequests?.review;
+  const parent = data?.pullRequests;
+  if (parent !== undefined && parent !== null && !isObject(parent)) return { ...none, error: "pullRequests is not an object" };
+  const review = parent?.review;
+  if (review !== undefined && review !== null && !isObject(review)) return { ...none, error: "pullRequests.review is not an object" };
   // Reads one text value of an object: null when missing or empty.
   const read = (source, key, name) => {
     const value = source?.[key];
@@ -171,7 +174,9 @@ export function agentAccounts(text, home = "") {
   } catch (error) {
     return { ...none, error: `argus.json is not valid JSON (${error instanceof Error ? error.message : String(error)})` };
   }
-  const raw = data?.agents?.accounts;
+  const agents = data?.agents;
+  if (agents !== undefined && agents !== null && !isObject(agents)) return { ...none, error: "agents is not an object" };
+  const raw = agents?.accounts;
   if (raw === undefined || raw === null) return none;
   if (!isObject(raw)) return { ...none, error: "agents.accounts is not an object" };
   const named = accountFolders(raw, home, "agents.accounts");

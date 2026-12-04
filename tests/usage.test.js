@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { parseReply, mergeEntry, pace, paceText, SESSION_MS } from "../mods/argus-claude-usage/usage.js";
+import { parseReply, mergeEntry, pace, paceText, staleFetching, SESSION_MS } from "../mods/argus-claude-usage/usage.js";
 
 const read = (name) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url), "utf8");
 const line = (inner) =>
@@ -119,4 +119,12 @@ test("mergeEntry uses the error when there is no usable good reply", () => {
   assert.deepEqual(mergeEntry(undefined, err, 2000, 5000), { reply: err, updatedAt: 2000 });
   assert.deepEqual(mergeEntry({ reply: { state: "ok" }, updatedAt: 1000 }, err, 9000, 5000), { reply: err, updatedAt: 9000 });
   assert.deepEqual(mergeEntry({ reply: { state: "signed-out" }, updatedAt: 1000 }, err, 2000, 5000), { reply: err, updatedAt: 2000 });
+});
+
+test("staleFetching clears a fetching mark that no live lock covers", () => {
+  const now = 1_000_000;
+  assert.equal(staleFetching({ fetching: "/home/test/.claude" }, null, now), true);
+  assert.equal(staleFetching({ fetching: "/home/test/.claude" }, { owner: "a", until: now - 1 }, now), true);
+  assert.equal(staleFetching({ fetching: "/home/test/.claude" }, { owner: "a", until: now + 1 }, now), false);
+  assert.equal(staleFetching({ fetching: null }, null, now), false);
 });

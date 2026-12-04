@@ -7,7 +7,7 @@
 
 import { createGate } from "./gate.js";
 import { holdsLock, lockNeedsRenewal, releasedLock, shouldFetch, takeLock } from "./sync.js";
-import { missingProjectKeys, newProjectKeys } from "./remote.js";
+import { missingProjectKeys, newProjectKeys, withProbedFolders } from "./remote.js";
 import { withFolders, withNote } from "./forge-board.js";
 
 /** How long a forced read waits before it tries again while another copy holds the lock, in ms. */
@@ -141,7 +141,9 @@ export function createBoardSync({ boardKey, lockKey, owner, mod, failure, shared
         const fresh = newProjectKeys(probed.map((entry) => entry ?? null), readBoard().projects);
         if (fresh.length === 0) {
           const board = readBoard();
-          const listed = withFolders(board, unseen.filter((_folder, index) => probed[index] !== undefined));
+          const grouped = withProbedFolders(board.projects, probed);
+          const withProjects = grouped === board.projects ? board : { ...board, projects: grouped };
+          const listed = withFolders(withProjects, unseen.filter((_folder, index) => probed[index] !== undefined));
           if (listed !== board) setShared(boardKey, listed);
           return;
         }

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { FOLDER_OPTION, PANE_HEADER, PaneHeaderError, addFolderOption, ownsHeader, paneHeaderManifest, patchPaneHeader, useHeader, withFolderOption } from "../scripts/pane-header.mjs";
+import { FOLDER_OPTION, PaneHeaderError, addFolderOption, patchPaneHeader, withFolderOption } from "../scripts/pane-header.mjs";
 
 // The parts of Herdr's pane header that the patch changes, in the shape it ships.
 const SHIPPED = `import { View, div } from "gpui-kit";
@@ -47,31 +47,7 @@ test("patchPaneHeader: refuses a header whose name line or herdr import changed"
   assert.throws(() => patchPaneHeader(SHIPPED.replace("render(cx) {", "render(cx) {\n    const name = 1;")), PaneHeaderError);
 });
 
-test("paneHeaderManifest: names the copy and marks it as Argus's", () => {
-  assert.deepEqual(paneHeaderManifest({ place: "none", title: "Pane header" }), {
-    place: "none",
-    title: "Pane header (Argus)",
-    generated_by: "argus",
-  });
-});
 
-test("useHeader: every pane header that uses the shipped mod uses the copy", () => {
-  const layout = {
-    id: "root",
-    children: [
-      { id: "a", content: { tab: "active", pane: { header: { content: { mod: "pane" }, height: 30 } } } },
-      { id: "b", content: { mod: "pane" } },
-      { id: "c", content: { tab: "active", pane: { header: { content: { mod: "custom" } } } } },
-    ],
-  };
-  const out = useHeader(layout, PANE_HEADER);
-  assert.equal(out.children[0].content.pane.header.content.mod, "argus-pane");
-  assert.equal(out.children[0].content.pane.header.height, 30);
-  // Only pane headers change.
-  assert.equal(out.children[1].content.mod, "pane");
-  assert.equal(out.children[2].content.pane.header.content.mod, "custom");
-  assert.equal(layout.children[0].content.pane.header.content.mod, "pane");
-});
 
 test("patchPaneHeader: refuses a header that already has a paneTitle or its own shared", () => {
   assert.throws(() => patchPaneHeader(SHIPPED + "\nfunction paneTitle() {}\n"), PaneHeaderError);
@@ -87,11 +63,6 @@ test("patchPaneHeader: changes the name line itself, not an earlier copy of its 
   assert.match(out, /^    const name = p\.name \|\| \(paneTitle\(p\) \?\? \(\(\(p\.program/m);
 });
 
-test("ownsHeader: only a mod.json with the marker", () => {
-  assert.equal(ownsHeader({ generated_by: "argus" }), true);
-  assert.equal(ownsHeader({ generated_by: "someone" }), false);
-  assert.equal(ownsHeader(null), false);
-});
 
 test("patchPaneHeader: a blank line before the name line keeps the indent", () => {
   const out = patchPaneHeader(SHIPPED.replace("    const name =", "\n    const name ="));

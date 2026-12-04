@@ -14,6 +14,17 @@ import { compareVersions, plainVersion } from "./herdr-diff-lib.mjs";
 export const MIN_HERDR = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).herdr;
 
 /**
+ * A warning line when `versionText` holds no version number, or null.
+ * @param {string} min
+ * @param {string} versionText the output of `herdr-app --version`
+ * @returns {string|null}
+ */
+export function herdrWarning(min, versionText) {
+  if (/^\d+(\.\d+)*$/.test(plainVersion(versionText))) return null;
+  return `cannot read the Herdr version from ${JSON.stringify(versionText.trim())}; Argus needs Herdr ${min} or later`;
+}
+
+/**
  * Why the install stops for the Herdr version in `versionText`, or null. A text with no
  * version number in it is no refusal.
  * @param {string} min
@@ -35,6 +46,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     console.error(`herdr-version: herdr-app not found; Argus needs Herdr ${MIN_HERDR} or later`);
     process.exit(0);
   }
+  const warning = herdrWarning(MIN_HERDR, text);
+  if (warning !== null) console.error(`herdr-version: ${warning}`);
   const refusal = herdrRefusal(MIN_HERDR, text);
   if (refusal !== null) {
     console.error(`herdr-version: ${refusal}`);

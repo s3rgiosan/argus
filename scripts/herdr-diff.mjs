@@ -8,13 +8,14 @@
 //   node scripts/herdr-diff.mjs --from 0.1.16 [--to 0.1.17] [--repo <dir>]
 //
 // --to defaults to the installed `herdr-app --version`. --repo is where the
-// herdr-app clone is kept (default: <tmp>/argus-herdr-app).
+// herdr-app clone is kept (default: argus-herdr-app in the user cache folder:
+// $XDG_CACHE_HOME, ~/Library/Caches or ~/.cache).
 
-import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { execFileSync } from "node:child_process";
+import { existsSync, statSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
-import { changelogSections, compareVersions, plainVersion, trackedChanges } from "./herdr-diff-lib.mjs";
+import { cacheFolder, changelogSections, compareVersions, plainVersion, syntaxError, trackedChanges } from "./herdr-diff-lib.mjs";
 import * as paneHeader from "./pane-header.mjs";
 import * as sidebar from "./sidebar.mjs";
 import * as agentList from "./agent-list.mjs";
@@ -47,7 +48,12 @@ if (!to) {
   }
 }
 if (compareVersions(from, to) >= 0) fail(`--from ${plainVersion(from)} is not older than --to ${plainVersion(to)}`);
-const repo = option("--repo") ?? join(tmpdir(), "argus-herdr-app");
+const repoOption = option("--repo");
+const repo = repoOption ?? cacheFolder(process.env, homedir(), process.platform);
+// A default folder that another user owns could hold a hostile .git/config, so it is never reused.
+if (repoOption === null && existsSync(repo) && typeof process.getuid === "function" && statSync(repo).uid !== process.getuid()) {
+  fail(`${repo} belongs to another user; pass --repo <dir>`);
+}
 
 const git = (...gitArgs) => execFileSync("git", ["-C", repo, ...gitArgs], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024, stdio: ["ignore", "pipe", "pipe"] });
 try {
@@ -84,37 +90,9 @@ for (const entry of tracked) {
   console.log("```\n");
 }
 
-/** The first error line of `node --check` for an ES module source, or null when it parses. */
-function syntaxError(source) {
-  const dir = mkdtempSync(join(tmpdir(), "argus-herdr-diff-"));
-  try {
-    writeFileSync(join(dir, "main.mjs"), source);
-    const check = spawnSync(process.execPath, ["--check", join(dir, "main.mjs")], { encoding: "utf8" });
-    return check.status === 0 ? null : (check.stderr.split("\n").find((line) => /Error/.test(line)) ?? "node --check failed").trim();
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-}
-
 console.log(`## Argus patches on ${next}\n`);
+// The copies of the mods that Herdr's main layout uses.
 const patches = [
-  { name: "argus-pane (patchPaneHeader)", file: "defaults/mods/pane/main.js", apply: paneHeader.patchPaneHeader },
-  { name: "argus-spaces (patchSidebar)", file: "defaults/mods/spaces/main.js", apply: sidebar.patchSidebar },
-];
-// The space group hooks exist once scripts/sidebar.mjs exports addGroups.
-if (typeof sidebar.addGroups === "function") {
-  patches.push({ name: "argus-spaces groups (patchSidebar + addGroups)", file: "defaults/mods/spaces/main.js", apply: (source) => sidebar.addGroups(sidebar.patchSidebar(source)) });
-}
-// The account hooks exist once scripts/agent-list.mjs exports addAccountHooks.
-if (typeof agentList.addAccountHooks === "function") {
-  patches.push({ name: "argus-agent-list (addAccountHooks)", file: "defaults/mods/agents/main.js", apply: agentList.addAccountHooks });
-}
-// The tab account hooks exist once scripts/tab-row.mjs exports addTabAccountHooks.
-if (typeof tabRow.addTabAccountHooks === "function") {
-  patches.push({ name: "argus-tabs (addTabAccountHooks)", file: "defaults/mods/tabs/main.js", apply: tabRow.addTabAccountHooks });
-}
-// The copies of the mods that Herdr's main layout uses since Herdr 0.1.19.
-const SHEET_PATCHES = [
   { name: "argus-sheet-side (patchSidebarSwitch)", file: "defaults/mods/sheet-side/spaces.js", apply: sidebar.patchSidebarSwitch },
   { name: "argus-sheet-side groups (patchSidebarSwitch + addSheetGroups)", file: "defaults/mods/sheet-side/spaces.js", apply: (source) => sidebar.addSheetGroups(sidebar.patchSidebarSwitch(source), "argus-sheet-side") },
   { name: "argus-sheet-side groups (addSheetGroupsMain)", file: "defaults/mods/sheet-side/main.js", apply: (source) => sidebar.addSheetGroupsMain(source) },
@@ -124,7 +102,6 @@ const SHEET_PATCHES = [
   { name: "argus-sheet-tabs (addTabAccountHooks)", file: "defaults/mods/sheet-tabs/main.js", apply: tabRow.addTabAccountHooks },
   { name: "argus-sheet-pane (patchPaneHeader + addFolderOption)", file: "defaults/mods/sheet-pane/main.js", apply: (source) => paneHeader.addFolderOption(paneHeader.patchPaneHeader(source)) },
 ];
-patches.push(...SHEET_PATCHES);
 for (const patch of patches) {
   let result;
   let shipped;

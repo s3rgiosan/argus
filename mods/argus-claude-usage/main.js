@@ -10,7 +10,7 @@ import { USAGE_SETTINGS_KEY, discover, visibleProfiles } from "./accounts.js";
 import { expandHome, tildePath } from "./paths.js";
 import { openInBrowser, openModPane, createInputs } from "./pane.js";
 import { profileIO } from "./profile-io.js";
-import { parseReply, mergeEntry, pace, paceText } from "./usage.js";
+import { parseReply, mergeEntry, pace, paceText, staleFetching } from "./usage.js";
 import { formatDuration, formatAgo } from "./format.js";
 import { normalizeSettings, isHidden, toggleHidden, addExtra, removeExtra, setName, pendingMoves, INTERVALS } from "./settings.js";
 import { createGate } from "./gate.js";
@@ -60,6 +60,8 @@ export default class ClaudeUsage extends View {
     this.found = new Set();
     if (checking()) return;
     moveOldKeys();
+    // A quit during a fetch leaves the mark behind; no live lock means nobody is fetching.
+    if (staleFetching(readData(), shared(LOCK_KEY), Date.now())) writeData({ fetching: null });
 
     cx.spawn(async (cx) => {
       await cx.sleep(0);
@@ -489,7 +491,8 @@ function announce(settings) {
     home: dir,
     now,
   });
-  setShared(ALERTS_KEY, next);
+  const previous = sent && typeof sent === "object" ? sent : {};
+  if (JSON.stringify(next) !== JSON.stringify(previous)) setShared(ALERTS_KEY, next);
   for (const alert of alerts) notify({ title: alert.title, body: alert.body, level: "warning" });
 }
 
@@ -517,8 +520,11 @@ function readData() {
   };
 }
 
+/** Stores the merged data only when it differs, so unchanged syncs do not render every mod. */
 function writeData(changes) {
-  setShared(DATA_KEY, { ...readData(), ...changes });
+  const current = readData();
+  const next = { ...current, ...changes };
+  if (JSON.stringify(next) !== JSON.stringify(current)) setShared(DATA_KEY, next);
 }
 
 function renderWindow(t, window, now) {

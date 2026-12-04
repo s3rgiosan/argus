@@ -1,15 +1,7 @@
-// Builds Argus's copy of Herdr's tab row. A tab led by a Claude Code agent shows the icon of the
+// Patches for Argus's copy of Herdr's `sheet-tabs` tab row. A tab led by a Claude Code agent shows the icon of the
 // programs.json entry that `agents.accounts` in argus.json names for the agent's account.
 
 import { AGENT_LIST_FILES } from "./agent-list.mjs";
-
-/** The folder name of the copy in Herdr's mods folder. */
-export const TAB_ROW = "argus-tabs";
-
-/** The shipped mod the copy is made from. */
-export const SHIPPED_TAB_ROW = "tabs";
-
-const MARKER = "argus";
 
 /** The files the copy needs next to its `main.js`: copy path to repo path. */
 export const TAB_ROW_FILES = { ...AGENT_LIST_FILES };
@@ -40,7 +32,7 @@ const ANCHORS = {
  * the start of `init`, and the lead pane's program read through `argusProgram`. Only the icon
  * reads that program; the tab name keeps Herdr's program name. Every hook applies, or none does.
  *
- * @param {string} source The shipped `mods/tabs/main.js`.
+ * @param {string} source The shipped `mods/sheet-tabs/main.js`.
  * @returns {string}
  * @throws {TabRowError} When an anchor is missing or is on more than one line.
  */
@@ -64,43 +56,4 @@ export function addTabAccountHooks(source) {
     if (i === at.herdrImport) out.push(HOOKS_IMPORT);
   });
   return out.join("\n");
-}
-
-/**
- * The copy's `mod.json`: the shipped one, renamed, with a marker that says this script owns the folder.
- *
- * @param {object} shipped The shipped `mods/tabs/mod.json`.
- * @returns {object}
- */
-export function tabRowManifest(shipped) {
-  const title = typeof shipped?.title === "string" && shipped.title !== "" ? shipped.title : "Tabs";
-  return { ...shipped, title: `${title} (Argus)`, generated_by: MARKER };
-}
-
-/**
- * True when a mod folder holds a copy this script wrote, so it may be replaced.
- *
- * @param {object | null} manifest The folder's `mod.json`, or null when it has none.
- * @returns {boolean}
- */
-export function ownsTabRow(manifest) {
-  return manifest?.generated_by === MARKER;
-}
-
-/**
- * A copy of `layout` where every block that shows Herdr's tab row shows `mod`.
- *
- * @param {object} layout
- * @param {string} mod
- * @returns {object}
- */
-export function useTabRow(layout, mod) {
-  const out = structuredClone(layout);
-  const visit = (node) => {
-    if (!node || typeof node !== "object") return;
-    if (node.content?.mod === SHIPPED_TAB_ROW) node.content.mod = mod;
-    for (const child of node.children ?? []) visit(child);
-  };
-  visit(out);
-  return out;
 }

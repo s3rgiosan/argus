@@ -41,6 +41,12 @@ export const KILL_RETRY_MS = 60_000;
 // How long the list of agents and accounts is kept. `knownAgents()` asks the shell at most once a minute.
 const CHOICES_MS = 60_000;
 
+/** The job after a Clean up that ended no agent: every folder is kept with a note. */
+function notEnded(job) {
+  const folders = [...new Set([job.folder, ...Object.values(job.steps).map((run) => run.folder).filter((folder) => folder !== null)])];
+  return { ...job, cleaning: null, kept: folders.map((folder) => ({ folder, note: NOT_ENDED })) };
+}
+
 const message = (error) => (error instanceof Error ? error.message : String(error));
 
 /**
@@ -58,8 +64,6 @@ export function createEngine(io) {
     choices: { list: null, at: 0 },
     // The starting steps whose agent a stop could not find yet: the job as it was, the step id, and the time to give up.
     pendingKills: [],
-    // The clean ups that wait for their agents to end: the job id, the ended addresses, and the time to give up.
-    pendingCleanUps: [],
 
     /**
      * Keeps the engine lock for this copy. Returns false when another copy holds it.
@@ -119,18 +123,34 @@ export function createEngine(io) {
         }
         next = result.jobs;
         const addresses = [];
+        let failed = false;
         for (const kill of result.kill) {
-          const ended = engine.runner.killStep(before[kill.job], kill.step);
+          let ended;
+          try {
+            ended = engine.runner.killStep(before[kill.job], kill.step);
+          } catch (error) {
+            // One agent that cannot end does not stop the other kills or the actions after this one.
+            failed = true;
+            io.report(`Could not end an agent (${message(error)})`);
+            continue;
+          }
           if (ended !== null) addresses.push(ended);
           if (ended === null && kill.terminal === null) engine.pendingKills.push({ job: before[kill.job], step: kill.step, until: io.now() + KILL_RETRY_MS });
         }
         if (result.cleanUp === null) continue;
+        const target = next[result.cleanUp];
+        if (target === undefined) continue;
+        if (failed) {
+          next = { ...next, [target.id]: notEnded(target) };
+          continue;
+        }
         if (addresses.length === 0) {
           next = await engine.cleanUpJob(next, result.cleanUp);
           continue;
         }
         // Herdr ends a terminal a moment after terminal.kill, so the folders are removed on a later tick.
-        engine.pendingCleanUps = [...engine.pendingCleanUps.filter((entry) => entry.job !== result.cleanUp), { job: result.cleanUp, addresses, until: io.now() + CLEAN_UP_WAIT_MS }];
+        // The wait is saved on the job, so the copy that holds the lock finishes it.
+        next = { ...next, [target.id]: { ...target, cleaning: { addresses, until: io.now() + CLEAN_UP_WAIT_MS } } };
       }
       return next;
     },
@@ -144,35 +164,26 @@ export function createEngine(io) {
           const { [job.id]: _removed, ...rest } = jobs;
           return rest;
         }
-        return { ...jobs, [job.id]: { ...job, kept: outcome.kept } };
+        return { ...jobs, [job.id]: { ...job, kept: outcome.kept, cleaning: null } };
       } catch (error) {
-        return { ...jobs, [job.id]: { ...job, kept: [{ folder: job.folder, note: `Could not clean up (${message(error)})` }] } };
+        return { ...jobs, [job.id]: { ...job, kept: [{ folder: job.folder, note: `Could not clean up (${message(error)})` }], cleaning: null } };
       }
     },
 
     /**
-     * Runs each waiting clean up once none of its ended terminals is live in `list`. When the wait runs out first,
+     * Runs the clean up of each job that waits for its ended terminals, once none of them is live in `list`. When the wait runs out first,
      * the job keeps every folder with a note, and Clean up can run again.
      */
     async finishCleanUps(jobs, list) {
       let next = jobs;
-      const waiting = [];
-      for (const entry of engine.pendingCleanUps) {
-        const job = next[entry.job];
-        if (job === undefined) continue;
-        const live = entry.addresses.some((address) => list.some((terminal) => terminal?.address === address && terminal.state === "live"));
-        if (!live) {
-          next = await engine.cleanUpJob(next, entry.job);
-          continue;
-        }
-        if (io.now() <= entry.until) {
-          waiting.push(entry);
-          continue;
-        }
-        const folders = [...new Set([job.folder, ...Object.values(job.steps).map((run) => run.folder).filter((folder) => folder !== null)])];
-        next = { ...next, [job.id]: { ...job, kept: folders.map((folder) => ({ folder, note: NOT_ENDED })) } };
+      for (const id of Object.keys(jobs)) {
+        const job = next[id];
+        if (job.cleaning === null) continue;
+        const { addresses, until } = job.cleaning;
+        const live = addresses.some((address) => list.some((terminal) => terminal?.address === address && terminal.state === "live"));
+        if (!live) next = await engine.cleanUpJob(next, id);
+        else if (io.now() > until) next = { ...next, [id]: notEnded(job) };
       }
-      engine.pendingCleanUps = waiting;
       return next;
     },
 
@@ -258,7 +269,7 @@ export function createEngine(io) {
           if (list.length === 0 && engine.ticks < WARM_TICKS) return;
           engine.ready = true;
         }
-        if (engine.pendingCleanUps.length > 0) {
+        if (Object.values(jobs).some((job) => job.cleaning !== null)) {
           jobs = await engine.finishCleanUps(jobs, list);
           engine.save(jobs);
           if (!engine.keepLock()) return;

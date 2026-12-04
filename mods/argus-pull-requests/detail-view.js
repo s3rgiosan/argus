@@ -4,7 +4,7 @@
 
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { frame, scrollArea, iconButton, chip, errorLine, foldTitle, paneHead, mutedText, markdown, nameLabel } from "./ui.js";
+import { frame, scrollArea, iconButton, chip, errorLine, foldTitle, paneHead, mutedText, markdown, nameLabel, textLink } from "./ui.js";
 import { uniqueKeys } from "./forge-board.js";
 
 /** The pane's sections, in order. */
@@ -128,16 +128,7 @@ function sectionBody(t, id, view, on) {
             .child(div().flex_none().text_color(t.done).child("✓"))
             .child(div().flex_1().text_color(t.muted).child(`${passedLine.count} passed`))
             .child(
-              div()
-                .id("checks-passed-toggle")
-                .flex_none()
-                .text_size(12)
-                .text_color(t.accent)
-                .cursor_pointer()
-                .hover((s) => s.text_color(t.foreground))
-                .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-                .on_click((_e, cx) => on.togglePassed(cx))
-                .child(passedLine.open ? "Hide" : "Show"),
+              textLink(t, "checks-passed-toggle", passedLine.open ? "Hide" : "Show", (_e, cx) => on.togglePassed(cx)),
             ),
         );
       }

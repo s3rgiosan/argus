@@ -24,6 +24,15 @@ const thread = (path, line, at, extra = {}) => ({ path, line, resolved: false, r
 
 
 
+test("conversationItems: threads sort by path without regard to case", () => {
+  const review = entry("B", "2026-01-02", { kind: "review", state: "commented", id: "PRR_example1", body: "" });
+  const d = detail({
+    conversation: [review],
+    threads: [thread("b.js", 1, "2026-01-02", { reviewId: "PRR_example1" }), thread("C.js", 1, "2026-01-02", { reviewId: "PRR_example1" }), thread("a.js", 1, "2026-01-02", { reviewId: "PRR_example1" })],
+  });
+  assert.deepEqual(conversationItems(d, "oldest")[0].threads.map((t) => t.path), ["a.js", "b.js", "C.js"]);
+});
+
 test("summaryOf: requested changes, open threads, comments and people", () => {
   const d = detail({
     reviewers: [{ name: "a", state: "changes_requested" }, { name: "b", state: "approved" }],

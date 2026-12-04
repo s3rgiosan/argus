@@ -40,11 +40,12 @@ test("reviewPlan: fetches the pull request head, then adds a worktree on a new b
     path: "/home/test/.herdr/worktrees/example-repo/argus-review-12-fix-0f59ec2c",
     cwd: "/home/test/code/example-repo/",
     check: ["check-ref-format", "--branch", "argus/review-12-fix-0f59ec2c"],
-    fetch: ["fetch", "--no-tags", "origin", "refs/pull/12/head"],
-    fetched: ["rev-parse", "FETCH_HEAD"],
+    fetch: ["fetch", "--no-tags", "origin", "+refs/pull/12/head:refs/argus/fetch/argus/review-12-fix-0f59ec2c"],
+    fetched: ["rev-parse", "--verify", "--quiet", "refs/argus/fetch/argus/review-12-fix-0f59ec2c"],
+    drop: ["update-ref", "-d", "refs/argus/fetch/argus/review-12-fix-0f59ec2c"],
     add: ["worktree", "add", "-b", "argus/review-12-fix-0f59ec2c", "/home/test/.herdr/worktrees/example-repo/argus-review-12-fix-0f59ec2c", HEAD],
   });
-  assert.deepEqual(reviewPlan({ ...input, provider: "gitlab" }).fetch, ["fetch", "--no-tags", "origin", "refs/merge-requests/12/head"]);
+  assert.deepEqual(reviewPlan({ ...input, provider: "gitlab" }).fetch, ["fetch", "--no-tags", "origin", "+refs/merge-requests/12/head:refs/argus/fetch/argus/review-12-fix-0f59ec2c"]);
 });
 
 test("fetchedRefusal: the fetched commit must be the head commit that the pane read", () => {
@@ -653,4 +654,11 @@ test("startsRunning: a Start that runs, and is not stuck, holds the sweep", () =
   assert.equal(startsRunning({ a: { state: "running", error: null, at: now - 1000, seen: false } }, now), true);
   assert.equal(startsRunning({ a: { state: "running", error: null, at: now - REVIEW_RUN_MS, seen: false } }, now), false);
   assert.equal(startsRunning({ a: null, b: "x" }, now), false);
+});
+
+test("reviewRuns: runs of one pull request sort by branch without regard to case", () => {
+  const project = { key: "github.com/example-org/example-repo", provider: "github", host: "github.com", repo: "example-org/example-repo", localPath: "/c/repo", folders: [] };
+  const porcelain = "worktree /c/repo\nHEAD 1\nbranch refs/heads/main\n\nworktree /w/b\nHEAD 2\nbranch refs/heads/argus/review-12-b-2\n\nworktree /w/a\nHEAD 3\nbranch refs/heads/argus/review-12-A-1\n\nworktree /w/c\nHEAD 4\nbranch refs/heads/argus/review-12-c-3\n";
+  const runs = reviewRuns([{ project, porcelain }], 7)["github.com/example-org/example-repo#12"];
+  assert.deepEqual(runs.map((run) => run.path), ["/w/a", "/w/b", "/w/c"]);
 });

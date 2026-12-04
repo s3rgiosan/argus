@@ -7,6 +7,54 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.22.0] - 2026-12-04
+
+### Changed
+
+- `lib/ui.js` has `textLink`, a small accent text link for a row. The checks "Show" and "Hide" link, the merged worktrees "Review" link and the worktree "Change" link in `argus-pull-requests` use it.
+- `build-layout.mjs` takes mods that `install.sh --link` installed as symbolic links to folders.
+- `build-layout.mjs` removes the files from its copies that no step writes any more.
+- `uninstall.sh` keeps a layout when `herdr-app` is missing, its status cannot be read or the switch to the main layout fails. It prints why and the command that removes the layout by hand.
+- `install.sh` keeps the old copy of a mod beside `mods/` while it installs the new copy, so Herdr never sees it as a mod.
+- `herdr-version.mjs` prints a warning when `herdr-app --version` holds no version number.
+- `herdr-diff.mjs` keeps the herdr-app clone in a per-user cache folder (`$XDG_CACHE_HOME`, `~/Library/Caches` or `~/.cache`) and stops when that folder belongs to another user.
+- `herdr-diff.mjs` and its `TRACKED` list follow only the files of Herdr's main layout.
+- `argus-claude-usage` has a "Claude usage" entry in the command palette.
+
+### Fixed
+
+- `argus-dev-servers`: each `hc` call times out, after 5 seconds for a read, a get or a label and after 15 seconds for a send, so a stuck call ends as a failure.
+- `argus-dev-servers`: a hidden window skips the detection that runs every 10 seconds.
+- `argus-dev-servers`: Restart splits the focused terminal when the pane it started from has closed.
+- `argus-space-groups`: renaming a group that another window deleted shows "This group was deleted." and saves nothing.
+- `argus-jobs`: an agent that cannot end no longer drops the other queued actions. A Clean up that follows keeps the folders with a note.
+- `argus-jobs`: a Clean up that waits for ended agents is saved on the job, so whichever window holds the lock finishes it.
+- `argus-jobs`: the default folder of a new job is the focused terminal's folder only when that terminal is on this machine.
+- `argus-jobs`: a result file of 1 MiB or more ends its step as "needs you" with the note "The result is over 1 MiB."
+- `argus-tsk`: every open window follows a new store folder that one window saved.
+- `argus-tsk`: a closed window no longer reads the store again after a watch restart.
+- `argus-pull-requests`: Review with agent and Check out fetch the pull request head into a ref of their own and delete it afterwards, so parallel fetches in the same clone cannot cause a false refusal.
+- `argus-pull-requests`: the branch lists and the review threads (by file path) sort case-insensitively.
+- `argus-pull-requests`: a merged list reply from `gh` that is not a list is reported as an unexpected reply and no longer counts as zero.
+- `argus-pull-requests`: the README and the RECIPE state the right time after which a Review with agent start that has not finished is reported (about 22 minutes).
+- `argus-issues`: an issue pane that failed to load reads the issue again on each poll.
+- `argus-issues`: a failed read keeps its last lists per provider, for GitHub and for each GitLab host, and no longer shows the issues of another provider.
+- `argus-claude-usage`: the shared data and alert state are written only when they change, so an unchanged read no longer renders every mod.
+- `argus-claude-usage`: a "fetching" mark that a quit left behind clears when the mod starts.
+- `argus-agents`: the read timers of closed agents and folders are removed.
+- A new worktree of a known project is followed at once by Follow space.
+- A signed-out GitLab host shows the failure text for its repos.
+- An `argus.json` whose `pullRequests`, `pullRequests.review` or `agents` section is not an object is reported as an error.
+- The account icons keep the accounts of the last good read when a read fails.
+- A JSON read that a size limit cut falls through to the next reader of an account file.
+- Space groups keep the members of a space on a machine that is not ready until that machine lists its spaces.
+- A GitLab default branch read checks its reply the same way as the other GitLab reads, so an error shows the standard note.
+- `check-commits.mjs` prints one line for a usage error or a range error.
+
+### Removed
+
+- `build-layout.mjs` no longer writes `argus-spaces`, `argus-agent-list`, `argus-tabs` and `argus-pane`, the copies of Herdr's older mods. It removes those folders when each is a real folder with the Argus marker in its `mod.json`.
+
 ## [1.21.0] - 2026-12-04
 
 ### Added
@@ -487,7 +535,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `scripts/install.sh` copies the mods into Herdr's mods folder.
 - `lib/ui.js` holds shared building blocks in the sizes of Herdr's own panels, and `argus-claude-usage` uses Lucide icons.
 
-[Unreleased]: https://github.com/s3rgiosan/argus/compare/1.21.0...HEAD
+[Unreleased]: https://github.com/s3rgiosan/argus/compare/1.22.0...HEAD
+[1.22.0]: https://github.com/s3rgiosan/argus/compare/1.21.0...1.22.0
 [1.21.0]: https://github.com/s3rgiosan/argus/compare/1.20.1...1.21.0
 [1.20.1]: https://github.com/s3rgiosan/argus/compare/1.20.0...1.20.1
 [1.20.0]: https://github.com/s3rgiosan/argus/compare/1.19.0...1.20.0

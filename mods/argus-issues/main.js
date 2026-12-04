@@ -17,7 +17,7 @@ import { readForge, saveForge } from "./forge-settings.js";
 import { mapPool } from "./pool.js";
 import { ghSearchArgs, ghListArgs, ghViewArgs, GL_USER_QUERY, GL_PROJECT_QUERY, GL_DETAIL_QUERY } from "./forge.js";
 import { issueKey, parseGhSearch, parseGhList, parseGhView, parseGlUser, parseGlProject, parseGlDetail } from "./model.js";
-import { GROUPINGS, assembleBoard, normalizeBoard, normalizeScope, normalizeGrouping, issuesInScope, scopeItems, scopeTitle, mentionsNote, buildGroups, shownOrder, matchesFilter, rowDetail, assigneesText, emptyMessage, issuePaneTitle, issueSignature, keptLists, searchedLists, worktreeTarget, worktreeState } from "./board.js";
+import { GROUPINGS, assembleBoard, normalizeBoard, normalizeScope, normalizeGrouping, issuesInScope, scopeItems, scopeTitle, mentionsNote, buildGroups, shownOrder, matchesFilter, rowDetail, assigneesText, emptyMessage, issuePaneTitle, issueSignature, errorRetryDue, keptLists, keptUserLists, searchedLists, worktreeTarget, worktreeState } from "./board.js";
 import { SECTIONS, namesOf, commentItems, sectionSummaries } from "./detail.js";
 import { issuePane } from "./detail-view.js";
 import { followFolder } from "./follow.js";
@@ -83,6 +83,8 @@ export default class Issues extends View {
     });
     // The pane's read: {key, kind: "loading"|"ok"|"error", detail, error, readAt, seen}. `seen` is the board row's signature at the read.
     this.shown = null;
+    // True while a pane read runs.
+    this.reading = false;
     this.seq = 0;
     // The failed read again of the shown issue: {key, text}, shown under its header.
     this.readError = null;
@@ -113,6 +115,12 @@ export default class Issues extends View {
       cx.timer.every(POLL, (cx) => {
         const selected = readSelected();
         if (!selected || this.shown?.key !== selected.key) return;
+        // A failed first read tries again each tick; one read runs at a time.
+        if (this.reading) return;
+        if (errorRetryDue({ kind: this.shown.kind, readAt: this.shown.readAt, now: Date.now(), retryMs: POLL })) {
+          this.loadIssue(cx, selected);
+          return;
+        }
         const board = readBoard();
         const row = board.issues.find((issue) => issueKey(issue) === selected.key);
         const due = rereadDue({ signature: issueSignature(row), seen: this.shown.seen, boardReadAt: board.readAt, shownReadAt: this.shown.readAt, now: Date.now(), intervalMs: readSettings().interval * 60_000 });
@@ -203,10 +211,16 @@ export default class Issues extends View {
     await Promise.all([
       ...hosts.map(async (host) => {
         const user = await this.forge.glUsername(glab, host, notes);
-        if (user === null) return;
-        const lists = await this.forge.attempt(`glab (${host})`, glab, glabArgs(host, GL_USER_QUERY, { user }), (raw) => parseGlUser(raw, host), notes);
-        if (lists === null) return;
+        const lists = user === null ? null : await this.forge.attempt(`glab (${host})`, glab, glabArgs(host, GL_USER_QUERY, { user }), (raw) => parseGlUser(raw, host), notes);
+        if (lists === null) {
+          const kept = keptUserLists(readBoard(), host, Date.now());
+          result.assigned.push(...kept.assigned);
+          result.created.push(...kept.created);
+          Object.assign(result.listedAt, kept.listedAt);
+          return;
+        }
         result.worked.push(searchRead({ provider: "gitlab", host }));
+        result.listedAt[searchRead({ provider: "gitlab", host })] = Date.now();
         for (const [kind, what] of [
           ["assigned", `issues on ${host} assigned to you`],
           ["created", `issues on ${host} that you opened`],
@@ -425,6 +439,7 @@ export default class Issues extends View {
       this.shown = { ...this.shown, readAt, seen };
     }
     if (checking()) return;
+    this.reading = true;
     cx.spawn(async (cx) => {
       await cx.sleep(0);
       let next;
@@ -434,6 +449,7 @@ export default class Issues extends View {
         next = { kind: "error", detail: null, error: error?.message ?? String(error) };
       }
       if (seq !== this.seq) return;
+      this.reading = false;
       // A failed read again keeps the issue on screen, with the error under the header.
       if (next.kind === "error" && !switched && this.shown?.detail) {
         this.shown = { ...this.shown, readAt, seen };

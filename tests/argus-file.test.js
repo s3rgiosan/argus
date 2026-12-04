@@ -74,11 +74,11 @@ const planBuildReview = {
   ],
 };
 const jobsText = (templates) => JSON.stringify({ jobs: { templates } });
-const jobsError = (templates) => jobTemplates(jobsText(templates)).error;
+const jobsError = (templates) => jobTemplates(jobsText(templates), HOME).error;
 const step = (id, extra = {}) => ({ id, instruction: "Example step.", agent: "claude", ...extra });
 
 test("jobTemplates reads a template with parallel steps", () => {
-  const read = jobTemplates(jobsText([planBuildReview]));
+  const read = jobTemplates(jobsText([planBuildReview]), HOME);
   assert.equal(read.error, null);
   assert.equal(read.templates.length, 1);
   assert.equal(read.templates[0].name, "Plan, build, review");
@@ -110,16 +110,16 @@ test("jobTemplates refuses bad templates", () => {
   assert.equal(jobsError([{ name: "Example", steps: [step("a", { after: "b" })] }]), "jobs.templates[0].steps[0].after is not a list");
   assert.equal(jobsError([{ name: "Example", steps: [step("a", { wait: "yes" })] }]), "jobs.templates[0].steps[0].wait is not true or false");
   assert.equal(jobsError([{ name: "Example", steps: [step("a", { account: 5 })] }]), "jobs.templates[0].steps[0].account is not text");
-  assert.deepEqual(jobTemplates(jobsText([{ name: "Example", steps: [] }])).templates, []);
+  assert.deepEqual(jobTemplates(jobsText([{ name: "Example", steps: [] }]), HOME).templates, []);
 });
 
 test("sharedFolderPairs finds parallel steps in the job folder", () => {
   const plain = { name: "Example", steps: planBuildReview.steps.map((entry) => ({ ...entry, worktree: false })) };
-  const [inFolder] = jobTemplates(jobsText([plain])).templates;
+  const [inFolder] = jobTemplates(jobsText([plain]), HOME).templates;
   assert.deepEqual(sharedFolderPairs(inFolder), [["api", "ui"]]);
   const oneTree = { name: "Example", steps: plain.steps.map((entry) => (entry.id === "ui" ? { ...entry, worktree: true } : entry)) };
-  assert.deepEqual(sharedFolderPairs(jobTemplates(jobsText([oneTree])).templates[0]), []);
-  const [trees] = jobTemplates(jobsText([planBuildReview])).templates;
+  assert.deepEqual(sharedFolderPairs(jobTemplates(jobsText([oneTree]), HOME).templates[0]), []);
+  const [trees] = jobTemplates(jobsText([planBuildReview]), HOME).templates;
   assert.deepEqual(sharedFolderPairs(trees), []);
 });
 
@@ -149,4 +149,10 @@ test("jobTemplates accepts account only on a Claude Code step, as an absolute or
 test("jobTemplates refuses an unknown key under jobs", () => {
   assert.equal(jobTemplates('{"jobs":{"tempaltes":[]}}').error, "jobs has an unknown key tempaltes");
   assert.equal(jobTemplates('{"jobs":{"templates":[]}}').error, null);
+});
+
+test("checkArgusFile reports a parent setting of the wrong type", () => {
+  assert.deepEqual(checkArgusFile('{"pullRequests":5,"agents":5}', HOME), ["pullRequests is not an object", "agents is not an object"]);
+  assert.deepEqual(checkArgusFile('{"pullRequests":{"review":"x"}}', HOME), ["pullRequests.review is not an object"]);
+  assert.deepEqual(checkArgusFile('{"pullRequests":null,"agents":null}', HOME), []);
 });

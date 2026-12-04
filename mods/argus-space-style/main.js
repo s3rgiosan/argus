@@ -19,7 +19,7 @@ const lettersOn = () => lettersIn(layoutOptions());
 
 /** The red bar of the "No color" ring, tinted by `text_color`. */
 const NO_COLOR_ICON = "mods/argus-space-style/icons/no-color.svg";
-/** Colors per row, as Herdr's own 6 theme colors. */
+/** Colors per row: the 6 theme colors. */
 const PER_SWATCH_ROW = 6;
 /** Slots per row: the colors, then one for No color on the theme row, empty on the others. */
 const SWATCH_SLOTS = PER_SWATCH_ROW + 1;
@@ -101,14 +101,14 @@ export default class SpaceStyle extends View {
     this.setClear(false);
   }
 
-  /** Stores the space's mark as clear, or not. Herdr's color stays for color marks. */
+  /** Stores the space's mark as clear, or not. The stored color stays for color marks. */
   setClear(on) {
     if (!this.space() || isClear(shared(CLEAR_KEY), this.id) === on) return;
     setShared(CLEAR_KEY, clearPlan(shared(CLEAR_KEY), this.id, on));
   }
 
   /**
-   * Follows a color set somewhere else (Herdr's color menu, another copy): the
+   * Follows a color set somewhere else (the sidebar's color menu, another copy): the
    * field is filled again unless the person typed in it. Runs once per change.
    */
   followColor(cx, cur) {
@@ -244,8 +244,8 @@ export default class SpaceStyle extends View {
       .child(h_flex().justify_between().pb(6).border_b_1().border_color(t.dim).children(CATEGORIES.map(tab)))
       .child(div().text_size(11).text_color(t.dim).child(query ? `Results for "${query}"` : CATEGORIES.find((c) => c.id === this.category).label))
       .child(items.length
-        // Herdr's own popups scroll a clickable list this way (mods/new-menu). With a
-        // Scrollbar element laid over the list, the cells took no clicks.
+        // A scrolling div holds the list. A Scrollbar element laid over the list
+        // would take the clicks of the cells.
         ? v_flex()
           .id("emoji-grid")
           .flex_1()

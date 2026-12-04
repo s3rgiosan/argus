@@ -79,9 +79,67 @@ test("uninstall.sh removes Argus's mods, copies and layouts, and keeps the perso
   const { home, run } = app();
   const r = run();
   assert.equal(r.status, 0, r.stderr);
-  for (const gone of ["mods/argus-tsk", "mods/argus-spaces", "layouts/Argus.json", "layouts/Argus.svg"]) assert.ok(!existsSync(join(home, gone)), gone);
+  for (const gone of ["mods/argus-tsk", "mods/argus-spaces"]) assert.ok(!existsSync(join(home, gone)), gone);
   for (const kept of ["mods/mine/main.js", "layouts/Mine.json", "argus.json"]) assert.ok(existsSync(join(home, kept)), kept);
   assert.match(r.stdout, /argus\.json stays/);
+});
+
+/** A herdr-app shim: `status` prints `statusText` and exits `statusCode`; `do` exits `switchCode`. */
+function shimApp({ statusText = '{ "layout": "main" }', statusCode = 0, switchCode = 0 } = {}) {
+  const ctx = app();
+  const shim = join(ctx.root, "shim");
+  mkdirSync(shim);
+  writeFileSync(
+    join(shim, "herdr-app"),
+    `#!/bin/sh\necho "$*" >> "${join(ctx.root, "herdr.log")}"\nif [ "$1" = status ]; then echo '${statusText}'; exit ${statusCode}; fi\nexit ${switchCode}\n`,
+  );
+  chmodSync(join(shim, "herdr-app"), 0o755);
+  return { ...ctx, runShim: () => ctx.run(`${shim}:/usr/bin:/bin`) };
+}
+
+test("uninstall.sh removes an Argus layout that does not show", () => {
+  const { home, runShim } = shimApp();
+  const r = runShim();
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(!existsSync(join(home, "layouts/Argus.json")));
+  assert.ok(!existsSync(join(home, "layouts/Argus.svg")));
+  assert.ok(existsSync(join(home, "layouts/Mine.json")));
+});
+
+test("uninstall.sh keeps an Argus layout when herdr-app is missing, and says how to remove it", () => {
+  const { home, run } = app();
+  const r = run();
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(existsSync(join(home, "layouts/Argus.json")));
+  assert.ok(existsSync(join(home, "layouts/Argus.svg")));
+  assert.match(r.stdout, /kept layouts\/Argus\.json: herdr-app not found/);
+  assert.match(r.stdout, /rm /);
+});
+
+test("uninstall.sh keeps an Argus layout when the status cannot be read", () => {
+  const { home, runShim } = shimApp({ statusCode: 1 });
+  const r = runShim();
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(existsSync(join(home, "layouts/Argus.json")));
+  assert.match(r.stdout, /kept layouts\/Argus\.json/);
+});
+
+test("uninstall.sh keeps a shown Argus layout when the switch to main fails", () => {
+  const { home, runShim } = shimApp({ statusText: '{\n  "layout": "Argus"\n}', switchCode: 1 });
+  const r = runShim();
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(existsSync(join(home, "layouts/Argus.json")));
+  assert.match(r.stdout, /kept layouts\/Argus\.json: the switch to main failed/);
+});
+
+test("uninstall.sh matches the shown layout name as a fixed string, not a pattern", () => {
+  const { home, runShim } = shimApp({ statusText: '{ "layout": "Argus" }' });
+  writeFileSync(join(home, "layouts/Arg.s.json"), '{ "generated_by": "argus" }');
+  const r = runShim();
+  assert.equal(r.status, 0, r.stderr);
+  // "Arg.s" does not show, so the dot never matches "Argus": no switch for it, and it goes.
+  assert.ok(!existsSync(join(home, "layouts/Arg.s.json")));
+  assert.equal((readFileSync(join(home, "../herdr.log"), "utf8").match(/layout\.switch/g) ?? []).length, 1);
 });
 
 test("uninstall.sh removes a link to this repo's mod folder, never its target, and keeps other links", () => {

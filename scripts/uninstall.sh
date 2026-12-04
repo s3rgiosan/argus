@@ -1,8 +1,9 @@
 #!/bin/sh
 # Removes Argus from the Herdr app: every mod folder install.sh made, every copy
 # of a Herdr mod and every layout that build-layout.mjs wrote. When an Argus
-# layout shows, Herdr switches to its main layout first. argus.json and the
-# mods' saved state stay.
+# layout shows, Herdr switches to its main layout first. A layout stays when
+# herdr-app is missing, its status cannot be read, or the switch fails. argus.json
+# and the mods' saved state stay.
 #
 # Usage: sh scripts/uninstall.sh
 
@@ -35,9 +36,18 @@ for file in "$app"/layouts/*.json; do
   [ -f "$file" ] || continue
   grep -q "$MARKER" "$file" || continue
   name=$(basename "$file" .json)
-  # A layout that shows cannot go away under Herdr's feet.
-  if command -v herdr-app >/dev/null 2>&1 && herdr-app status 2>/dev/null | grep -q "\"layout\": *\"$name\""; then
-    herdr-app do layout.switch '{"name":"main"}' >/dev/null || true
+  keep=
+  if ! command -v herdr-app >/dev/null 2>&1; then
+    keep="herdr-app not found, so the shown layout is unknown"
+  elif ! status=$(herdr-app status 2>/dev/null); then
+    keep="herdr-app status failed, so the shown layout is unknown"
+  elif printf '%s\n' "$status" | tr -d ' ' | grep -qF "\"layout\":\"$name\""; then
+    # A layout that shows cannot go away under Herdr's feet.
+    herdr-app do layout.switch '{"name":"main"}' >/dev/null 2>&1 || keep="the switch to main failed"
+  fi
+  if [ -n "$keep" ]; then
+    echo "kept layouts/$name.json: $keep; remove it by hand when Herdr shows another layout: rm \"$file\" \"$app/layouts/$name.svg\""
+    continue
   fi
   rm -f "$file" "$app/layouts/$name.svg"
   echo "removed layouts/$name.json"

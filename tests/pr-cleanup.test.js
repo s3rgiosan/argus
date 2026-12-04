@@ -335,3 +335,8 @@ test("rowsFor: an unknown default branch offers no worktree", () => {
   assert.deepEqual(rowsFor(input([wt("feat/a")], { merged: merged8, defaultBranch: null })), []);
   assert.deepEqual(rowsFor(input([wt("argus/review-12-x")], { reviewMerged: { 12: merged(12, SHA_A, "2026-11-10T00:00:00Z", null) }, defaultBranch: null })), []);
 });
+
+test("rowsFor: rows sort by branch without regard to case", () => {
+  const rows = rowsFor(input([wt("feat/b"), wt("Feat/c"), wt("feat/a")], { merged: { "feat/a": [merged(1)], "feat/b": [merged(2)], "Feat/c": [merged(3)] } }));
+  assert.deepEqual(rows.map((row) => row.branch), ["feat/a", "feat/b", "Feat/c"]);
+});

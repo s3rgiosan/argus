@@ -11,7 +11,7 @@ import { expandHome, tildePath } from "./paths.js";
  */
 
 /** The agents that take `--model <name>`. Only Claude Code is checked live. */
-export const MODEL_AGENTS = new Set(["claude"]);
+const MODEL_AGENTS = new Set(["claude"]);
 
 /**
  * The agents the dialog offers: each installed agent from Herdr's `knownAgents()`,

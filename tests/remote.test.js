@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   followProjectKey,
+  withProbedFolders,
   localFolders,
   localPathFor,
   mergeProjects,
@@ -160,4 +161,16 @@ test("needsGlabLogin: every GitLab host except gitlab.com", () => {
   assert.equal(needsGlabLogin("gitlab.com"), false);
   assert.equal(needsGlabLogin("gitlab.example.com"), true);
   assert.equal(needsGlabLogin("git.example.com:8443"), true);
+});
+
+test("withProbedFolders lets Follow space find a new checkout of a known project", () => {
+  const projects = mergeProjects([{ folder: "/home/test/b", top: "/home/test/b", main: "/home/test/b", remote: "git@github.com:example-org/zeta.git" }]);
+  const probed = [{ folder: "/wt/b/x/sub", top: "/wt/b/x", main: "/home/test/b", remote: "https://github.com/Example-Org/zeta" }, null];
+  assert.equal(followProjectKey(projects, "/wt/b/x"), null);
+  const grown = withProbedFolders(projects, probed);
+  assert.equal(followProjectKey(grown, "/wt/b/x"), projects[0].key);
+  assert.deepEqual(grown[0].folders, ["/home/test/b", "/wt/b/x", "/wt/b/x/sub"]);
+  assert.deepEqual(projects[0].folders, ["/home/test/b"]);
+  assert.equal(withProbedFolders(grown, probed), grown);
+  assert.equal(withProbedFolders(projects, [{ folder: "/q", top: "/q", main: "/q", remote: "git@github.com:example-org/other.git" }]), projects);
 });

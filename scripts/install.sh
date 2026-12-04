@@ -144,7 +144,8 @@ for name in "$@"; do
     fi
     # mktemp makes the folder 0700; give it the mode that mkdir would.
     chmod "$(printf '%o' $((0777 & ~0$(umask))))" "$new"
-    aside="$dest.argus-old.$$"
+    # The old copy waits beside mods/ too, so Herdr never sees it as a mod.
+    aside="${target%/*}/.argus-old.$$.$name"
     if ! set_old_aside; then
       echo "install.sh: could not move $dest aside; it is unchanged" >&2
       exit 1

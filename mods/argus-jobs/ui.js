@@ -502,6 +502,20 @@ export function paneHead(t, { provider, place, title, position, noun, idPrefix, 
     .child(div().text_size(16).font_semibold().whitespace_normal().child(title));
 }
 
+/** A small accent text link inside a row. It turns to the foreground color on hover and acts on click. */
+export function textLink(t, id, label, onClick) {
+  return div()
+    .id(id)
+    .flex_none()
+    .text_size(12)
+    .text_color(t.accent)
+    .cursor_pointer()
+    .hover((s) => s.text_color(t.foreground))
+    .on_mouse_down("left", stopPress)
+    .on_click(onClick)
+    .child(label);
+}
+
 /** Muted text inside a pane section, with no padding of its own, so it lines up with the other rows. */
 export function mutedText(t, text) {
   return div().text_color(t.muted).whitespace_normal().child(text);
