@@ -48,7 +48,7 @@ if (!to) {
 if (compareVersions(from, to) >= 0) fail(`--from ${plainVersion(from)} is not older than --to ${plainVersion(to)}`);
 const repo = option("--repo") ?? join(tmpdir(), "argus-herdr-app");
 
-const git = (...gitArgs) => execFileSync("git", ["-C", repo, ...gitArgs], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+const git = (...gitArgs) => execFileSync("git", ["-C", repo, ...gitArgs], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024, stdio: ["ignore", "pipe", "pipe"] });
 try {
   if (existsSync(join(repo, ".git"))) git("fetch", "--quiet", "--tags", "origin");
   else execFileSync("git", ["clone", "--quiet", "--filter=blob:none", "--no-checkout", REPO_URL, repo], { stdio: "inherit" });
@@ -112,10 +112,27 @@ if (typeof agentList.addAccountHooks === "function") {
 if (typeof tabRow.addTabAccountHooks === "function") {
   patches.push({ name: "argus-tabs (addTabAccountHooks)", file: "defaults/mods/tabs/main.js", apply: tabRow.addTabAccountHooks });
 }
+// The copies of the mods that Herdr's main layout uses since Herdr 0.1.19.
+const SHEET_PATCHES = [
+  { name: "argus-sheet-side (patchSidebarSwitch)", file: "defaults/mods/sheet-side/spaces.js", apply: sidebar.patchSidebarSwitch },
+  { name: "argus-sheet-side groups (patchSidebarSwitch + addSheetGroups)", file: "defaults/mods/sheet-side/spaces.js", apply: (source) => sidebar.addSheetGroups(sidebar.patchSidebarSwitch(source), "argus-sheet-side") },
+  { name: "argus-sheet-side groups (addSheetGroupsMain)", file: "defaults/mods/sheet-side/main.js", apply: (source) => sidebar.addSheetGroupsMain(source) },
+  { name: "argus-sheet-side accounts (addSheetAccountHooks)", file: "defaults/mods/sheet-side/agents.js", apply: (source) => agentList.addSheetAccountHooks(source) },
+  { name: "argus-sheet-tabs (addTabAccountHooks)", file: "defaults/mods/sheet-tabs/main.js", apply: tabRow.addTabAccountHooks },
+  { name: "argus-sheet-pane (patchPaneHeader + addFolderOption)", file: "defaults/mods/sheet-pane/main.js", apply: (source) => paneHeader.addFolderOption(paneHeader.patchPaneHeader(source)) },
+];
+patches.push(...SHEET_PATCHES);
 for (const patch of patches) {
   let result;
+  let shipped;
   try {
-    const parse = syntaxError(patch.apply(git("show", `${next}:${patch.file}`)));
+    shipped = git("show", `${next}:${patch.file}`);
+  } catch {
+    console.log(`- ${patch.name}: ${patch.file} is not in ${next}`);
+    continue;
+  }
+  try {
+    const parse = syntaxError(patch.apply(shipped));
     result = parse === null ? "applies and parses" : `applies, but does not parse: ${parse}`;
   } catch (error) {
     result = `does not apply: ${error.message}`;

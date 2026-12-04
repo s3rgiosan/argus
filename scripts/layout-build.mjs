@@ -22,6 +22,13 @@ const PANEL_MIN = 280;
 const PANEL_MAX = 900;
 /** The keep-awake block's width in px: one 26 px icon button and 10 px of padding. */
 export const STAY_AWAKE_WIDTH = 36;
+/** The keep-awake block's width beside Herdr's `sheet-tabs`: its 28 px button and 10 px of padding. */
+export const SHEET_STAY_AWAKE_WIDTH = 38;
+/**
+ * The height of the button line at the bottom of Herdr's `sheet-tabs` block (its
+ * TAB_HEIGHT). The toolbar and keep-awake blocks put their buttons on that line.
+ */
+export const SHEET_TAB_ROW = 35;
 
 /** The input layout already holds the blocks this script adds. */
 export class ArgusBlocksError extends Error {
@@ -82,9 +89,11 @@ export function panelsFromManifests(entries) {
 
 /**
  * Returns a new layout: `main` with the keep-awake button and the toolbar
- * beside its `tabs` block and a hidden panel column at the end of its
- * `work-body` row. The column copies its size, min and max from Herdr's own
- * `panel` block.
+ * beside its `tabs` block and a hidden panel column. The column goes right
+ * after Herdr's own `panel` block when that block sits in a row (the rounded
+ * `sheet` of Herdr 0.1.19), else at the end of the `work-body` row. It copies
+ * its size, min and max, and its look, from Herdr's `panel` block, and each
+ * layout option that changes Herdr's panel changes it the same way.
  *
  * @param {object} main Herdr's layouts/main.json.
  * @param {{ id: string, label: string, icon: string | null }[]} panels
@@ -104,6 +113,8 @@ export function buildLayout(main, panels, { stayAwake = true, jobs = false, disp
 
   const index = tabsParent.children.findIndex((child) => child.id === "tabs");
   const tabs = tabsParent.children[index];
+  // Herdr 0.1.19's tab row puts its buttons on a line at its bottom; the blocks beside it follow.
+  const tabRow = tabs.content?.mod === "sheet-tabs" ? { tabRow: SHEET_TAB_ROW } : {};
   tabsParent.children[index] = {
     id: ROW_ID,
     type: "row",
@@ -116,18 +127,25 @@ export function buildLayout(main, panels, { stayAwake = true, jobs = false, disp
         type: "block",
         size: { px: toolbarWidthFor(panels, display) },
         window_drag: true,
-        content: { mod: TOOLBAR_ID, props: { panel: PANEL_ID, stack: STACK_ID, buttons: panels } },
+        content: { mod: TOOLBAR_ID, props: { panel: PANEL_ID, stack: STACK_ID, buttons: panels, ...tabRow } },
       },
-      ...(stayAwake ? [{ id: STAY_AWAKE_ID, type: "block", size: { px: STAY_AWAKE_WIDTH }, window_drag: true, content: { mod: STAY_AWAKE_ID } }] : []),
+      ...(stayAwake
+        ? [{ id: STAY_AWAKE_ID, type: "block", size: { px: tabRow.tabRow ? SHEET_STAY_AWAKE_WIDTH : STAY_AWAKE_WIDTH }, window_drag: true, content: { mod: STAY_AWAKE_ID, ...(tabRow.tabRow ? { props: tabRow } : {}) } }]
+        : []),
       // A copy starts the first time it shows, so this block starts the engine with the window, also when the Jobs panel never shows.
       ...(jobs ? [{ id: JOBS_ENGINE_ID, type: "block", size: { px: 0 }, window_drag: true, content: { mod: "argus-jobs", props: { view: "engine" } } }] : []),
     ],
   };
 
-  body.children.push({
+  const herdrPanel = find(main, "panel");
+  const panelRow = parentOf(out, "panel");
+  const row = panelRow?.type === "row" && Array.isArray(panelRow.children) ? panelRow : body;
+  const at = row === body ? body.children.length : row.children.findIndex((child) => child.id === "panel") + 1;
+  row.children.splice(at, 0, {
     id: PANEL_ID,
     type: "column",
-    ...panelSize(find(main, "panel")),
+    ...panelSize(herdrPanel),
+    ...panelLook(herdrPanel),
     hidden: true,
     children: [
       {
@@ -139,7 +157,44 @@ export function buildLayout(main, panels, { stayAwake = true, jobs = false, disp
     ],
   });
 
+  mirrorPanelOptions(out);
   return out;
+}
+
+/** The look fields of Herdr's panel block that the Argus panel column copies. */
+const LOOK = ["background", "border", "corners", "padding", "radius", "shadow"];
+
+/**
+ * The look of the panel column: the look fields of Herdr's `panel` block.
+ *
+ * @param {object | null} herdrPanel
+ * @returns {object}
+ */
+function panelLook(herdrPanel) {
+  const look = {};
+  for (const key of LOOK) if (herdrPanel && key in herdrPanel) look[key] = structuredClone(herdrPanel[key]);
+  return look;
+}
+
+/**
+ * Gives the panel column the look changes that each layout option makes to Herdr's
+ * `panel` block (Herdr's pane gaps choices round it, for example). Changes in place.
+ *
+ * @param {object} layout
+ */
+function mirrorPanelOptions(layout) {
+  const options = layout.options;
+  if (!options || typeof options !== "object") return;
+  for (const option of Object.values(options)) {
+    const set = option?.set;
+    if (!set || typeof set !== "object") continue;
+    for (const patch of Object.values(set)) {
+      if (!patch || typeof patch !== "object" || !patch.panel || PANEL_ID in patch) continue;
+      // Only the look: an option that shows, hides or sizes Herdr's panel leaves the Argus panel alone.
+      const look = panelLook(patch.panel);
+      if (Object.keys(look).length > 0) patch[PANEL_ID] = look;
+    }
+  }
 }
 
 /**

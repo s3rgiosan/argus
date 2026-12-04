@@ -13,6 +13,12 @@ export const TRACKED = [
   { herdr: "defaults/mods/pane/main.js", argus: "scripts/pane-header.mjs", why: "argus-pane is a patched copy; the name line and element must still match." },
   { herdr: "defaults/mods/agents/main.js", argus: "mods/argus-agents/model.js, scripts/agent-list.mjs", why: "cleanTitle follows the title rule (clean) of Herdr's agents list; argus-agent-list is a patched copy whose hooks must still find their anchors." },
   { herdr: "defaults/mods/tabs/main.js", argus: "scripts/tab-row.mjs", why: "argus-tabs is a patched copy; the account hooks must still find their anchors." },
+  { herdr: "defaults/layouts/main.json", argus: "scripts/layout-build.mjs, scripts/sheet-copies.mjs", why: "The Argus layout is built from it: the tabs, work-body, sheet and panel ids, the mods each block shows, and the options that restyle the panel." },
+  { herdr: "defaults/mods/sheet-side/spaces.js", argus: "scripts/sidebar.mjs", why: "argus-sheet-side is a patched copy; the branch switch and the group hooks must still find their anchors." },
+  { herdr: "defaults/mods/sheet-side/main.js", argus: "scripts/sidebar.mjs, lib/space-groups-view.js", why: "argus-sheet-side is a patched copy; the New group button and the size-change hook must still find their anchors." },
+  { herdr: "defaults/mods/sheet-side/agents.js", argus: "mods/argus-agents/model.js, scripts/agent-list.mjs", why: "cleanTitle follows the title rule (clean) of Herdr's agents list; the account hooks of argus-sheet-side must still find their anchors." },
+  { herdr: "defaults/mods/sheet-tabs/main.js", argus: "scripts/tab-row.mjs", why: "argus-sheet-tabs is a patched copy; the account hooks must still find their anchors." },
+  { herdr: "defaults/mods/sheet-pane/main.js", argus: "scripts/pane-header.mjs", why: "argus-sheet-pane is a patched copy; the name line, the name element and the folder element must still match." },
 ];
 
 /**

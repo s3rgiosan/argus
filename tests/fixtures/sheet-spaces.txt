@@ -1,0 +1,64 @@
+// A made-up space list in the shape of spaces.js in Herdr's sheet-side mod: it holds
+// every line that addSheetGroups in scripts/sidebar.mjs looks for, and little else.
+import { div, svg } from "gpui-kit";
+import { spaces, machines, panes, run, openOverlay, shared, setShared } from "herdr";
+
+function spaceLocations(sp, ps) {
+  return { locations: sp.map((s) => ({ key: JSON.stringify([s.machine ?? null, s.folder]) })) };
+}
+
+export class SpaceList {
+  constructor(cx, persist) {
+    this.git = {};
+    this.pressed = null;
+    this.machines = [];
+  }
+
+  menu(w) {
+    openOverlay({ mod: "sheet-side", kind: "popup", props: { menu: "space", space: w.id } });
+  }
+
+  ordered(sp, ms) {
+    const { locations } = spaceLocations(sp, panes());
+    const list = sp.map((w, i) => ({ w, i, g: this.git[locations[i].key] ?? null }));
+    const out = [];
+    for (const r of list) out.push({ ...r, tree: false });
+    const order = sp.map(w => w.id);
+    return out;
+  }
+
+  grouped(t, collapsed, sp, ms, colors) {
+    const rows = this.ordered(sp, ms);
+    const draw = (r) => div().child(r.w.name);
+    const remote = [];
+    if (!remote.length) {
+      this.activeAt = rows.findIndex(r => r.w.active);
+      return rows.map(draw);
+    }
+    const machineNames = [null, ...remote];
+    return machineNames.flatMap((m) => {
+      const mine = rows.filter((r) => (r.w.machine ?? null) === m);
+      const head = div(), guidance = [], folded = false, cell = (el) => el, empty = div();
+      const loading = () => false, loadingRow = () => div();
+      const items = [cell(head), ...guidance, ...(folded ? [] : mine.length ? mine.map(draw) : [loading(m) ? loadingRow(m) : cell(empty)])];
+      const first = folded ? -1 : mine.findIndex(r => r.w.active);
+      return items;
+    });
+  }
+
+  gitTail(g, tree, name, t) {
+    const where = [g.name, g.branch].filter(Boolean).join(" · ");
+    return [where, g.ahead, g.behind];
+  }
+
+  row({ w }) {
+    return div()
+      .on_mouse_up("left", () => {
+        const from = this.pressed;
+        if (from !== null && from !== w.id) {
+          const index = spaces().findIndex(s => s.id === w.id);
+          run("space.move", { id: from, index: index + 1 });
+        }
+      });
+  }
+}

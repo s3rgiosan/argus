@@ -7,10 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- A "Folder in pane headers" switch in Settings › Look for the Argus layout. Off, the pane headers leave out the folder and git branch.
+- A "Branch in space rows" switch in Settings › Look for the Argus layout. On, the sidebar shows the repo and git branch after each space's name again. It is off by default, as before.
+
 ### Changed
 
 - Review with agent creates the review worktree at the pull request head. Start fetches the head from origin and refuses when it is not the head commit that it read, so the worktree holds the pull request code that the agent can run and test. The built-in review prompt tells the agent that the worktree's HEAD is the head commit and lets it read the files in the worktree.
 - Remove worktree, the Merged worktrees view and the board-read sweep delete a review branch with `git branch -D` when its reflog has one entry, because the branch did not move after Start made it. Any other review branch still gets `git branch -d`, so a branch with commits of its own stays.
+- Argus needs Herdr 0.1.19 or later.
+- The Argus layout follows Herdr 0.1.19's new main layout. `build-layout.mjs` writes `argus-sheet-side`, `argus-sheet-tabs` and `argus-sheet-pane`, copies of Herdr's new `sheet-side` sidebar, `sheet-tabs` tab row and `sheet-pane` pane header, with the same changes as before: no repo or branch text on space rows, space groups, account icons for Claude Code agents and tabs, and mod titles in pane headers. Each copy takes every file of Herdr's mod.
+- The Argus panel column sits right after Herdr's Files and Changes panel, inside the rounded sheet, and takes that panel's look. The Pane gaps choices in Settings › Look change both panels the same way.
+- Beside Herdr 0.1.19's tab row, the toolbar and the keep-awake button sit on the tab row's button line, with Herdr's button size and no line under the row. `lib/tab-bar.js` has `tabBarLook`, which reads the `tabRow` prop that the layout passes.
+- `node scripts/herdr-diff.mjs` follows Herdr's main layout and the `sheet-side`, `sheet-tabs` and `sheet-pane` files, and checks the patches of the new copies.
 
 ### Fixed
 

@@ -1,6 +1,6 @@
 # Space groups
 
-The popups of the space groups in Argus's sidebar copy (`argus-spaces`): the group menu, the Add spaces checklist and the group name field. The sidebar side lives in `lib/space-groups-view.js`, which `scripts/build-layout.mjs` writes into the copy with `lib/space-groups.js`, `lib/menu.js`, `lib/ui.js`, `lib/icons.js` and the copy's `icons/`.
+The popups of the space groups in Argus's sidebar copies (`argus-sheet-side` for Herdr's `sheet-side`, `argus-spaces` for Herdr's older `spaces`): the group menu, the Add spaces checklist and the group name field. The sidebar side lives in `lib/space-groups-view.js`, which `scripts/build-layout.mjs` writes into the copy with `lib/space-groups.js`, `lib/menu.js`, `lib/ui.js`, `lib/icons.js` and the copy's `icons/`.
 
 ## What you see
 
@@ -19,7 +19,7 @@ The popups of the space groups in Argus's sidebar copy (`argus-spaces`): the gro
 - `"add"`: a click or Enter toggles the row: `setMember` with this group, or with null when it is already in it. The popup stays open.
 - `"name"`: without `props().group`, Enter adds a group (`addGroup` with `newGroupId`); with it, Enter renames that group. `checkName` refuses an empty name, more than 40 characters, a name another group has (case does not count) and "No group".
 - Keys: ↑ and ↓ move, Enter picks, Esc closes (`menuKey`).
-- Sidebar copy (`lib/space-groups-view.js`, called by the hooks of `addGroups` in `scripts/sidebar.mjs`): `argusSort` sorts the rows by group inside each machine block (`sortRows`) before the shipped `space.move` step; `argusSections` draws the sections (`sections`); a click on a header folds it (`localStorage` key `argus-spaces.groups.folded`); a drop on a header or on a row of another group sets the member.
+- Sidebar copy (`lib/space-groups-view.js`, called by the hooks of `addGroups`, `addSheetGroups` and `addSheetGroupsMain` in `scripts/sidebar.mjs`; for `sheet-side` the view is its `SpaceList`, `argusInit` gets the copy's folder name for the icon paths, and `argusSizeReveal` gets the list's scroll handle from the sidebar view): `argusSort` sorts the rows by group inside each machine block (`sortRows`) before the shipped `space.move` step; `argusSections` draws the sections (`sections`); a click on a header folds it (`localStorage` key `argus-spaces.groups.folded`); a drop on a header or on a row of another group sets the member.
 - In this computer's section, the group headers show also when the machine has no spaces, so an empty group can still be renamed or deleted.
 - The hooks refuse to apply when a name they use (`cx`, `out`, `t`, `collapsed`, `m`, `from`) is not on its anchor line in Herdr's sidebar.
 - Fight guard (`guardPaused`): when Herdr's order leaves the group order 3 times within 60 s with the same groups and spaces, the copy stops sorting that machine until the groups or its spaces change. Two apps with different groups on one machine would else move its spaces back and forth.

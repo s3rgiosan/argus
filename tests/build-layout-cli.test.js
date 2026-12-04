@@ -474,3 +474,203 @@ test("the preview svg is replaced atomically, never written through a link", () 
   assert.match(readFileSync(join(dir, "layouts", "Argus.svg"), "utf8"), /^<svg /);
   assert.deepEqual(names(dir), ["Argus.json", "Argus.svg", "main.json"]);
 });
+
+// The copies of Herdr 0.1.19's sheet mods: every shipped file, with the patches per file.
+const SHEET_MAIN = {
+  id: "root",
+  type: "row",
+  options: { pane_gaps: { kind: "choice", default: "off", choices: [] } },
+  children: [
+    {
+      id: "sidebar",
+      type: "column",
+      children: [
+        { id: "sidebar-top", type: "block", content: { mod: "sheet-side", props: { part: "top" } } },
+        { id: "spaces", type: "block", content: { mod: "sheet-side", props: { part: "spaces" } } },
+        { id: "agents", type: "block", content: { mod: "sheet-side", props: { part: "agents" } } },
+      ],
+    },
+    {
+      id: "work",
+      type: "column",
+      children: [
+        { id: "tabs", type: "block", content: { mod: "sheet-tabs" } },
+        {
+          id: "work-body",
+          type: "row",
+          children: [
+            {
+              id: "sheet",
+              type: "row",
+              children: [
+                { id: "main", type: "block", content: { tab: "active", pane: { header: { content: { mod: "sheet-pane" } } } } },
+                { id: "panel", type: "column", hidden: true, children: [] },
+              ],
+            },
+          ],
+        },
+      ],
+    },
+  ],
+};
+const fixture = (name) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url), "utf8");
+const SHEET_PANE_MAIN = `import { View, div } from "gpui-kit";
+import { panes, props, run, theme, home } from "herdr";
+export default class Pane extends View {
+  render() {
+    const p = panes()[0];
+    const name = p.name || p.title || "terminal";
+    return div()
+      .child(div().flex_none().truncate().max_w(260).child(name))
+      .child(div().flex_1().truncate().child(folder(p.cwd)));
+  }
+}
+`;
+const SHEET_TABS_MAIN = `import { View, svg } from "gpui-kit";
+import { panes, run } from "herdr";
+import { SIDEBAR } from "./sidebar.js";
+export default class SheetTabs extends View {
+  init() {
+    this.pressed = null;
+  }
+  render() {
+    const lead = panes()[0];
+    const program = lead?.program;
+    return svg(\`mods/sheet-tabs/foot-left.svg\`).child(String(program) + SIDEBAR);
+  }
+}
+`;
+function writeMod(dir, name, files) {
+  mkdirSync(join(dir, "mods", name), { recursive: true });
+  for (const [path, text] of Object.entries(files)) writeFileSync(join(dir, "mods", name, path), text);
+}
+function withSheet({ groups = true, spaces = fixture("sheet-spaces.txt"), pane = SHEET_PANE_MAIN } = {}) {
+  const dir = home({ main: SHEET_MAIN });
+  if (groups) writeMod(dir, "argus-space-groups", { "main.js": "" });
+  const helpers = { "gpui-kit.d.ts": "// types", "jsconfig.json": "{}" };
+  writeMod(dir, "sheet-side", {
+    ...helpers,
+    "mod.json": JSON.stringify({ place: "none" }),
+    "main.js": fixture("sheet-side-main.txt"),
+    "spaces.js": spaces,
+    "agents.js": fixture("sheet-agents.txt"),
+    "menus.js": 'export const MENU = { mod: "sheet-side" };\n',
+  });
+  writeMod(dir, "sheet-tabs", { ...helpers, "mod.json": JSON.stringify({ place: "none", title: "Sheet tabs" }), "main.js": SHEET_TABS_MAIN, "sidebar.js": 'export const SIDEBAR = "sidebar";\n', "foot-left.svg": "<svg/>" });
+  writeMod(dir, "sheet-pane", { ...helpers, "mod.json": JSON.stringify({ place: "none", title: "Sheet pane header" }), "main.js": pane });
+  return dir;
+}
+const builtLayout = (dir) => JSON.parse(readFileSync(join(dir, "layouts", "Argus.json"), "utf8"));
+const copyText = (dir, mod, path) => readFileSync(join(dir, "mods", mod, path), "utf8");
+const blockMod = (layout, id) => {
+  const find = (node) => (node.id === id ? node : (node.children ?? []).map(find).find(Boolean));
+  return find(layout).content;
+};
+
+test("sheet side: copies every shipped file but the editor helpers, and the layout uses the copy in each part", () => {
+  const dir = withSheet();
+  const r = run(dir);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stderr, "");
+  const files = readdirSync(join(dir, "mods", "argus-sheet-side")).sort();
+  for (const name of ["main.js", "spaces.js", "agents.js", "menus.js", "mod.json", "space-groups-view.js", "agent-accounts-view.js"]) assert.ok(files.includes(name), name);
+  assert.equal(files.includes("gpui-kit.d.ts"), false);
+  assert.equal(files.includes("jsconfig.json"), false);
+  assert.deepEqual(JSON.parse(copyText(dir, "argus-sheet-side", "mod.json")), { place: "none", title: "Sidebar (Argus)", generated_by: "argus" });
+  const layout = builtLayout(dir);
+  for (const id of ["sidebar-top", "spaces", "agents"]) assert.equal(blockMod(layout, id).mod, "argus-sheet-side", id);
+  assert.deepEqual(blockMod(layout, "spaces").props, { part: "spaces" });
+});
+
+test("sheet side: puts the branch text behind a switch, adds the groups and the account hooks, and opens its menus on itself", () => {
+  const dir = withSheet();
+  assert.equal(run(dir).status, 0);
+  const spaces = copyText(dir, "argus-sheet-side", "spaces.js");
+  assert.match(spaces, /^    const where = argusBranchShown\(\) \? /m);
+  assert.match(spaces, /argusInit\(this, cx, "argus-sheet-side"\);/);
+  assert.match(spaces, /mod: "argus-sheet-side"/);
+  assert.match(copyText(dir, "argus-sheet-side", "main.js"), /argusNewGroupButton\(this\.spaces, t\)/);
+  assert.match(copyText(dir, "argus-sheet-side", "main.js"), /mod: "argus-sheet-side"/);
+  assert.match(copyText(dir, "argus-sheet-side", "menus.js"), /mod: "argus-sheet-side"/);
+  assert.match(copyText(dir, "argus-sheet-side", "agents.js"), /argusAccountsInit\(this, cx\);/);
+});
+
+test("sheet side: without argus-space-groups the copy has no groups and still has the account hooks", () => {
+  const dir = withSheet({ groups: false });
+  const r = run(dir);
+  assert.equal(r.stderr, "");
+  assert.doesNotMatch(copyText(dir, "argus-sheet-side", "spaces.js"), /argusInit/);
+  assert.equal(existsSync(join(dir, "mods", "argus-sheet-side", "space-groups-view.js")), false);
+  assert.match(copyText(dir, "argus-sheet-side", "agents.js"), /argusAccountsInit/);
+});
+
+test("sheet side: group anchors that moved leave out the groups only, with a warning", () => {
+  const dir = withSheet({ spaces: fixture("sheet-spaces.txt").replace("    this.machines = [];", "    this.machines = new Array();") });
+  const r = run(dir);
+  assert.equal(r.status, 0);
+  assert.match(r.stderr, /^build-layout: the groups hooks do not apply .*; the sidebar has no groups$/m);
+  assert.doesNotMatch(copyText(dir, "argus-sheet-side", "spaces.js"), /argusInit/);
+  assert.match(copyText(dir, "argus-sheet-side", "spaces.js"), /const where = argusBranchShown\(\)/);
+  assert.match(copyText(dir, "argus-sheet-side", "agents.js"), /argusAccountsInit/);
+  assert.equal(blockMod(builtLayout(dir), "spaces").mod, "argus-sheet-side");
+});
+
+test("sheet side: a space list without its branch text keeps Herdr's sidebar, with a message", () => {
+  const dir = withSheet({ spaces: fixture("sheet-spaces.txt").replace("gitTail(g", "spaceTail(g") });
+  const r = run(dir);
+  assert.equal(r.status, 0);
+  assert.match(r.stderr, /^build-layout: Herdr's sidebar changed .*; the layout uses Herdr's sidebar$/m);
+  assert.equal(existsSync(join(dir, "mods", "argus-sheet-side")), false);
+  assert.equal(blockMod(builtLayout(dir), "spaces").mod, "sheet-side");
+});
+
+test("sheet tabs: copies the mod with its pictures, the account hooks and its own asset paths", () => {
+  const dir = withSheet();
+  assert.equal(run(dir).status, 0);
+  assert.equal(copyText(dir, "argus-sheet-tabs", "foot-left.svg"), "<svg/>");
+  assert.equal(copyText(dir, "argus-sheet-tabs", "sidebar.js"), 'export const SIDEBAR = "sidebar";\n');
+  const main = copyText(dir, "argus-sheet-tabs", "main.js");
+  assert.match(main, /mods\/argus-sheet-tabs\/foot-left\.svg/);
+  assert.match(main, /const program = argusProgram\(this/);
+  assert.equal(blockMod(builtLayout(dir), "tabs").mod, "argus-sheet-tabs");
+});
+
+test("sheet pane: the header copy shows mod titles and the folder switch, which the layout declares", () => {
+  const dir = withSheet();
+  assert.equal(run(dir).status, 0);
+  const main = copyText(dir, "argus-sheet-pane", "main.js");
+  assert.match(main, /paneTitle\(p\)/);
+  assert.match(main, /argusFolderShown\(\)/);
+  const layout = builtLayout(dir);
+  assert.equal(blockMod(layout, "main").pane.header.content.mod, "argus-sheet-pane");
+  assert.deepEqual(Object.keys(layout.options), ["pane_gaps", "space_branch", "pane_folder"]);
+});
+
+test("sheet pane: a header without the folder element keeps the copy, without the switch", () => {
+  const dir = withSheet({ pane: SHEET_PANE_MAIN.replace(".child(folder(p.cwd))", '.child("")') });
+  const r = run(dir);
+  assert.equal(r.status, 0);
+  assert.match(r.stderr, /^build-layout: Herdr's pane header changed \(expected one folder element, found 0\); the pane headers always show the folder$/m);
+  const layout = builtLayout(dir);
+  assert.equal(blockMod(layout, "main").pane.header.content.mod, "argus-sheet-pane");
+  assert.deepEqual(Object.keys(layout.options), ["pane_gaps", "space_branch"]);
+});
+
+test("sheet copies: the Argus panel sits in the sheet, after Herdr's panel", () => {
+  const dir = withSheet();
+  assert.equal(run(dir).status, 0);
+  const layout = builtLayout(dir);
+  const sheet = layout.children[1].children[1].children[0];
+  assert.deepEqual(sheet.children.map((child) => child.id), ["main", "panel", "argus-panel"]);
+});
+
+test("sheet side: a shipped file with the name of an Argus helper leaves out that step, with a warning", () => {
+  const dir = withSheet();
+  writeFileSync(join(dir, "mods", "sheet-side", "paths.js"), "export const HERDR = true;\n");
+  const r = run(dir);
+  assert.equal(r.status, 0);
+  assert.match(r.stderr, /^build-layout: Herdr's mod has its own paths\.js; the agents list shows Herdr's icons$/m);
+  assert.equal(copyText(dir, "argus-sheet-side", "paths.js"), "export const HERDR = true;\n");
+  assert.doesNotMatch(copyText(dir, "argus-sheet-side", "agents.js"), /argusAccountsInit/);
+  assert.match(copyText(dir, "argus-sheet-side", "spaces.js"), /argusInit/);
+});
