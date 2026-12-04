@@ -7,7 +7,7 @@ const BOARD = "example.board";
 const LOCK = "example.lock";
 
 /** A fake of Herdr's shared state and a `cx` whose tasks are kept until `settle()`. */
-function harness({ read, folders = () => [], probeNew = async (list) => list.map(() => null), intervalMs = 60_000, merge } = {}) {
+function harness({ read, folders = () => [], probeNew = async (list) => list.map(() => null), intervalMs = 60_000, merge, paused } = {}) {
   const store = new Map();
   const tasks = [];
   const timers = [];
@@ -42,6 +42,7 @@ function harness({ read, folders = () => [], probeNew = async (list) => list.map
     folders,
     forge: { probeNew },
     ...(merge ? { merge } : {}),
+    ...(paused ? { paused } : {}),
   });
   const settle = async () => {
     while (tasks.length > 0) await tasks.shift();
@@ -160,6 +161,33 @@ test("the folder watch lists folders with no new project and forces a read for a
   assert.equal(reads, 1);
   // Another forced read is dropped once the board holds the project that asked for it.
   h.sync.watchFolders(h.cx);
+  await h.settle();
+  assert.equal(reads, 1);
+});
+
+test("a paused sync starts no read and no folder probe", async () => {
+  let off = true;
+  let reads = 0;
+  let probes = 0;
+  const h = harness({
+    read: async (startedAt) => {
+      reads += 1;
+      return board({ readAt: startedAt });
+    },
+    folders: () => ["/home/test/new"],
+    probeNew: async (list) => {
+      probes += 1;
+      return list.map(() => null);
+    },
+    paused: () => off,
+  });
+  h.sync.start(h.cx);
+  h.sync.watchFolders(h.cx);
+  await h.settle();
+  assert.equal(reads, 0);
+  assert.equal(probes, 0);
+  off = false;
+  h.sync.start(h.cx);
   await h.settle();
   assert.equal(reads, 1);
 });
