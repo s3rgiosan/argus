@@ -5,7 +5,7 @@
 
 import { div, View } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { exec, home, appHome, readTextFile, checking, theme, shared, setShared, props, run, openOverlay, closeOverlay, panes, spaces, focused } from "herdr";
+import { exec, home, appHome, readTextFile, checking, theme, shared, setShared, props, run, openOverlay, closeOverlay, panes, spaces, focused, watchFolder } from "herdr";
 import { randomUUID } from "crypto";
 import { localFolders, followProjectKey } from "./remote.js";
 import { GH_MISSING, GLAB_MISSING, cliError, glabArgs, issuesOffList, limitNote, missingNotes } from "./forge-cli.js";
@@ -26,6 +26,7 @@ import { frame, header, subHeader, badge, iconButton, dropdownButton, errorLine,
 import { probeIcons, iconResolver } from "./icons.js";
 import { menuKey, menuHeight, startAt } from "./menu.js";
 import { createFilterWatch, FILTER_TICK } from "./filter-watch.js";
+import { createModSwitch } from "./mod-switch.js";
 
 const MOD = "argus-issues";
 const BOARD_KEY = "argus-issues.board";
@@ -50,12 +51,15 @@ const GH_SEARCHES = [
 
 /**
  * The board lives in `shared` (`argus-issues.board`), so every open copy draws one read.
- * The copy that wins the lock in `shared` runs the commands.
+ * The copy that wins the lock in `shared` runs the commands. Turned off in
+ * `argus.json`, a copy draws nothing and starts no read, and a popup closes.
  */
 export default class Issues extends View {
   init(_props, cx) {
     this.owner = randomUUID();
     this.view = props()?.view ?? "board";
+    this.modSwitch = createModSwitch(MOD, { appHome, readTextFile, watchFolder, shared, setShared, checking });
+    this.modSwitch.follow(cx, { off: (cx, off) => this.turned(off, cx) });
     this.focused = null;
     // Makes the text inputs; each one tracks focus in `this.focused`.
     this.input = createInputs(this);
@@ -80,6 +84,7 @@ export default class Issues extends View {
       intervalMs: () => readSettings().interval * 60_000,
       folders: () => localFolders(spaces(), panes()),
       forge: this.forge,
+      paused: () => this.modSwitch.off,
     });
     // The pane's read: {key, kind: "loading"|"ok"|"error", detail, error, readAt, seen}. `seen` is the board row's signature at the read.
     this.shown = null;
@@ -113,6 +118,7 @@ export default class Issues extends View {
     if (this.view === "issue") {
       // The pane reads its issue again when its board row changes, or once an interval when no board copy reads.
       cx.timer.every(POLL, (cx) => {
+        if (this.modSwitch.off) return;
         const selected = readSelected();
         if (!selected || this.shown?.key !== selected.key) return;
         // A failed first read tries again each tick; one read runs at a time.
@@ -143,7 +149,17 @@ export default class Issues extends View {
 
   /** Gives the lock back when this copy goes. */
   async close() {
+    this.modSwitch.stop();
     this.boardSync.release();
+  }
+
+  /** The mod turned off or on in `argus.json`. Off: a popup closes; a read that runs ends, and no new one starts. On: the board reads when due. */
+  turned(off, cx) {
+    if (off) {
+      if (props()?.overlay) closeOverlay(props().overlay);
+      return;
+    }
+    if (this.view === "board") this.boardSync.start(cx);
   }
 
   /** One read of every project and search, as the value kept under BOARD_KEY. Failures become notes on the board; nothing throws. */
@@ -268,6 +284,7 @@ export default class Issues extends View {
   }
 
   render(cx) {
+    if (this.modSwitch.off) return div();
     const t = theme();
     switch (this.view) {
       case "scopes":
