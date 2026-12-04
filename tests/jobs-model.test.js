@@ -22,6 +22,7 @@ import {
   retry,
   markDone,
   readFailed,
+  isTooBigError,
   agentBlocked,
   BLOCKED_NOTE,
 } from "../mods/argus-jobs/job.js";
@@ -384,4 +385,10 @@ test("normalizeJobs keeps a saved clean up wait and drops a bad one", () => {
   assert.equal(normalizeJobs({ j1: { ...job, cleaning: { addresses: ["t1"], until: "x" } } }).j1.cleaning, null);
   const { cleaning: _drop, ...older } = job;
   assert.equal(normalizeJobs({ j1: older }).j1.cleaning, null);
+});
+
+test("isTooBigError spots the size error of readTextFile", () => {
+  assert.equal(isTooBigError(new Error("`herdr.readTextFile`: Text file exceeds 1 MiB")), true);
+  assert.equal(isTooBigError("Text file exceeds 1 MiB"), true);
+  assert.equal(isTooBigError(new Error("No such file")), false);
 });

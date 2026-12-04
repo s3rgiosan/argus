@@ -159,6 +159,17 @@ test("applyAction retry ends the step's old agent, and the new attempt starts fr
   assert.deepEqual(applyAction({ j1: running }, { id: "a2", type: "retry", job: "j1", step: "plan" }, NOW, null).kill, []);
 });
 
+test("applyAction markDone ends the step's agent, and a step without a terminal kills nothing", () => {
+  const job = withSteps(make("j1"), { plan: { state: "needs-you", terminal: "t1" } });
+  const result = applyAction({ j1: job }, { id: "a1", type: "markDone", job: "j1", step: "plan" }, NOW, null);
+  assert.deepEqual(result.kill, [{ job: "j1", step: "plan", terminal: "t1" }]);
+  assert.equal(result.jobs.j1.steps.plan.state, "done");
+  const bare = withSteps(make("j1"), { plan: { state: "needs-you", terminal: null } });
+  assert.deepEqual(applyAction({ j1: bare }, { id: "a2", type: "markDone", job: "j1", step: "plan" }, NOW, null).kill, []);
+  const running = withSteps(make("j1"), { plan: { state: "running", terminal: "t1" } });
+  assert.deepEqual(applyAction({ j1: running }, { id: "a3", type: "markDone", job: "j1", step: "plan" }, NOW, null).kill, []);
+});
+
 test("applyAction remove drops a done or stopped job and keeps its folders", () => {
   const stopped = { ...make("j1"), stopped: true, kept: [{ folder: "/home/test/wt/api", note: "Has uncommitted changes, kept" }] };
   const result = applyAction({ j1: stopped }, { id: "a1", type: "remove", job: "j1" }, NOW, null);

@@ -401,7 +401,33 @@ export function withTimeout(promise, sleep, ms) {
   return Promise.race([
     promise,
     Promise.resolve(sleep(ms)).then(() => {
-      throw new Error(`The call timed out after ${ms} ms.`);
+      throw new TimeoutError(ms);
     }),
   ]);
+}
+
+/** What `withTimeout` rejects with, so a caller can tell a timeout from a failed call. */
+export class TimeoutError extends Error {
+  constructor(ms) {
+    super(`The call timed out after ${ms} ms.`);
+    this.name = "TimeoutError";
+  }
+}
+
+/** True for the error `withTimeout` rejects with. */
+export const isTimeout = (error) => error instanceof TimeoutError;
+
+/** How long a send that timed out may still type its command before the row gives up. */
+export const PENDING_MS = 120_000;
+
+/**
+ * Where a send that timed out stands: `cleared` when the command runs (the shell is
+ * not idle, or `url` shows), `expired` when `until` has passed, else `pending`.
+ * `idle` is null when the shell state is unknown.
+ * @param {{ pending: { until: number }, now: number, idle: ?boolean, url: ?string }} look
+ * @returns {"cleared" | "expired" | "pending"}
+ */
+export function pendingState({ pending, now, idle, url }) {
+  if (idle === false || url) return "cleared";
+  return now >= pending.until ? "expired" : "pending";
 }

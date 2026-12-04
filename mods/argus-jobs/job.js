@@ -22,9 +22,18 @@ const STATES = ["pending", "starting", "running", "waiting", "done", "needs-you"
 export const JOB_DIR = ".argus-job";
 const MAX_NAME = 60;
 const NO_RESULT = "Stopped without a result";
-/** The size at which `readTextFile` cuts a file. A result this long is cut, so its last line is not known. */
-export const MAX_RESULT = 1024 * 1024;
-const TOO_BIG = "The result is over 1 MiB.";
+/** The note of a step whose result file is over 1 MiB, which `readTextFile` cannot read. */
+export const TOO_BIG = "The result is over 1 MiB.";
+
+/**
+ * True when a read error says the file is over 1 MiB.
+ * @param {unknown} error
+ * @returns {boolean}
+ */
+export function isTooBigError(error) {
+  const text = error instanceof Error ? error.message : String(error);
+  return text.includes("exceeds 1 MiB");
+}
 /** The note of a step whose agent waits for the person, for example at a permission or folder trust prompt. */
 export const BLOCKED_NOTE = "The agent waits for your answer";
 // Herdr lists a new terminal a moment after `hc run` returns, so a step's terminal counts as gone only after this time.
@@ -221,7 +230,6 @@ export function settle(job, stepId, resultText, gone, now) {
   const step = job.template.steps.find((entry) => entry.id === stepId);
   if (isDoneText(resultText, job.id, stepId)) return withRun(job, stepId, { state: step.wait ? "waiting" : "done", endedAt: now, note: null });
   if (job.steps[stepId].state !== "running") return job;
-  if (typeof resultText === "string" && resultText.length >= MAX_RESULT) return withRun(job, stepId, { state: "needs-you", endedAt: now, note: TOO_BIG });
   if (gone) return withRun(job, stepId, { state: "failed", endedAt: now, note: "The agent is gone" });
   return withRun(job, stepId, { state: "needs-you", endedAt: now, note: NO_RESULT });
 }
@@ -273,7 +281,7 @@ export function retry(job, stepId, now) {
   return { ...withRun(job, stepId, { state: "pending", terminal: null, startedAt: null, endedAt: null, checkedTurn: 0, note: null, attempt }), stopped: false };
 }
 
-/** Accepts a step as it is. It writes no result, so the next steps get no input from it. */
+/** Accepts a step as it is. It writes no result, so the next steps get no input from it. The engine ends the step's agent (see `applyAction`). */
 export function markDone(job, stepId, now) {
   const state = job.steps[stepId]?.state;
   if (state !== "needs-you" && state !== "failed") return job;

@@ -11,7 +11,7 @@ import { appHome, checking, closeOverlay, exec, focused, hc, home, layout, notif
 import { followFolder } from "./follow.js";
 import { openInBrowser } from "./pane.js";
 import { iconResolver, probeIcons } from "./icons.js";
-import { baseLabel, findProject, findUrl, healthOf, isWatchPane, labelEntries, mergeUrls, ownsPane, portTarget, rowsHeight, shellIdle, shellQuote, sidebarNarrow, stripAnsi, parseJson, withTimeout } from "./dev.js";
+import { baseLabel, findProject, findUrl, healthOf, isWatchPane, labelEntries, mergeUrls, ownsPane, portTarget, rowsHeight, shellIdle, shellQuote, sidebarNarrow, stripAnsi, parseJson, withTimeout, isTimeout, pendingState, PENDING_MS } from "./dev.js";
 
 const MOD = "argus-dev-servers";
 /** The layout block this view sizes; `scripts/build-layout.mjs` places it. */
@@ -58,6 +58,7 @@ export default class DevServers extends View {
     this.folder = undefined;
     this.proj = null; // { dir, entries: [{ tool, name, command, label }] }
     this.busy = {}; // label -> "Starting…" | "Restarting…"
+    this.pendingSend = {}; // label -> { terminal, until, verb, command, useUrl }: a send that timed out and may still type
     this.live = {}; // terminal -> { url, health }
     this.polling = false; // one poll at a time, so an older one never writes over a newer one
     this.bases = new Map(); // dir -> pane name base
@@ -147,6 +148,14 @@ export default class DevServers extends View {
     if (!this.proj || window()?.visible === false) return;
     const all = panes();
     for (const id of Object.keys(this.live)) if (!all.some((p) => p.terminal === id)) delete this.live[id];
+    let gone = false;
+    for (const [label, p] of Object.entries(this.pendingSend)) {
+      if (!all.some((x) => x.terminal === p.terminal)) {
+        delete this.pendingSend[label];
+        gone = true;
+      }
+    }
+    if (gone) cx.notify();
     const watchers = this.proj.entries.map((entry) => this.paneFor(entry)).filter(Boolean);
     if (watchers.length === 0 || this.polling) return;
     this.polling = true;
@@ -169,6 +178,7 @@ export default class DevServers extends View {
             const answered = url && !idle ? await answers(url) : false;
             const health = healthOf({ text, url, answered, idle });
             if (url) found[w.terminal] = url;
+            if (this.settlePending(w.terminal, info?.code === 0 ? idle : null, findUrl(text))) changed = true;
             if (prev.url !== url || prev.health !== health) {
               this.live[w.terminal] = { url, health };
               changed = true;
@@ -185,6 +195,34 @@ export default class DevServers extends View {
     });
   }
 
+  /** Ends the pending send of `terminal` when its command runs or its time is up; true when it ended. */
+  settlePending(terminal, idle, freshUrl) {
+    const label = Object.keys(this.pendingSend).find((l) => this.pendingSend[l].terminal === terminal);
+    if (!label) return false;
+    const pending = this.pendingSend[label];
+    const state = pendingState({ pending, now: Date.now(), idle, url: pending.useUrl ? freshUrl : null });
+    if (state === "pending") return false;
+    delete this.pendingSend[label];
+    if (state === "expired") {
+      notify({ title: `Could not ${pending.verb} ${pending.command}`, body: "The command was not typed in time. Check the terminal for an unfinished line.", level: "error" });
+    }
+    return true;
+  }
+
+  /** Sends `text` to `terminal`. On a timeout the send may still type later, so the row waits; returns true then. */
+  async send(cx, terminal, text, entry, verb, useUrl) {
+    let sent;
+    try {
+      sent = await this.call(cx, ["send", terminal, text], SEND_MS);
+    } catch (error) {
+      if (!isTimeout(error)) throw error;
+      this.pendingSend[entry.label] = { terminal, until: Date.now() + PENDING_MS, verb, command: entry.command, useUrl };
+      return true;
+    }
+    if (sent.code !== 0) throw new Error((sent.stderr || sent.stdout).trim() || "hc send failed.");
+    return false;
+  }
+
   /** The terminal pane to split: the focused one, else one in the focused tab. */
   source() {
     const f = focused();
@@ -193,14 +231,14 @@ export default class DevServers extends View {
   }
 
   /** Runs `launchNow` after any launch that is still running. */
-  launch(from, entry, dir, cx) {
-    const next = this.launching.then(() => this.launchNow(from, entry, dir, cx));
+  launch(from, entry, dir, cx, verb) {
+    const next = this.launching.then(() => this.launchNow(from, entry, dir, cx, verb));
     this.launching = next.catch(() => {});
     return next;
   }
 
   /** Splits `from` down (or the focused terminal when `from` closed), names the new pane, and types the command into its shell. */
-  async launchNow(from, entry, dir, cx) {
+  async launchNow(from, entry, dir, cx, verb = "start") {
     from = panes().find((p) => p.pane === from.pane && p.terminal) ?? this.source();
     if (!from) throw new Error("No terminal is open to split.");
     const before = new Set(panes().map((p) => p.pane));
@@ -215,12 +253,11 @@ export default class DevServers extends View {
     run("pane.focus", { pane: from.pane });
     // The pane name shows in the window; the `watch=` label lets `hc ls` find watchers.
     await this.call(cx, ["label", made.terminal, `watch=${entry.label}`], READ_MS).catch(() => null);
-    const sent = await this.call(cx, ["send", made.terminal, `cd ${shellQuote(dir)} && ${entry.command}`], SEND_MS);
-    if (sent.code !== 0) throw new Error((sent.stderr || sent.stdout).trim() || "hc send failed.");
+    await this.send(cx, made.terminal, `cd ${shellQuote(dir)} && ${entry.command}`, entry, verb, true);
   }
 
   act(entry, label, verb, work, cx) {
-    if (this.busy[entry.label]) return;
+    if (this.busy[entry.label] || this.pendingSend[entry.label]) return;
     const dir = this.proj.dir;
     this.busy[entry.label] = label;
     cx.notify();
@@ -250,8 +287,8 @@ export default class DevServers extends View {
   /** Types the command again into a watcher pane whose server stopped. */
   resume(entry, w, cx) {
     this.act(entry, "Starting…", "start", async (dir, cx) => {
-      const sent = await this.call(cx, ["send", w.terminal, `cd ${shellQuote(dir)} && ${entry.command}`], SEND_MS);
-      if (sent.code !== 0) throw new Error((sent.stderr || sent.stdout).trim() || "hc send failed.");
+      // The scrollback holds the old run's URL, so only the shell state ends a pending resume.
+      if (await this.send(cx, w.terminal, `cd ${shellQuote(dir)} && ${entry.command}`, entry, "start", false)) return;
       // Wait up to 3 s for the server's process to take over, so the next poll does not see the idle shell.
       for (let i = 0; i < 30; i++) {
         const info = await this.call(cx, ["get", w.terminal, "--json"], READ_MS).catch(() => null);
@@ -272,7 +309,7 @@ export default class DevServers extends View {
     this.act(entry, "Restarting…", "restart", async (dir, cx) => {
       run("pane.close", { pane: w.pane });
       await cx.sleep(1000); // the port frees up
-      await this.launch(from, entry, dir, cx);
+      await this.launch(from, entry, dir, cx, "restart");
     }, cx);
   }
 
@@ -289,7 +326,7 @@ export default class DevServers extends View {
     const rows = proj.entries.map((entry, i) => {
       const w = this.paneFor(entry);
       const live = w ? this.live[w.terminal] : null;
-      const busy = this.busy[entry.label] ?? null;
+      const busy = this.busy[entry.label] ?? (this.pendingSend[entry.label] ? "Waiting for the terminal…" : null);
       // A watcher pane whose shell is back at its prompt is stopped: Start types the command into it again.
       const on = Boolean(w) && live?.health !== "stopped";
       const dot = on && !busy ? div().size(7).flex_none().rounded_full().bg(dotColor[live?.health ?? "starting"]) : null;
@@ -299,7 +336,7 @@ export default class DevServers extends View {
         .tooltip(`${text} · ${proj.dir}`)
         .on_mouse_down("left", stop)
         .on_click((_e, cx) => {
-          if (this.busy[entry.label]) return;
+          if (this.busy[entry.label] || this.pendingSend[entry.label]) return;
           if (on) run("pane.close", { pane: w.pane });
           else if (w) this.resume(entry, w, cx);
           else this.start(entry, cx);

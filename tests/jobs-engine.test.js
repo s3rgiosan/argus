@@ -319,7 +319,9 @@ test("a saved clean up that waits too long keeps the folders and clears the wait
 
 test("a result over 1 MiB ends the step with a clear note", async () => {
   const job = withStep(makeJob("j1"), "plan", { state: "running", terminal: "t1", startedAt: NOW - 60_000 });
-  const { engine, store } = world({ jobs: { j1: job }, terminals: [live("t1", { status: "done", turn: 1 })], read: async () => "x".repeat(1024 * 1024) });
+  const { engine, store } = world({ jobs: { j1: job }, terminals: [live("t1", { status: "done", turn: 1 })], read: async () => {
+    throw new Error("`herdr.readTextFile`: Text file exceeds 1 MiB");
+  } });
   await engine.tick();
   assert.equal(store[JOBS].j1.steps.plan.state, "needs-you");
   assert.equal(store[JOBS].j1.steps.plan.note, "The result is over 1 MiB.");

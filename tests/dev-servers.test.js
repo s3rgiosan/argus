@@ -24,6 +24,10 @@ import {
   shellIdle,
   stripAnsi,
   withTimeout,
+  TimeoutError,
+  isTimeout,
+  PENDING_MS,
+  pendingState,
   parseJson,
   isWatchPane,
 } from "../mods/argus-dev-servers/dev.js";
@@ -318,6 +322,42 @@ test("withTimeout hands the limit to the sleep", async () => {
   let seen = null;
   await withTimeout(Promise.resolve(1), (ms) => { seen = ms; return new Promise(() => {}); }, 250);
   assert.equal(seen, 250);
+});
+
+test("withTimeout rejects with a TimeoutError that isTimeout recognises", async () => {
+  const never = new Promise(() => {});
+  const error = await withTimeout(never, () => Promise.resolve(), 100).catch((e) => e);
+  assert.ok(error instanceof TimeoutError);
+  assert.equal(isTimeout(error), true);
+});
+
+test("isTimeout is false for other errors and values", async () => {
+  const error = await withTimeout(Promise.reject(new Error("boom")), () => new Promise(() => {}), 100).catch((e) => e);
+  assert.equal(isTimeout(error), false);
+  assert.equal(isTimeout(new Error("The call timed out after 5 ms.")), false);
+  assert.equal(isTimeout(null), false);
+});
+
+test("pendingState stays pending while the shell is idle and no URL shows", () => {
+  const p = { until: 1000 };
+  assert.equal(pendingState({ pending: p, now: 500, idle: true, url: null }), "pending");
+  assert.equal(pendingState({ pending: p, now: 500, idle: null, url: null }), "pending");
+});
+
+test("pendingState clears when the shell is no longer idle or a URL shows", () => {
+  const p = { until: 1000 };
+  assert.equal(pendingState({ pending: p, now: 500, idle: false, url: null }), "cleared");
+  assert.equal(pendingState({ pending: p, now: 500, idle: true, url: "http://localhost:3000" }), "cleared");
+});
+
+test("pendingState expires at the deadline, and clearing wins over expiry", () => {
+  const p = { until: 1000 };
+  assert.equal(pendingState({ pending: p, now: 1000, idle: true, url: null }), "expired");
+  assert.equal(pendingState({ pending: p, now: 2000, idle: false, url: null }), "cleared");
+});
+
+test("PENDING_MS is a positive number of milliseconds", () => {
+  assert.ok(PENDING_MS >= 60_000);
 });
 
 test("parseJson gives the value, or null for text that is not JSON", () => {
