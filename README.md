@@ -45,7 +45,7 @@ sh scripts/install.sh    # check Herdr, copy every mod, build the Argus layout a
 
 `install.sh` copies each `mods/<name>` folder, without its editor files (`gpui-kit.d.ts`, `jsconfig.json`). It copies into a temporary folder beside `mods/` (`.argus-install.*` in the Herdr app folder) and then swaps it in, so a failed copy keeps the old install. It refuses to replace a folder it did not install (`--force` overrides). `sh scripts/install.sh argus-claude-usage` installs one mod.
 
-`--link` makes a symlink to the repo folder in place of a copy. Herdr 0.1.16 does not load a symlinked mod folder, so copy is the default.
+`--link` makes a symlink to the repo folder in place of a copy. Herdr app 0.1.20 loads a symlinked mod folder, and copy is still the default.
 
 ### The Argus layout
 

@@ -26,17 +26,17 @@ Argus is a set of mods for the Herdr desktop app. Every mod must work like part 
 - `close(cx)` gets at most 250 ms. An `exec` that already started keeps running after close.
 - Guard side effects with `checking()`, because `herdr-app check` runs the mod.
 - `herdr-app check <mod dir>` renders only the first state. It does not test clicks, popups or later states.
-- Herdr app 0.1.16 does not load a symlinked mod folder. `scripts/install.sh` copies the files.
+- Herdr app 0.1.20 loads a symlinked mod folder. `scripts/install.sh` copies the files by default, and `--link` makes a symlink.
 - `herdr` in `package.json` is the oldest Herdr app that Argus supports, and `install.sh` refuses an older one when `node` is on `PATH` and `herdr-app --version` gives a readable version. A change that needs a newer Herdr API raises it and the README requirement line together. A test keeps the two equal.
 - Herdr replaces its shipped layouts on start and does not let mods edit them. Never edit Herdr's shipped mods or layouts.
 - Argus builds its own layout with `node scripts/build-layout.mjs`; rebuild it after a Herdr update (`sh scripts/update.sh` runs it). For the review of a Herdr update, use `.claude/skills/argus-herdr-update/SKILL.md`.
 - A copy of a shipped mod is allowed only when that script writes it again from the shipped files on every run, as `build-layout.mjs` does with the patches in `scripts/pane-header.mjs`, `scripts/sidebar.mjs`, `scripts/agent-list.mjs`, `scripts/tab-row.mjs`, `scripts/space-style.mjs` and `scripts/sheet-copies.mjs` for `argus-sheet-side`, `argus-sheet-tabs` and `argus-sheet-pane` (Herdr's main layout since 0.1.19).
 - The script keeps the shipped mod when its patch no longer applies.
 - A copy gets the `lib/` files that its hooks import from `build-layout.mjs`, not from `install.sh` or `sync-lib.mjs`.
-- `readTextFile` reads at most 1 MiB and gives null when the file is missing.
+- `readTextFile` gives null when the file is missing. In Herdr app 0.1.20, a file over 1 MiB makes it throw `Text file exceeds 1 MiB`. It does not truncate.
 - Keep data for one copy in the instance and data for all copies in shared state, because a mod can have several copies open.
 - A mod imports only files in its own folder. This is why `lib/` is copied into each mod.
-- Sort names with `compareNames` from `lib/follow.js`, not `localeCompare`. In Herdr app 0.1.16, `localeCompare` sorted names case-sensitively.
+- Sort names with `compareNames` from `lib/follow.js`, not `localeCompare`. In Herdr app 0.1.20, `localeCompare` still sorted names case-sensitively.
 - Esc closes the top popup without a call from the mod.
 
 ## Match Herdr's UI

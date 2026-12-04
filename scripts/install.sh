@@ -3,8 +3,8 @@
 # ~/.config/herdr-app/mods/<name> (or $HERDR_APP_HOME/mods/<name>).
 #
 # Usage: sh scripts/install.sh [--link] [--force] [--no-layout] [--prune] [mod ...]
-#   --link       make a symlink to this repo instead of a copy. Herdr app 0.1.16
-#                does not load a symlinked mod folder, so copy is the default.
+#   --link       make a symlink to this repo instead of a copy. Herdr app 0.1.20
+#                loads a symlinked mod folder, and copy is still the default.
 #   --force      replace an existing folder that this script did not make
 #   --no-layout  with no mod names, copy the mods only: no Argus layout build
 #   --prune      remove installed Argus mods that this repo no longer has
