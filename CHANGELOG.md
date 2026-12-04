@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- `argus-jobs`: Mark done ends the step's agent before the next steps start.
+- `npm test` runs `tests/*.test.js`, so Node 22 runs the tests too.
+- The notes for Herdr app 0.1.20 say that it loads a symlinked mod folder, that `readTextFile` throws for a file over 1 MiB and that `localeCompare` still sorts names case-sensitively.
+
+### Fixed
+
+- `argus-dev-servers`: a send that times out no longer fails the row. The row shows "Waiting for the terminal…" and ignores Start until the command runs, or for 2 minutes, so the command cannot run twice.
+- `argus-jobs`: a result file over 1 MiB stops its step with the note "The result is over 1 MiB.", because `readTextFile` throws for such a file.
+
 ## [1.22.0] - 2026-12-04
 
 ### Changed
