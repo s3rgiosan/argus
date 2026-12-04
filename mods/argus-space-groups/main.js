@@ -1,10 +1,11 @@
 // The popups of the space groups in Argus's sidebar copy (`argus-spaces`). One
 // mod with three views, picked by `props().view`: the group menu, the Add
-// spaces checklist and the group name field.
+// spaces checklist and the group name field. Turned off in `argus.json`, a
+// popup closes.
 
-import { View } from "gpui-kit";
+import { View, div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { spaces, theme, shared, setShared, props, openOverlay, closeOverlay, checking, readTextFile, appHome } from "herdr";
+import { spaces, theme, shared, setShared, props, openOverlay, closeOverlay, checking, readTextFile, appHome, watchFolder } from "herdr";
 import {
   GROUP_POPUP,
   KEY,
@@ -27,6 +28,7 @@ import { errorLine, field, menuPopup, menuRow } from "./ui.js";
 import { menuHeight, menuKey } from "./menu.js";
 import { createInputs } from "./pane.js";
 import { iconResolver, probeIcons } from "./icons.js";
+import { createModSwitch } from "./mod-switch.js";
 
 const store = () => readStore(shared(KEY));
 
@@ -54,6 +56,9 @@ export default class SpaceGroups extends View {
     this.error = null;
     this.focused = null;
     this.handle = cx.focus_handle();
+    // The sidebar opens no popup while the mod is off; one that is open closes.
+    this.modSwitch = createModSwitch(GROUP_POPUP, { appHome, readTextFile, watchFolder, shared, setShared, checking });
+    this.modSwitch.follow(cx, { off: (_cx, off) => off && p.overlay && closeOverlay(p.overlay) });
     if (this.view === "name") {
       const group = store().groups.find((item) => item.id === p.group);
       this.renaming = group?.id ?? null;
@@ -70,12 +75,17 @@ export default class SpaceGroups extends View {
     cx.timer.after(0, () => (this.view === "name" ? this.nameInput.focus() : this.handle.focus()));
   }
 
+  close() {
+    this.modSwitch.stop();
+  }
+
   /** The path to load for icon `name`: Herdr's file when it has one, else this mod's copy. */
   icon(name) {
     return iconResolver(GROUP_POPUP, this.found)(name);
   }
 
   render() {
+    if (this.modSwitch.off) return div();
     const t = theme();
     switch (this.view) {
       case "add":
