@@ -7,12 +7,11 @@ import { leadingEmoji } from "./space-emoji.js";
 export { leadingEmoji, emojiOf, emojiPlan } from "./space-emoji.js";
 
 /**
- * The hex swatches the popup offers under Herdr's 6 theme colors: a rainbow in two
+ * The hex swatches the popup offers under the 6 theme colors: a rainbow in two
  * rows of 6, one color per hue from red to pink. Each is the Tailwind CSS shade (400
  * to 600) that keeps the 12 as far apart as they can be (a test keeps every pair
  * apart). They are
- * values a person stores, as Herdr's own sidebar keeps hex colors in "space.colors",
- * not colors of the UI.
+ * values a person stores as hex colors in "space.colors", not colors of the UI.
  */
 export const SWATCHES = [
   "#f87171", "#fb923c", "#fbbf24", "#a3e635", "#16a34a", "#14b8a6",
@@ -20,8 +19,8 @@ export const SWATCHES = [
 ];
 
 /**
- * Herdr's six theme colors, in the order of its own Color menu (`PALETTE` in
- * sheet-side's spaces.js). They follow the theme, so a space keeps them as names.
+ * The six theme colors, in the order of the sidebar's Color menu. They follow the
+ * theme, so a space keeps them as names.
  */
 export const THEME_COLORS = [
   { color: "ansi6", label: "Cyan" }, { color: "ansi3", label: "Yellow" }, { color: "ansi4", label: "Blue" },
@@ -29,14 +28,15 @@ export const THEME_COLORS = [
 ];
 const DEFAULT_COLOR = "ansi6";
 
-// Herdr's sidebar draws letter marks in one strong color per hue, because theme
-// colors can be too pale under a letter. These are Herdr's values (STRONG in
-// sheet-side's spaces.js), so the preview shows what the sidebar shows.
+// The sidebar draws letter marks in one strong color per hue, because theme
+// colors can be too pale under a letter. These values equal the sidebar's, so the
+// preview shows what the sidebar shows.
 const STRONG = { ansi6: "#1b8a7e", ansi3: "#c8653a", ansi4: "#3f74d9", ansi5: "#7461e0", ansi2: "#2f8f55", ansi1: "#c24f84" };
 const HEX = /^#[0-9a-f]{6}$/i;
 
 /**
- * The fill of a space's mark, as Herdr's `markFill` draws it.
+ * The fill of a space's mark: a strong color for a theme color under letters, a hex
+ * color as it is, else the theme color.
  * @param {Record<string, string>} t the theme
  * @param {unknown} color the stored color: a hex color, a theme color name or null
  * @param {boolean} letters true when the sidebar shows letter marks
@@ -56,8 +56,7 @@ const luminance = (hex) => {
 };
 
 /**
- * The text color on a space's mark, as Herdr's `letterMark` picks it: white,
- * or near-black on a light custom color.
+ * The text color on a space's mark: white, or near-black on a light custom color.
  * @param {string} fill
  * @returns {string}
  */
@@ -223,7 +222,7 @@ export function hexText(color) {
 }
 
 /**
- * Herdr's `space.colors` with `color` set for space `id`. A null color removes
+ * The `space.colors` value with `color` set for space `id`. A null color removes
  * the entry, so the sidebar picks an automatic color again.
  * @param {unknown} colors
  * @param {string} id
