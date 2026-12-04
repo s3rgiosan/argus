@@ -615,13 +615,18 @@ test("sheet side: group anchors that moved leave out the groups only, with a war
   assert.equal(blockMod(builtLayout(dir), "spaces").mod, "argus-sheet-side");
 });
 
-test("sheet side: a space list without its branch text keeps Herdr's sidebar, with a message", () => {
+test("sheet side: a space list without its branch text keeps the copy with its groups and account hooks, without the switch", () => {
   const dir = withSheet({ spaces: fixture("sheet-spaces.txt").replace("gitTail(g", "spaceTail(g") });
   const r = run(dir);
   assert.equal(r.status, 0);
-  assert.match(r.stderr, /^build-layout: Herdr's sidebar changed .*; the layout uses Herdr's sidebar$/m);
-  assert.equal(existsSync(join(dir, "mods", "argus-sheet-side")), false);
-  assert.equal(blockMod(builtLayout(dir), "spaces").mod, "sheet-side");
+  assert.match(r.stderr, /^build-layout: Herdr's sidebar changed \(.*\); the space rows show the repo and branch$/m);
+  const spaces = copyText(dir, "argus-sheet-side", "spaces.js");
+  assert.doesNotMatch(spaces, /argusBranchShown/);
+  assert.match(spaces, /argusInit\(this, cx, "argus-sheet-side"\);/);
+  assert.match(copyText(dir, "argus-sheet-side", "agents.js"), /argusAccountsInit/);
+  const layout = builtLayout(dir);
+  assert.equal(blockMod(layout, "spaces").mod, "argus-sheet-side");
+  assert.deepEqual(Object.keys(layout.options), ["pane_gaps", "argus_pane_folder"]);
 });
 
 test("sheet tabs: copies the mod with its pictures, the account hooks and its own asset paths", () => {

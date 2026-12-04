@@ -320,7 +320,7 @@ const SHEET_SPACES_ANCHORS = {
 };
 
 /**
- * `spaces.js` of Herdr's `sheet-side` sidebar, after `patchSidebar`, with the space groups
+ * `spaces.js` of Herdr's `sheet-side` sidebar, with or without `patchSidebarSwitch`, with the space groups
  * hooks. The view of the hooks is the `SpaceList`. `copy` names the copy's folder, where
  * the hooks find the group icons. Every hook applies, or none does.
  *
