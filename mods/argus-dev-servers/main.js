@@ -15,7 +15,7 @@ import { followFolder } from "./follow.js";
 import { createModSwitch, offToast } from "./mod-switch.js";
 import { openInBrowser } from "./pane.js";
 import { iconResolver, probeIcons } from "./icons.js";
-import { SERVERS_KEY, healthColor, sameSummary, spaceHealth } from "./space-servers.js";
+import { SERVERS_KEY, healthColor, healthTip, sameSummary, spaceHealth } from "./space-servers.js";
 import { baseLabel, findProject, findUrl, healthOf, labelEntries, localWatchPanes, pollPlan, mergeUrls, ownsPane, portTarget, rowsHeight, shellIdle, shellQuote, sidebarNarrow, stripAnsi, parseJson, withTimeout, isTimeout, pendingState, PENDING_MS } from "./dev.js";
 
 const MOD = "argus-dev-servers";
@@ -70,7 +70,7 @@ export default class DevServers extends View {
     this.proj = null; // { dir, entries: [{ tool, name, command, label }] }
     this.busy = {}; // label -> "Starting…" | "Restarting…"
     this.pendingSend = {}; // label -> { terminal, until, verb, command, useUrl }: a send that timed out and may still type
-    this.live = {}; // terminal -> { url, health }
+    this.live = {}; // terminal -> { url, health, since }: since is when the server was first seen running
     this.polling = false; // one poll at a time, so an older one never writes over a newer one
     this.tick = 0; // counts the polls; the watchers of other projects are read on some of them
     this.bases = new Map(); // dir -> pane name base
@@ -230,11 +230,13 @@ export default class DevServers extends View {
             const url = findUrl(text) ?? prev.url ?? storedUrl(w.terminal);
             const idle = info?.code === 0 && shellIdle(parseJson(info.stdout));
             const answered = url && !idle ? await answers(url) : false;
-            const health = healthOf({ text, url, answered, idle });
+            // A new server, or one that ran again after it stopped, starts its grace period now.
+            const since = prev.since !== undefined && prev.health !== "stopped" ? prev.since : Date.now();
+            const health = healthOf({ text, url, answered, idle, age: Date.now() - since });
             if (url) found[w.terminal] = url;
             if (this.settlePending(w.terminal, info?.code === 0 ? idle : null, findUrl(text))) changed = true;
-            if (prev.url !== url || prev.health !== health) {
-              this.live[w.terminal] = { url, health };
+            if (prev.url !== url || prev.health !== health || prev.since !== since) {
+              this.live[w.terminal] = { url, health, since };
               changed = true;
             }
           } catch {
@@ -350,7 +352,7 @@ export default class DevServers extends View {
         if (info?.code === 0 && !shellIdle(parseJson(info.stdout))) break;
         await cx.sleep(100);
       }
-      this.live[w.terminal] = { ...this.live[w.terminal], health: "starting" };
+      this.live[w.terminal] = { ...this.live[w.terminal], health: "starting", since: Date.now() };
     }, cx);
   }
 
@@ -384,7 +386,8 @@ export default class DevServers extends View {
       const busy = this.busy[entry.label] ?? (this.pendingSend[entry.label] ? "Waiting for the terminal…" : null);
       // A watcher pane whose shell is back at its prompt is stopped: Start types the command into it again.
       const on = Boolean(w) && live?.health !== "stopped";
-      const dot = on && !busy ? div().size(7).flex_none().rounded_full().bg(healthColor(t, live?.health ?? "starting")) : null;
+      const health = live?.health ?? "starting";
+      const dot = on && !busy ? div().id(`dev-dot-${i}`).size(7).flex_none().rounded_full().bg(healthColor(t, health)).tooltip(healthTip(health)) : null;
       const text = busy ?? `${on ? "Stop" : "Start"} ${entry.command}`;
       const toggle = h_flex().id(`dev-toggle-${i}`).h(28).items_center().rounded(7)
         .text_color(t.muted).hover(hover).cursor_pointer()

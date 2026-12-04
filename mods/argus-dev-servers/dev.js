@@ -340,16 +340,21 @@ export function shellIdle(info) {
   return Number.isInteger(info.pid) && info.foreground.pid === info.pid;
 }
 
+/** A server with no URL and no error this long after it started runs with no web page, such as `tsc --watch`. */
+export const GRACE_MS = 20_000;
+
 /**
  * The health: `stopped` when the shell is idle, `ok` when the URL answers, `down` when
- * it does not, `error` when the last 15 lines show an error before any URL, else `starting`.
- * @param {{ text: string, url: ?string, answered: boolean, idle?: boolean }} look
- * @returns {"stopped" | "ok" | "down" | "error" | "starting"}
+ * it does not, `error` when the last 15 lines show an error before any URL. Else
+ * `starting`, which becomes `nopage` once the server has run for `GRACE_MS`.
+ * @param {{ text: string, url: ?string, answered: boolean, idle?: boolean, age?: number }} look `age`: ms since the server started.
+ * @returns {"stopped" | "ok" | "down" | "error" | "starting" | "nopage"}
  */
-export function healthOf({ text, url, answered, idle = false }) {
+export function healthOf({ text, url, answered, idle = false, age = 0 }) {
   if (idle) return "stopped";
   if (url) return answered ? "ok" : "down";
-  return ERROR_RE.test(text.split("\n").slice(-15).join("\n")) ? "error" : "starting";
+  if (ERROR_RE.test(text.split("\n").slice(-15).join("\n"))) return "error";
+  return age >= GRACE_MS ? "nopage" : "starting";
 }
 
 /**

@@ -21,6 +21,7 @@ import {
   portTarget,
   mergeUrls,
   healthOf,
+  GRACE_MS,
   shellIdle,
   stripAnsi,
   withTimeout,
@@ -241,6 +242,16 @@ test("healthOf: ok when the URL answers, down when not, error from the last line
   assert.equal(healthOf({ text: "compiling…", url: null, answered: false }), "starting");
   const old = ["error: old"].concat(Array(20).fill("fine")).join("\n");
   assert.equal(healthOf({ text: old, url: null, answered: false }), "starting");
+});
+
+test("healthOf: a server with no URL and no error has no web page once GRACE_MS has passed", () => {
+  assert.equal(GRACE_MS, 20_000);
+  assert.equal(healthOf({ text: "watching for changes", url: null, answered: false, age: GRACE_MS - 1 }), "starting");
+  assert.equal(healthOf({ text: "watching for changes", url: null, answered: false, age: GRACE_MS }), "nopage");
+  // An error, a URL or an idle shell wins over the grace period.
+  assert.equal(healthOf({ text: "error TS2304", url: null, answered: false, age: GRACE_MS }), "error");
+  assert.equal(healthOf({ text: "", url: "http://localhost:1", answered: true, age: GRACE_MS }), "ok");
+  assert.equal(healthOf({ text: "", url: null, answered: false, idle: true, age: GRACE_MS }), "stopped");
 });
 
 test("stripAnsi removes colors and cursor codes", () => {
