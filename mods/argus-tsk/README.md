@@ -9,7 +9,7 @@ The [tsk](https://gettsk.sh) board in Herdr. Board in a panel on the right, task
 - Expand icon in the header: widens the Tasks panel to the panel's maximum width (900 px today); again: back to the width it had. Shown only in the `Argus` layout's panel.
 - Click a task: it opens in a pane on the right of the current tab, or the tab's open task pane shows it.
 - Task pane: edit the title, notes, assignee and runs after; pick a status (Open, Ready, Started, Done) from a dropdown; Start Without Agent on an assigned task; Block… and Request Review…; tick, add and remove steps; answer a block, or approve or send back a review; Done, Reply (on a blocked or in review task) and Archive. A task that tsk does not know, or that is archived, shows "Task not found".
-- Live: the board and the task pane watch the store folder and read again when `tsk.json` changes in modification time or size. The check tries GNU `stat` first and BSD `stat` second, so it works on Linux and macOS. When the watch is refused, they read every 10 seconds. One open copy reads at a time.
+- Live: the board and the task pane watch the store folder and read again when `tsk.json` changes in modification time or size. The check tries GNU `stat` first and BSD `stat` second, so it works on Linux and macOS. When the watch is refused, they read every 10 seconds. One open copy reads at a time. A new store folder saved in one copy moves the watch of every copy.
 
 ## Settings
 

@@ -69,6 +69,8 @@ export default class Tasks extends View {
     this.watchToken = null;
     this.watch = null;
     this.polling = false;
+    // The store folder setting that the watch follows; null while this copy watches nothing.
+    this.watchedDir = null;
     this.capturing = false;
     this.captureError = null;
     // The scopes popup: whether tsk can title projects, and the project being renamed.
@@ -250,6 +252,7 @@ export default class Tasks extends View {
   startWatch(cx) {
     const token = {};
     this.watchToken = token;
+    this.watchedDir = readSettings().stateDir;
     this.watch?.cancel();
     this.watch = null;
     cx.spawn(async (cx) => {
@@ -266,6 +269,7 @@ export default class Tasks extends View {
           if (pending === "restart") {
             // A watch started again may have missed changes, so read now.
             stamp = await this.storeStamp(dir);
+            if (this.watchToken !== token) return;
             this.since = Date.now();
             this.reload(cx);
           } else if (pending === "batch") {
@@ -865,8 +869,21 @@ export default class Tasks extends View {
     this.write(cx, number, "Archive", archiveArgs(number, true), { close: true });
   }
 
+  /** Starts the watch again when another copy saved a new store folder. */
+  followStore(cx) {
+    const dir = readSettings().stateDir;
+    if (checking() || this.watchedDir === null || this.watchedDir === dir) return;
+    // The key is set now, so one change starts one restart.
+    this.watchedDir = dir;
+    cx.spawn(async (cx) => {
+      await cx.sleep(0);
+      this.startWatch(cx);
+    });
+  }
+
   render(cx) {
     const t = theme();
+    this.followStore(cx);
     switch (this.view) {
       case "scopes":
         return this.renderScopes(t);
