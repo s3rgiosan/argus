@@ -330,12 +330,23 @@ export function mergeUrls(stored, terminals, updates) {
 const ERROR_RE = /EADDRINUSE|npm ERR!|ERR_PNPM|\berror\b|failed/i;
 
 /**
- * The health dot: `ok` when the URL answers, `down` when it does not, `error` when the
- * last 15 lines show an error before any URL, else `starting`.
- * @param {{ text: string, url: ?string, answered: boolean }} look
- * @returns {"ok" | "down" | "error" | "starting"}
+ * True when the shell is back at its prompt: the terminal's foreground process is the
+ * shell itself, as `hc get <terminal> --json` reports it. A running server is its own process.
+ * @param {unknown} info
  */
-export function healthOf({ text, url, answered }) {
+export function shellIdle(info) {
+  if (!isObject(info) || !isObject(info.foreground)) return false;
+  return Number.isInteger(info.pid) && info.foreground.pid === info.pid;
+}
+
+/**
+ * The health: `stopped` when the shell is idle, `ok` when the URL answers, `down` when
+ * it does not, `error` when the last 15 lines show an error before any URL, else `starting`.
+ * @param {{ text: string, url: ?string, answered: boolean, idle?: boolean }} look
+ * @returns {"stopped" | "ok" | "down" | "error" | "starting"}
+ */
+export function healthOf({ text, url, answered, idle = false }) {
+  if (idle) return "stopped";
   if (url) return answered ? "ok" : "down";
   return ERROR_RE.test(text.split("\n").slice(-15).join("\n")) ? "error" : "starting";
 }

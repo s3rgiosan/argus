@@ -11,7 +11,7 @@ import { appHome, checking, closeOverlay, exec, focused, hc, home, layout, notif
 import { followFolder } from "./follow.js";
 import { openInBrowser } from "./pane.js";
 import { iconResolver, probeIcons } from "./icons.js";
-import { baseLabel, findProject, findUrl, healthOf, isWatchPane, labelEntries, mergeUrls, ownsPane, portTarget, rowsHeight, shellQuote, sidebarNarrow, stripAnsi } from "./dev.js";
+import { baseLabel, findProject, findUrl, healthOf, isWatchPane, labelEntries, mergeUrls, ownsPane, portTarget, rowsHeight, shellIdle, shellQuote, sidebarNarrow, stripAnsi } from "./dev.js";
 
 const MOD = "argus-dev-servers";
 /** The layout block this view sizes; `scripts/build-layout.mjs` places it. */
@@ -27,6 +27,15 @@ const URLS = `${MOD}.urls`;
 function storeUrls(updates) {
   const next = mergeUrls(shared(URLS), panes().map((p) => p.terminal).filter(Boolean), updates);
   if (next) setShared(URLS, next);
+}
+
+/** Parsed JSON, or null. */
+function parseJson(text) {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
 }
 
 /** The stored URL of `terminal`, or null. */
@@ -146,12 +155,17 @@ export default class DevServers extends View {
       try {
         await Promise.all(watchers.map(async (w) => {
           try {
-            const r = await hc(["read", w.terminal, "--lines", READ_LINES]);
+            const [r, info] = await Promise.all([
+              hc(["read", w.terminal, "--lines", READ_LINES]),
+              hc(["get", w.terminal, "--json"]).catch(() => null),
+            ]);
             if (r.code !== 0) return;
             const text = stripAnsi(r.stdout);
             const prev = this.live[w.terminal] ?? {};
             const url = findUrl(text) ?? prev.url ?? storedUrl(w.terminal);
-            const health = healthOf({ text, url, answered: url ? await answers(url) : false });
+            const idle = info?.code === 0 && shellIdle(parseJson(info.stdout));
+            const answered = url && !idle ? await answers(url) : false;
+            const health = healthOf({ text, url, answered, idle });
             if (url) found[w.terminal] = url;
             if (prev.url !== url || prev.health !== health) {
               this.live[w.terminal] = { url, health };
@@ -229,6 +243,21 @@ export default class DevServers extends View {
     this.act(entry, "Starting…", "start", (dir, cx) => this.launch(from, entry, dir, cx), cx);
   }
 
+  /** Types the command again into a watcher pane whose server stopped. */
+  resume(entry, w, cx) {
+    this.act(entry, "Starting…", "start", async (dir, cx) => {
+      const sent = await hc(["send", w.terminal, `cd ${shellQuote(dir)} && ${entry.command}`]);
+      if (sent.code !== 0) throw new Error((sent.stderr || sent.stdout).trim() || "hc send failed.");
+      // Wait up to 3 s for the server's process to take over, so the next poll does not see the idle shell.
+      for (let i = 0; i < 30; i++) {
+        const info = await hc(["get", w.terminal, "--json"]).catch(() => null);
+        if (info?.code === 0 && !shellIdle(parseJson(info.stdout))) break;
+        await cx.sleep(100);
+      }
+      this.live[w.terminal] = { ...this.live[w.terminal], health: "starting" };
+    }, cx);
+  }
+
   restart(entry, w, cx) {
     // The old pane closes, so the new one splits a sibling in its tab.
     const from = panes().find((p) => p.tab === w.tab && p.terminal && p.pane !== w.pane) ?? this.source();
@@ -257,18 +286,21 @@ export default class DevServers extends View {
       const w = this.paneFor(entry);
       const live = w ? this.live[w.terminal] : null;
       const busy = this.busy[entry.label] ?? null;
-      const dot = w && !busy ? div().size(7).flex_none().rounded_full().bg(dotColor[live?.health ?? "starting"]) : null;
-      const text = busy ?? `${w ? "Stop" : "Start"} ${entry.command}`;
+      // A watcher pane whose shell is back at its prompt is stopped: Start types the command into it again.
+      const on = Boolean(w) && live?.health !== "stopped";
+      const dot = on && !busy ? div().size(7).flex_none().rounded_full().bg(dotColor[live?.health ?? "starting"]) : null;
+      const text = busy ?? `${on ? "Stop" : "Start"} ${entry.command}`;
       const toggle = h_flex().id(`dev-toggle-${i}`).h(28).items_center().rounded(7)
         .text_color(t.muted).hover(hover).cursor_pointer()
         .tooltip(`${text} · ${proj.dir}`)
         .on_mouse_down("left", stop)
         .on_click((_e, cx) => {
           if (this.busy[entry.label]) return;
-          if (w) run("pane.close", { pane: w.pane });
+          if (on) run("pane.close", { pane: w.pane });
+          else if (w) this.resume(entry, w, cx);
           else this.start(entry, cx);
         })
-        .child(svg(this.icon(w ? "square" : "play")).size(15).flex_none());
+        .child(svg(this.icon(on ? "square" : "play")).size(15).flex_none());
       if (narrow) {
         return h_flex().h(28).justify_center()
           .child(toggle.relative().w(28).justify_center()
@@ -285,9 +317,9 @@ export default class DevServers extends View {
         .child(toggle.flex_1().min_w(0).px(8).gap(9)
           .child(div().flex_1().min_w(0).truncate().child(text))
           .when(Boolean(dot), (el) => el.child(dot))
-          .when(!w && !busy && single, (el) => el.child(div().flex_none().text_color(t.dim).text_size(12).child(entry.label.slice(7)))))
-        .when(Boolean(w) && !busy, (el) => el.child(small("dev-restart", "refresh-cw", "Restart", (_e, cx) => this.restart(entry, w, cx))))
-        .when(Boolean(w) && Boolean(live?.url), (el) => el.child(small("dev-open", "external-link", `Open ${live.url}`, (_e, cx) => openInBrowser(cx, live.url), port)));
+          .when(!on && !busy && single, (el) => el.child(div().flex_none().text_color(t.dim).text_size(12).child(entry.label.slice(7)))))
+        .when(on && !busy, (el) => el.child(small("dev-restart", "refresh-cw", "Restart", (_e, cx) => this.restart(entry, w, cx))))
+        .when(on && Boolean(live?.url), (el) => el.child(small("dev-open", "external-link", `Open ${live.url}`, (_e, cx) => openInBrowser(cx, live.url), port)));
     });
 
     return v_flex().size_full().min_h(0).overflow_hidden().border_t(1).border_color(t.border)

@@ -21,6 +21,7 @@ import {
   portTarget,
   mergeUrls,
   healthOf,
+  shellIdle,
   stripAnsi,
   isWatchPane,
 } from "../mods/argus-dev-servers/dev.js";
@@ -208,6 +209,18 @@ test("mergeUrls adds and changes URLs, drops closed terminals, and gives null wi
   assert.deepEqual(mergeUrls("not an object", live, {}), {});
   assert.equal(mergeUrls({}, live, { t9: "http://localhost:9" }), null);
   assert.deepEqual(mergeUrls({ t1: 5 }, live, {}), {});
+});
+
+test("shellIdle is true when the shell itself is the terminal's foreground process", () => {
+  assert.equal(shellIdle({ pid: 10, foreground: { pid: 10, name: "zsh" } }), true);
+  assert.equal(shellIdle({ pid: 10, foreground: { pid: 42, name: "node" } }), false);
+  assert.equal(shellIdle({ pid: 10 }), false);
+  assert.equal(shellIdle(null), false);
+});
+
+test("healthOf: stopped when the shell is idle, whatever the URL says", () => {
+  assert.equal(healthOf({ text: "", url: "http://localhost:1", answered: false, idle: true }), "stopped");
+  assert.equal(healthOf({ text: "Error: boom", url: null, answered: false, idle: true }), "stopped");
 });
 
 test("healthOf: ok when the URL answers, down when not, error from the last lines, else starting", () => {
