@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { agentAccounts, checkArgusFile, jobTemplates, sharedFolderPairs } from "../lib/argus-file.js";
+import { ALWAYS_ON, SWITCHABLE_MODS, agentAccounts, checkArgusFile, jobTemplates, modSwitches, sharedFolderPairs } from "../lib/argus-file.js";
 
 const HOME = "/home/test";
 
@@ -155,4 +155,53 @@ test("checkArgusFile reports a parent setting of the wrong type", () => {
   assert.deepEqual(checkArgusFile('{"pullRequests":5,"agents":5}', HOME), ["pullRequests is not an object", "agents is not an object"]);
   assert.deepEqual(checkArgusFile('{"pullRequests":{"review":"x"}}', HOME), ["pullRequests.review is not an object"]);
   assert.deepEqual(checkArgusFile('{"pullRequests":null,"agents":null}', HOME), []);
+});
+
+test("modSwitches: a missing file, key or list turns no mod off", () => {
+  assert.deepEqual(modSwitches(null), { disabled: [], error: null });
+  assert.deepEqual(modSwitches(""), { disabled: [], error: null });
+  assert.deepEqual(modSwitches("[]"), { disabled: [], error: null });
+  assert.deepEqual(modSwitches('{"toolbar":{}}'), { disabled: [], error: null });
+  assert.deepEqual(modSwitches('{"mods":{}}'), { disabled: [], error: null });
+  assert.deepEqual(modSwitches('{"mods":null}'), { disabled: [], error: null });
+  assert.deepEqual(modSwitches('{"mods":{"disabled":[]}}'), { disabled: [], error: null });
+});
+
+test("modSwitches reads the turned-off mods in file order, once each", () => {
+  const read = modSwitches('{"mods":{"disabled":["argus-tsk","argus-stay-awake","argus-tsk"]}}');
+  assert.deepEqual(read, { disabled: ["argus-tsk", "argus-stay-awake"], error: null });
+});
+
+test("modSwitches: every switchable mod is an Argus mod and none is always on", () => {
+  for (const name of SWITCHABLE_MODS) assert.match(name, /^argus-/);
+  for (const name of ALWAYS_ON) assert.equal(SWITCHABLE_MODS.includes(name), false);
+  assert.deepEqual(ALWAYS_ON, ["argus-settings", "argus-toolbar"]);
+});
+
+test("modSwitches keeps the toolbar and the settings on, with an error", () => {
+  const read = modSwitches('{"mods":{"disabled":["argus-toolbar","argus-tsk"]}}');
+  assert.deepEqual(read.disabled, ["argus-tsk"]);
+  assert.equal(read.error, "mods.disabled[0] cannot be argus-toolbar: the toolbar and the settings always stay on.");
+  assert.match(String(modSwitches('{"mods":{"disabled":["argus-settings"]}}').error), /cannot be argus-settings/);
+});
+
+test("modSwitches ignores a name that is not an Argus mod, with an error", () => {
+  const read = modSwitches('{"mods":{"disabled":["argus-example","argus-tsk"]}}');
+  assert.deepEqual(read.disabled, ["argus-tsk"]);
+  assert.equal(read.error, 'mods.disabled[0] is not an Argus mod: "argus-example"');
+});
+
+test("modSwitches refuses values of the wrong type", () => {
+  assert.deepEqual(modSwitches('{"mods":[]}'), { disabled: [], error: "mods is not an object" });
+  assert.deepEqual(modSwitches('{"mods":{"disabled":"argus-tsk"}}'), { disabled: [], error: "mods.disabled is not a list" });
+  assert.deepEqual(modSwitches('{"mods":{"disabled":[5,"argus-tsk"]}}'), { disabled: ["argus-tsk"], error: "mods.disabled[0] is not text" });
+  assert.deepEqual(modSwitches('{"mods":{"off":[]}}'), { disabled: [], error: "mods has an unknown key off" });
+  assert.match(String(modSwitches("{").error), /^argus\.json is not valid JSON/);
+});
+
+test("checkArgusFile reports a bad mods.disabled", () => {
+  assert.deepEqual(checkArgusFile('{"mods":{"disabled":["argus-toolbar"]}}', HOME), [
+    "mods.disabled[0] cannot be argus-toolbar: the toolbar and the settings always stay on.",
+  ]);
+  assert.deepEqual(checkArgusFile('{"mods":{"disabled":["argus-tsk"]}}', HOME), []);
 });

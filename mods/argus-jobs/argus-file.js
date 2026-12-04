@@ -335,6 +335,65 @@ export function sharedFolderPairs(template) {
   return pairs;
 }
 
+/** The Argus mods that `mods.disabled` can turn off. */
+export const SWITCHABLE_MODS = [
+  "argus-agents",
+  "argus-claude-usage",
+  "argus-dev-servers",
+  "argus-issues",
+  "argus-jobs",
+  "argus-pull-requests",
+  "argus-space-groups",
+  "argus-space-style",
+  "argus-stay-awake",
+  "argus-tsk",
+];
+
+/** The mods that always stay on. With one of them off, nothing could turn the others back on. */
+export const ALWAYS_ON = ["argus-settings", "argus-toolbar"];
+
+const MODS_KEYS = ["disabled"];
+
+/**
+ * The mods turned off in the text of `argus.json`: `{ "mods": { "disabled": [names] } }`.
+ * A missing file, key or list turns no mod off. `disabled` keeps the names of
+ * `SWITCHABLE_MODS` in file order, once each, even when `error` names a problem.
+ * A name that is not an Argus mod, or one of `ALWAYS_ON`, is left out with an `error`.
+ * A value of the wrong type gives no names and an `error`.
+ *
+ * @param {string|null|undefined} text
+ * @returns {{disabled: string[], error: string|null}}
+ */
+export function modSwitches(text) {
+  const none = { disabled: [], error: null };
+  if (text === null || text === undefined || text.trim() === "") return none;
+  let data;
+  try {
+    data = JSON.parse(text);
+  } catch (error) {
+    return { ...none, error: `argus.json is not valid JSON (${error instanceof Error ? error.message : String(error)})` };
+  }
+  if (!isObject(data)) return none;
+  const mods = data.mods;
+  if (mods === undefined || mods === null) return none;
+  if (!isObject(mods)) return { ...none, error: "mods is not an object" };
+  const extra = unknownKey(mods, MODS_KEYS);
+  if (extra !== undefined) return { ...none, error: `mods has an unknown key ${extra}` };
+  const raw = mods.disabled;
+  if (raw === undefined || raw === null) return none;
+  if (!Array.isArray(raw)) return { ...none, error: "mods.disabled is not a list" };
+  const disabled = [];
+  let error = null;
+  for (const [index, entry] of raw.entries()) {
+    const name = `mods.disabled[${index}]`;
+    if (typeof entry !== "string") error ??= `${name} is not text`;
+    else if (ALWAYS_ON.includes(entry)) error ??= `${name} cannot be ${entry}: the toolbar and the settings always stay on.`;
+    else if (!SWITCHABLE_MODS.includes(entry)) error ??= `${name} is not an Argus mod: ${JSON.stringify(entry)}`;
+    else if (!disabled.includes(entry)) disabled.push(entry);
+  }
+  return { disabled, error };
+}
+
 /**
  * The problems in the text of `argus.json`, one line each, with the same rules
  * that the mods use when they read the file. Blank text has no problems,
@@ -351,6 +410,6 @@ export function checkArgusFile(text, home) {
   } catch (error) {
     return [`argus.json is not valid JSON (${error instanceof Error ? error.message : String(error)})`];
   }
-  const errors = [toolbarSettings(text).error, reviewInstructions(text, home).error, agentAccounts(text, home).error, jobTemplates(text, home).error];
+  const errors = [toolbarSettings(text).error, reviewInstructions(text, home).error, agentAccounts(text, home).error, jobTemplates(text, home).error, modSwitches(text).error];
   return errors.filter((error) => error !== null);
 }

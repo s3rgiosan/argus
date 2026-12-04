@@ -1,0 +1,181 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { DISABLED_KEY, POLL_MS, SETTLE_MS, blockResize, createModSwitch, disabledList, isModOff, offToast, touchesFile, waitAfter, withModSwitch } from "../lib/mod-switch.js";
+
+const DIR = "/home/test/.config/herdr-app";
+const FILE = `${DIR}/argus.json`;
+
+test("disabledList keeps Argus mod names in switch order", () => {
+  assert.deepEqual(disabledList(["argus-tsk", "argus-agents", "argus-toolbar", 5, "other"]), ["argus-agents", "argus-tsk"]);
+  assert.deepEqual(disabledList(null), []);
+  assert.deepEqual(disabledList("argus-tsk"), []);
+});
+
+test("isModOff reads a shared-state value", () => {
+  assert.equal(isModOff(["argus-space-groups"], "argus-space-groups"), true);
+  assert.equal(isModOff(["argus-space-groups"], "argus-space-style"), false);
+  assert.equal(isModOff(undefined, "argus-space-style"), false);
+});
+
+test("touchesFile and waitAfter: the file, the folder or an empty batch", () => {
+  assert.equal(touchesFile([FILE], DIR, "argus.json"), true);
+  assert.equal(touchesFile([`${DIR}/`], DIR, "argus.json"), true);
+  assert.equal(touchesFile([], DIR, "argus.json"), true);
+  assert.equal(touchesFile([`${DIR}/keys.json`], DIR, "argus.json"), false);
+  assert.equal(waitAfter([FILE], DIR, "argus.json"), SETTLE_MS);
+  assert.equal(waitAfter([], DIR, "argus.json"), POLL_MS);
+  assert.equal(waitAfter([`${DIR}/keys.json`], DIR, "argus.json"), 0);
+});
+
+test("withModSwitch turns a mod off and on, and keeps the other settings", () => {
+  const off = withModSwitch('{"toolbar":{"display":"icons"}}', "argus-tsk", false);
+  assert.deepEqual(JSON.parse(off.text), { toolbar: { display: "icons" }, mods: { disabled: ["argus-tsk"] } });
+  assert.ok(off.text.endsWith("}\n"));
+  const two = withModSwitch(off.text, "argus-agents", false);
+  assert.deepEqual(JSON.parse(two.text).mods.disabled, ["argus-agents", "argus-tsk"]);
+  const back = withModSwitch(two.text, "argus-agents", true);
+  assert.deepEqual(JSON.parse(back.text).mods.disabled, ["argus-tsk"]);
+  assert.deepEqual(JSON.parse(withModSwitch(back.text, "argus-tsk", true).text), { toolbar: { display: "icons" } });
+});
+
+test("withModSwitch starts a missing file and drops names that are not Argus mods", () => {
+  assert.deepEqual(JSON.parse(withModSwitch(null, "argus-jobs", false).text), { mods: { disabled: ["argus-jobs"] } });
+  const read = withModSwitch('{"mods":{"disabled":["argus-example","argus-toolbar","argus-tsk"]}}', "argus-jobs", false);
+  assert.deepEqual(JSON.parse(read.text).mods.disabled, ["argus-jobs", "argus-tsk"]);
+});
+
+test("withModSwitch refuses text it cannot change", () => {
+  assert.match(String(withModSwitch("{", "argus-tsk", false).error), /^argus\.json is not valid JSON/);
+  assert.equal(withModSwitch("[]", "argus-tsk", false).error, "the file is not an object");
+  assert.equal(withModSwitch('{"mods":[]}', "argus-tsk", false).error, "mods is not an object");
+});
+
+test("offToast names the mod and where to turn it on", () => {
+  assert.deepEqual(offToast("Dev servers"), { title: "Dev servers is turned off", body: "Turn it on in Argus settings, under Mods.", level: "info" });
+});
+
+test("blockResize gives a size only when the block exists and differs", () => {
+  const tree = { id: "root", children: [{ id: "argus-stay-awake", size: { px: 38 } }] };
+  assert.equal(blockResize(tree, "argus-stay-awake", 0), 0);
+  assert.equal(blockResize(tree, "argus-stay-awake", 38), null);
+  assert.equal(blockResize(tree, "missing", 0), null);
+  assert.equal(blockResize(null, "argus-stay-awake", 0), null);
+});
+
+/** A fake Herdr: the file text, shared state, and watches the test settles by hand. */
+function fakeHost(text, sharedValue) {
+  const host = {
+    text,
+    store: { [DISABLED_KEY]: sharedValue },
+    writes: 0,
+    watches: [],
+    appHome: () => DIR,
+    readTextFile: async () => host.text,
+    watchFolder: () => {
+      let settle;
+      const watch = /** @type {any} */ (new Promise((resolve) => (settle = resolve)));
+      watch.settle = settle;
+      watch.cancel = () => settle([]);
+      host.watches.push(watch);
+      return watch;
+    },
+    shared: (key) => host.store[key],
+    setShared: (key, value) => {
+      host.store[key] = value;
+      host.writes += 1;
+    },
+    checking: () => false,
+  };
+  return host;
+}
+
+function fakeCx() {
+  const cx = {
+    tasks: [],
+    notified: 0,
+    spawn: (body) => cx.tasks.push(body(cx)),
+    sleep: () => Promise.resolve(),
+    notify: () => (cx.notified += 1),
+  };
+  return cx;
+}
+
+const settle = () => new Promise((resolve) => setImmediate(resolve));
+
+test("createModSwitch starts from the shared state", () => {
+  assert.equal(createModSwitch("argus-tsk", fakeHost(null, ["argus-tsk"])).off, true);
+  assert.equal(createModSwitch("argus-tsk", fakeHost(null, undefined)).off, false);
+});
+
+test("createModSwitch follows the file: it calls off and on once per change", async () => {
+  const host = fakeHost('{"mods":{"disabled":["argus-tsk"]}}', undefined);
+  const cx = fakeCx();
+  const sw = createModSwitch("argus-tsk", host);
+  const calls = [];
+  sw.follow(cx, { off: (_cx, off) => calls.push(["off", off]), list: (_cx, list) => calls.push(["list", list]) });
+  await settle();
+  assert.equal(sw.off, true);
+  assert.deepEqual(host.store[DISABLED_KEY], ["argus-tsk"]);
+  assert.deepEqual(calls, [["list", ["argus-tsk"]], ["off", true]]);
+
+  // Another mod turns off: the list changes, this mod stays off.
+  host.text = '{"mods":{"disabled":["argus-agents","argus-tsk"]}}';
+  host.watches.at(-1).settle([FILE]);
+  await settle();
+  assert.deepEqual(sw.disabled, ["argus-agents", "argus-tsk"]);
+  assert.deepEqual(calls.slice(2), [["list", ["argus-agents", "argus-tsk"]]]);
+
+  // The same text again calls nothing.
+  host.watches.at(-1).settle([FILE]);
+  await settle();
+  assert.equal(calls.length, 3);
+
+  host.text = "{}";
+  host.watches.at(-1).settle([FILE]);
+  await settle();
+  assert.equal(sw.off, false);
+  assert.deepEqual(calls.slice(3), [["list", []], ["off", false]]);
+
+  sw.stop();
+  await settle();
+  const count = host.watches.length;
+  await settle();
+  assert.equal(host.watches.length, count);
+});
+
+test("createModSwitch writes shared state only when it differs", async () => {
+  const host = fakeHost('{"mods":{"disabled":["argus-tsk"]}}', ["argus-agents"]);
+  const sw = createModSwitch("argus-agents", host);
+  assert.equal(sw.off, true);
+  const other = createModSwitch("argus-tsk", host);
+  sw.follow(fakeCx());
+  await settle();
+  assert.equal(host.writes, 1);
+  other.follow(fakeCx());
+  await settle();
+  assert.equal(host.writes, 1);
+  assert.equal(sw.off, false);
+  assert.equal(other.off, true);
+  sw.stop();
+  other.stop();
+});
+
+test("createModSwitch keeps the last state when the file cannot be read", async () => {
+  const host = fakeHost(null, ["argus-tsk"]);
+  host.readTextFile = async () => {
+    throw new Error("Text file exceeds 1 MiB");
+  };
+  const sw = createModSwitch("argus-tsk", host);
+  sw.follow(fakeCx());
+  await settle();
+  assert.equal(sw.off, true);
+  sw.stop();
+});
+
+test("createModSwitch does nothing under herdr-app check", () => {
+  const host = fakeHost(null, undefined);
+  host.checking = () => true;
+  const cx = fakeCx();
+  createModSwitch("argus-tsk", host).follow(cx);
+  assert.equal(cx.tasks.length, 0);
+});
