@@ -347,11 +347,11 @@ test("sheet copies: the Argus panel sits in the sheet, after Herdr's panel", () 
 
 test("sheet side: a shipped file with the name of an Argus helper leaves out that step, with a warning", () => {
   const dir = withSheet();
-  writeFileSync(join(dir, "mods", "sheet-side", "paths.js"), "export const HERDR = true;\n");
+  writeFileSync(join(dir, "mods", "sheet-side", "agent-accounts.js"), "export const HERDR = true;\n");
   const r = run(dir);
   assert.equal(r.status, 0);
-  assert.match(r.stderr, /^build-layout: Herdr's mod has its own paths\.js; the agents list shows Herdr's icons$/m);
-  assert.equal(copyText(dir, "argus-sheet-side", "paths.js"), "export const HERDR = true;\n");
+  assert.match(r.stderr, /^build-layout: Herdr's mod has its own agent-accounts\.js; the agents list shows Herdr's icons$/m);
+  assert.equal(copyText(dir, "argus-sheet-side", "agent-accounts.js"), "export const HERDR = true;\n");
   assert.doesNotMatch(copyText(dir, "argus-sheet-side", "agents.js"), /argusAccountsInit/);
   assert.match(copyText(dir, "argus-sheet-side", "spaces.js"), /argusInit/);
 });
