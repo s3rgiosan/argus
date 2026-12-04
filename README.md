@@ -64,7 +64,7 @@ Each copy takes every file of Herdr's mod, and its pictures and the popups it op
 
 When a copy cannot be made (Herdr's mod changed, the patched copy does not parse, or its folder cannot be written), the script says so and the layout keeps Herdr's mod. When only the branch switch, the group hooks, the account hooks or the folder switch no longer fit, the script prints a warning such as "the sidebar has no groups" and writes the copy without them. Settings › Look then leaves out a switch whose patch did not fit. It never writes into a copy folder that it did not create, and it refuses a folder that is a symbolic link. The script writes `lib/space-groups.js`, `lib/space-groups-view.js`, `lib/menu.js`, `lib/ui.js`, `lib/icons.js`, the agent account files and the icons that the hooks draw next to the copy.
 
-Herdr still ships its older `spaces`, `agents`, `tabs` and `pane` mods for personal layouts. The script also writes Argus's copies of those, `argus-spaces`, `argus-agent-list`, `argus-tabs` and `argus-pane`, with the same changes, so a personal layout made from an earlier Argus layout keeps them.
+The script removes the folders `argus-spaces`, `argus-agent-list`, `argus-tabs` and `argus-pane` that earlier versions wrote, when each is a real folder with the Argus marker in its `mod.json`, and prints one line per folder.
 
 `build-layout.mjs` writes its files atomically. It needs `argus-toolbar` installed first and stops with "install the toolbar first: sh scripts/install.sh argus-toolbar" when it is not. `--name <Name>` writes the layout under another name (letters, digits, `_` and `-` only; `main`, `terminals` and `win98` are refused), and the script does not overwrite a file of that name that it did not write.
 

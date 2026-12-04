@@ -5,7 +5,7 @@ import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AGENT_LIST_FILES } from "../scripts/agent-list.mjs";
-import { SHIPPED_TAB_ROW, TAB_ROW, TAB_ROW_FILES, TabRowError, addTabAccountHooks, ownsTabRow, tabRowManifest, useTabRow } from "../scripts/tab-row.mjs";
+import { TAB_ROW_FILES, TabRowError, addTabAccountHooks } from "../scripts/tab-row.mjs";
 
 const FIXTURE = readFileSync(new URL("./fixtures/tabs-main.txt", import.meta.url), "utf8");
 
@@ -48,22 +48,7 @@ test("addTabAccountHooks: refuses a tab row whose anchors changed", () => {
   assert.throws(() => addTabAccountHooks(doubled), TabRowError);
 });
 
-test("tabRowManifest and ownsTabRow: the copy is named and marked as Argus's", () => {
-  const manifest = tabRowManifest({ place: "none", title: "Tabs" });
-  assert.deepEqual(manifest, { place: "none", title: "Tabs (Argus)", generated_by: "argus" });
-  assert.equal(ownsTabRow(manifest), true);
-  assert.equal(ownsTabRow({ title: "Tabs" }), false);
-  assert.equal(ownsTabRow(null), false);
-});
 
-test("useTabRow: every block that shows Herdr's tab row shows the copy", () => {
-  const layout = { id: "root", children: [{ id: "tabs", window_drag: true, content: { mod: SHIPPED_TAB_ROW } }, { id: "x", content: { mod: "argus-toolbar" } }] };
-  const out = useTabRow(layout, TAB_ROW);
-  assert.equal(out.children[0].content.mod, "argus-tabs");
-  assert.equal(out.children[0].window_drag, true);
-  assert.equal(out.children[1].content.mod, "argus-toolbar");
-  assert.equal(layout.children[0].content.mod, "tabs");
-});
 
 test("TAB_ROW_FILES: the same lib files as the agents list copy", () => {
   assert.deepEqual(TAB_ROW_FILES, AGENT_LIST_FILES);
