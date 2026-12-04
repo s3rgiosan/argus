@@ -285,16 +285,17 @@ async function findRunner(dir, pkgText, text, present, stop) {
 /** Text without terminal color and cursor codes. */
 export const stripAnsi = (s) => s.replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g, "").replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "");
 
-const URL_RE = /https?:\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1?\]):\d+[^\s'"`<>)\]]*/;
+const URL_RE = /https?:\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1?\]):\d+[^\s'"`<>)\]]*/g;
 
 /**
- * The first local URL a server printed, with a listen-all host made `localhost`, or null.
+ * The last local URL a server printed, with a listen-all host made `localhost`, or null.
+ * The last one wins, so a server that restarts on another port shows its new URL.
  * @param {string} text
  */
 export function findUrl(text) {
-  const m = text.match(URL_RE);
-  if (!m) return null;
-  return m[0].replace(/\/\/(?:0\.0\.0\.0|\[::\])/, "//localhost").replace(/[.,;:]+$/, "");
+  const all = text.match(URL_RE);
+  if (!all) return null;
+  return all[all.length - 1].replace(/\/\/(?:0\.0\.0\.0|\[::\])/, "//localhost").replace(/[.,;:]+$/, "");
 }
 
 /**

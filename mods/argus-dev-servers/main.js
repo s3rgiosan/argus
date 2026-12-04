@@ -55,6 +55,7 @@ export default class DevServers extends View {
     this.proj = null; // { dir, entries: [{ tool, name, command, label }] }
     this.busy = {}; // label -> "Starting…" | "Restarting…"
     this.live = {}; // terminal -> { url, health }
+    this.polling = false; // one poll at a time, so an older one never writes over a newer one
     this.bases = new Map(); // dir -> pane name base
     this.height = null;
     this.seq = 0;
@@ -136,28 +137,33 @@ export default class DevServers extends View {
     const all = panes();
     for (const id of Object.keys(this.live)) if (!all.some((p) => p.terminal === id)) delete this.live[id];
     const watchers = this.proj.entries.map((entry) => this.paneFor(entry)).filter(Boolean);
-    if (watchers.length === 0) return;
+    if (watchers.length === 0 || this.polling) return;
+    this.polling = true;
     cx.spawn(async (cx) => {
       await cx.sleep(0);
       const found = {};
       let changed = false;
-      await Promise.all(watchers.map(async (w) => {
-        try {
-          const r = await hc(["read", w.terminal, "--lines", READ_LINES]);
-          if (r.code !== 0) return;
-          const text = stripAnsi(r.stdout);
-          const prev = this.live[w.terminal] ?? {};
-          const url = findUrl(text) ?? prev.url ?? storedUrl(w.terminal);
-          const health = healthOf({ text, url, answered: url ? await answers(url) : false });
-          if (url) found[w.terminal] = url;
-          if (prev.url !== url || prev.health !== health) {
-            this.live[w.terminal] = { url, health };
-            changed = true;
+      try {
+        await Promise.all(watchers.map(async (w) => {
+          try {
+            const r = await hc(["read", w.terminal, "--lines", READ_LINES]);
+            if (r.code !== 0) return;
+            const text = stripAnsi(r.stdout);
+            const prev = this.live[w.terminal] ?? {};
+            const url = findUrl(text) ?? prev.url ?? storedUrl(w.terminal);
+            const health = healthOf({ text, url, answered: url ? await answers(url) : false });
+            if (url) found[w.terminal] = url;
+            if (prev.url !== url || prev.health !== health) {
+              this.live[w.terminal] = { url, health };
+              changed = true;
+            }
+          } catch {
+            // The pane went away or is not ready yet.
           }
-        } catch {
-          // The pane went away or is not ready yet.
-        }
-      }));
+        }));
+      } finally {
+        this.polling = false;
+      }
       storeUrls(found);
       if (changed) cx.notify();
     });
@@ -313,7 +319,8 @@ export default class DevServers extends View {
         }
         if (url) fresh[p.terminal] = url;
         url ??= storedUrl(p.terminal);
-        return url ? { name: p.name.slice(7), space: spaceOf(p)?.name ?? "", url } : null;
+        // A URL whose port does not answer is a server that stopped or has not started.
+        return url && (await answers(url)) ? { name: p.name.slice(7), space: spaceOf(p)?.name ?? "", url } : null;
       }));
       storeUrls(fresh);
       this.items = found.filter(Boolean);

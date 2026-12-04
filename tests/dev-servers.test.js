@@ -179,13 +179,14 @@ test("findProject treats a failed read as a missing file", async () => {
   assert.equal(proj.entries.length, 1);
 });
 
-test("findUrl finds the first local URL and cleans it", () => {
+test("findUrl finds the last local URL and cleans it", () => {
   assert.equal(findUrl("  ➜  Local:   http://localhost:5173/\n  ➜  Network: http://192.168.1.2:5173/"), "http://localhost:5173/");
   assert.equal(findUrl("Listening on http://0.0.0.0:3000."), "http://localhost:3000");
   assert.equal(findUrl("Starting development server at http://127.0.0.1:8000/"), "http://127.0.0.1:8000/");
   assert.equal(findUrl("(http://[::1]:4000)"), "http://[::1]:4000");
   assert.equal(findUrl("ready on https://localhost:8443/app'"), "https://localhost:8443/app");
   assert.equal(findUrl("http://localhost without port"), null);
+  assert.equal(findUrl("Local: http://localhost:5173/\nrestarting…\nLocal: http://localhost:5174/\n"), "http://localhost:5174/");
   assert.equal(findUrl(""), null);
 });
 
@@ -205,6 +206,8 @@ test("mergeUrls adds and changes URLs, drops closed terminals, and gives null wi
   assert.deepEqual(mergeUrls({ t1: "http://localhost:1", gone: "http://localhost:9" }, live, {}), { t1: "http://localhost:1" });
   assert.equal(mergeUrls({ t1: "http://localhost:1" }, live, { t2: null }), null);
   assert.deepEqual(mergeUrls("not an object", live, {}), {});
+  assert.equal(mergeUrls({}, live, { t9: "http://localhost:9" }), null);
+  assert.deepEqual(mergeUrls({ t1: 5 }, live, {}), {});
 });
 
 test("healthOf: ok when the URL answers, down when not, error from the last lines, else starting", () => {
