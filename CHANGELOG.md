@@ -7,12 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.21.0] - 2026-12-04
+
 ### Added
 
-- `argus-dev-servers`: a block at the bottom of the sidebar with one row per dev script of the focused project. It finds scripts in `package.json` (with npm, pnpm, yarn or bun), `deno.json`, `composer.json`, a Makefile, a justfile, Rails' `bin/dev` and Django's `manage.py`. A row starts the script in a `watch: <folder>` pane below the focused terminal, stops and restarts it, shows a dot for whether its URL answers, and opens that URL. "Open dev URL…" in the command palette lists the URLs of every running server. The Argus layout places the block above the sidebar footer when the mod is installed.
+- `argus-dev-servers`: a block at the bottom of the sidebar with one row per dev script of the focused project. It finds scripts in `package.json` (with npm, pnpm, yarn or bun), `deno.json`, `composer.json`, a Makefile, a justfile, Rails' `bin/dev` and Django's `manage.py`. A row starts the script in a `watch: <folder>` pane below the focused terminal, stops and restarts it, shows a dot for whether its URL answers, and opens that URL. "Open dev URL…" in the command palette lists the URLs of every running server. The Argus layout places the block above the sidebar footer when the mod is installed. Props to [@kdo](https://github.com/kdo) for this feature ([#51](https://github.com/s3rgiosan/argus/pull/51)).
 - A "Folder in pane headers" switch in Settings › Look for the Argus layout. Off, the pane headers leave out the folder and git branch.
 - A "Branch in space rows" switch in Settings › Look for the Argus layout. On, the sidebar shows the repo and git branch after each space's name again. It is off by default, as before.
-- A new mod, `argus-space-style`, sets the color and the emoji icon of a space from the command palette ("Space color and emoji…"). It offers Herdr's 6 theme colors, 12 more colors, a `#rrggbb` field and Automatic, and an emoji picker with search and categories. The color goes to Herdr's own space colors, so every Herdr sidebar and the space picker show it. The emoji is kept apart from the space's name, in the shared value `argus-space-style.emojis`, for a sidebar to draw as the space's icon.
+- A new mod, `argus-space-style`, sets the color and the emoji icon of a space from the command palette ("Space color and emoji…"). It offers Herdr's 6 theme colors, 12 more colors, a `#rrggbb` field and Automatic, and an emoji picker with search and categories. The color goes to Herdr's own space colors, so every Herdr sidebar and the space picker show it. The emoji is kept apart from the space's name, in the shared value `argus-space-style.emojis`, for a sidebar to draw as the space's icon. Props to [@kdo](https://github.com/kdo) for this feature ([#50](https://github.com/s3rgiosan/argus/pull/50)).
 - In the Argus layout, with letter marks, the sidebar draws a space's emoji as its mark, and the space menu has "Color and emoji…" in the place of Herdr's Color item. The item opens the Space style popup for that space. `build-layout.mjs` adds these hooks to `argus-sheet-side` when `argus-space-style` is installed.
 - With `argus-space-style`, Settings › Look › Space marks in the Argus layout reads "Letter or icon" for letter marks. In that mode the popup also offers No color, which draws the mark with no fill and keeps Herdr's color for color marks. With color marks, the space menu's item reads "Color" and the popup shows only the colors.
 
@@ -21,7 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Review with agent creates the review worktree at the pull request head. Start fetches the head from origin and refuses when it is not the head commit that it read, so the worktree holds the pull request code that the agent can run and test. The built-in review prompt tells the agent that the worktree's HEAD is the head commit and lets it read the files in the worktree.
 - Remove worktree, the Merged worktrees view and the board-read sweep delete a review branch with `git branch -D` when its reflog has one entry, because the branch did not move after Start made it. Any other review branch still gets `git branch -d`, so a branch with commits of its own stays.
 - Argus needs Herdr 0.1.19 or later.
-- The Argus layout follows Herdr 0.1.19's new main layout. `build-layout.mjs` writes `argus-sheet-side`, `argus-sheet-tabs` and `argus-sheet-pane`, copies of Herdr's new `sheet-side` sidebar, `sheet-tabs` tab row and `sheet-pane` pane header, with the same changes as before: no repo or branch text on space rows, space groups, account icons for Claude Code agents and tabs, and mod titles in pane headers. Each copy takes every file of Herdr's mod.
+- The Argus layout follows Herdr 0.1.19's new main layout. `build-layout.mjs` writes `argus-sheet-side`, `argus-sheet-tabs` and `argus-sheet-pane`, copies of Herdr's new `sheet-side` sidebar, `sheet-tabs` tab row and `sheet-pane` pane header, with the same changes as before: no repo or branch text on space rows, space groups, account icons for Claude Code agents and tabs, and mod titles in pane headers. Each copy takes every file of Herdr's mod. Props to [@kdo](https://github.com/kdo) for this change ([#49](https://github.com/s3rgiosan/argus/pull/49)).
 - The Argus panel column sits right after Herdr's Files and Changes panel, inside the rounded sheet, and takes that panel's look. The Pane gaps choices in Settings › Look change both panels the same way.
 - Beside Herdr 0.1.19's tab row, the toolbar and the keep-awake button sit on the tab row's button line, with Herdr's button size and no line under the row. `lib/tab-bar.js` has `tabBarLook`, which reads the `tabRow` prop that the layout passes.
 - `node scripts/herdr-diff.mjs` follows Herdr's main layout and the `sheet-side`, `sheet-tabs` and `sheet-pane` files, and checks the patches of the new copies.
@@ -485,7 +487,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `scripts/install.sh` copies the mods into Herdr's mods folder.
 - `lib/ui.js` holds shared building blocks in the sizes of Herdr's own panels, and `argus-claude-usage` uses Lucide icons.
 
-[Unreleased]: https://github.com/s3rgiosan/argus/compare/1.20.1...HEAD
+[Unreleased]: https://github.com/s3rgiosan/argus/compare/1.21.0...HEAD
+[1.21.0]: https://github.com/s3rgiosan/argus/compare/1.20.1...1.21.0
 [1.20.1]: https://github.com/s3rgiosan/argus/compare/1.20.0...1.20.1
 [1.20.0]: https://github.com/s3rgiosan/argus/compare/1.19.0...1.20.0
 [1.19.0]: https://github.com/s3rgiosan/argus/compare/1.18.0...1.19.0
