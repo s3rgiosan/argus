@@ -329,6 +329,16 @@ export function issueSignature(issue) {
   return rowSignature(issue, (row) => [row.updatedAt, row.state, row.title, row.comments, row.labels.join(","), row.assignees.map((person) => person.login).join(",")]);
 }
 
+/**
+ * True when the pane reads a failed issue again: its read failed and `retryMs` passed since
+ * that read started.
+ * @param {{kind: string, readAt: number, now: number, retryMs: number}} input
+ * @returns {boolean}
+ */
+export function errorRetryDue({ kind, readAt, now, retryMs }) {
+  return kind === "error" && now - readAt >= retryMs;
+}
+
 // New worktree
 
 /** The reason the pane gives when no open space holds a clone of the issue's repo. */
@@ -365,6 +375,7 @@ export function worktreeState(target, run, busy) {
  * The three GitHub search replies as lists and reads. A search that worked gives its issues, its
  * read id `gh:<kind>` and the time of the read. A search that failed (`null`) keeps the issues
  * it gave on the previous board for KEEP_LIST_MS after its last good read, then gives none.
+ * Only GitHub issues are kept; the GitLab reads keep their own (`keptUserLists`).
  * @param {Board} previous
  * @param {Array<"assigned" | "created" | "mentions">} kinds
  * @param {Array<Issue[] | null>} replies One per kind; `null` when the search failed.
@@ -384,13 +395,30 @@ export function searchedLists(previous, kinds, replies, now) {
       worked.push(id);
       listedAt[id] = now;
     } else if (Object.hasOwn(seen, id) && now - seen[id] < KEEP_LIST_MS) {
-      lists[kind] = itemsByKeys(previous.issues, previous.scopes[kind], issueKey);
+      lists[kind] = itemsByKeys(previous.issues, previous.scopes[kind], issueKey).filter((issue) => issue.provider === "github");
       listedAt[id] = seen[id];
     } else {
       lists[kind] = [];
     }
   });
   return { lists, worked, listedAt };
+}
+
+/**
+ * The assigned and created issues of one GitLab host from the previous board, for a user read
+ * that failed. They stay for KEEP_LIST_MS after the last good read of that host, then none.
+ * Issues of other hosts and of GitHub are not kept.
+ * @param {Board} previous
+ * @param {string} host
+ * @param {number} now
+ * @returns {{assigned: Issue[], created: Issue[], listedAt: Record<string, number>}}
+ */
+export function keptUserLists(previous, host, now) {
+  const id = searchRead({ provider: "gitlab", host });
+  const seen = previous.listedAt ?? {};
+  if (!Object.hasOwn(seen, id) || now - seen[id] >= KEEP_LIST_MS) return { assigned: [], created: [], listedAt: {} };
+  const own = (kind) => itemsByKeys(previous.issues, previous.scopes[kind], issueKey).filter((issue) => issue.provider === "gitlab" && issue.host === host);
+  return { assigned: own("assigned"), created: own("created"), listedAt: { [id]: seen[id] } };
 }
 
 const ghRepo = { provider: "github", host: "github.com" };

@@ -18,6 +18,8 @@ import {
   issueSignature,
   keptLists,
   searchedLists,
+  keptUserLists,
+  errorRetryDue,
   normalizeGrouping,
   GROUPINGS,
   worktreeTarget,
@@ -406,4 +408,52 @@ test("a failed search keeps its last rows for KEEP_LIST_MS after its last good r
   const after = searchedLists(previous, SEARCH_KINDS, [null, [], []], 1_000 + KEEP_LIST_MS);
   assert.deepEqual(after.lists.assigned, []);
   assert.equal(after.listedAt["gh:assigned"], undefined);
+});
+
+const glIssue = (overrides = {}) =>
+  issue({ provider: "gitlab", host: "gitlab.example.test", repo: "example-group/example-repo", url: "https://gitlab.example.test/example-group/example-repo/-/issues/1", ...overrides });
+
+test("a failed gh search keeps only the old GitHub issues", () => {
+  const previous = assembleBoard({
+    projects: [],
+    folders: [],
+    assigned: [issue({ number: 7 }), glIssue({ number: 9 })],
+    created: [],
+    mentions: [],
+    projectIssues: {},
+    notes: [],
+    readAt: 5,
+    listedAt: { "gh:assigned": 1_000 },
+  });
+  const read = searchedLists(previous, SEARCH_KINDS, [null, [], []], 2_000);
+  assert.deepEqual(read.lists.assigned.map((i) => [i.provider, i.number]), [["github", 7]]);
+});
+
+test("a failed GitLab user read keeps only the old issues of that host", () => {
+  const other = glIssue({ number: 5, host: "other.example.test" });
+  const previous = assembleBoard({
+    projects: [],
+    folders: [],
+    assigned: [issue({ number: 7 }), glIssue({ number: 9 }), other],
+    created: [glIssue({ number: 10 })],
+    mentions: [],
+    projectIssues: {},
+    notes: [],
+    readAt: 5,
+    listedAt: { "glab (gitlab.example.test)": 1_000 },
+  });
+  const within = keptUserLists(previous, "gitlab.example.test", 1_000 + KEEP_LIST_MS - 1);
+  assert.deepEqual(within.assigned.map((i) => i.number), [9]);
+  assert.deepEqual(within.created.map((i) => i.number), [10]);
+  assert.deepEqual(within.listedAt, { "glab (gitlab.example.test)": 1_000 });
+  const after = keptUserLists(previous, "gitlab.example.test", 1_000 + KEEP_LIST_MS);
+  assert.deepEqual(after, { assigned: [], created: [], listedAt: {} });
+  assert.deepEqual(keptUserLists(previous, "other.example.test", 2_000), { assigned: [], created: [], listedAt: {} });
+});
+
+test("errorRetryDue asks for a new read of a failed issue once the retry time passed", () => {
+  assert.equal(errorRetryDue({ kind: "error", readAt: 1_000, now: 5_999, retryMs: 5_000 }), false);
+  assert.equal(errorRetryDue({ kind: "error", readAt: 1_000, now: 6_000, retryMs: 5_000 }), true);
+  assert.equal(errorRetryDue({ kind: "ok", readAt: 1_000, now: 60_000, retryMs: 5_000 }), false);
+  assert.equal(errorRetryDue({ kind: "loading", readAt: 1_000, now: 60_000, retryMs: 5_000 }), false);
 });
