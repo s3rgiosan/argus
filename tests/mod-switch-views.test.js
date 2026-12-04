@@ -84,6 +84,16 @@ for (const [mod, title, view] of [
   });
 }
 
+test("argus-stay-awake: a block left at 0 px gets its width back on the first read", async () => {
+  const StayAwake = await loadView("argus-stay-awake");
+  const herdr = fakeHerdr({ text: "{}", tree: { id: "root", children: [{ id: "argus-stay-awake", size: { px: 0 } }] } });
+  const view = new StayAwake();
+  view.init({}, fakeCx());
+  await settle();
+  assert.deepEqual(herdr.commands, [["layout.resize", { id: "argus-stay-awake", px: 36 }]]);
+  view.close();
+});
+
 test("argus-stay-awake: ending keep-awake leaves the off switch running", async () => {
   const StayAwake = await loadView("argus-stay-awake");
   const herdr = fakeHerdr({ text: "{}", tree: { id: "root", children: [{ id: "argus-stay-awake", size: { px: 36 } }] } });

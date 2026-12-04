@@ -14,7 +14,7 @@ A bar the height of the tab bar, on `chrome` with a 1 px bottom `border`, with o
 - In `agents` mode, a tick with no working agent sets the mode to `off` and shows the toast `Agents finished · display can sleep`.
 - When `caffeinate` cannot start, one toast `Keep awake needs caffeinate (macOS)` shows for each time the mode turns on. The mode stays as chosen and the next tick tries again.
 - `close()` stops the timer. A running `caffeinate` ends within 120 s.
-- Off switch: `createModSwitch` (`mod-switch.js`) follows `mods.disabled`. While `argus-stay-awake` is off, `render` gives an empty `div`. The turn-off sets the mode to `off`, which stops the timer, and `fit` resizes block `argus-stay-awake` to 0 px with `layout.resize`. Turned on, `fit` gives it the button height plus 10 px again (`blockResize` skips a resize to the size it has). A copy that starts while the mod is off resizes the block to 0 px in `init`.
+- Off switch: `createModSwitch` (`mod-switch.js`) follows `mods.disabled`. While `argus-stay-awake` is off, `render` gives an empty `div`. The turn-off sets the mode to `off`, which stops the timer, and `fit` resizes block `argus-stay-awake` to 0 px with `layout.resize`. Turned on, `fit` gives it the button height plus 10 px again (`blockResize` skips a resize to the size it has). A copy that starts while the mod is off resizes the block to 0 px in `init`. The `list` handler runs `fit` after the first read too, so a block left at 0 px from an earlier run gets its width back.
 
 ## Built from
 

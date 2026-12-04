@@ -26,7 +26,8 @@ export default class StayAwake extends View {
     this.runs = 0;
     this.warned = false;
     this.modSwitch = createModSwitch(MOD, { appHome, readTextFile, watchFolder, shared, setShared, checking });
-    this.modSwitch.follow(cx, { off: (cx, off) => this.turned(off, cx) });
+    // The list handler also runs on the first read, so a block left at 0 px gets its width back.
+    this.modSwitch.follow(cx, { off: (cx, off) => this.turned(off, cx), list: () => this.fit(this.modSwitch.off) });
     if (this.modSwitch.off && !checking()) this.fit(true);
   }
 
