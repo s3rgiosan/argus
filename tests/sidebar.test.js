@@ -263,8 +263,8 @@ test("patchSidebarSwitch: the repo and branch text show only while the layout's 
   const helper = out.slice(out.indexOf("function argusBranchShown"));
   const shown = (options) => new Function("layoutOptions", `${helper}; return argusBranchShown;`)(() => options)();
   assert.equal(shown({}), false);
-  assert.equal(shown({ space_branch: false }), false);
-  assert.equal(shown({ space_branch: true }), true);
+  assert.equal(shown({ argus_space_branch: false }), false);
+  assert.equal(shown({ argus_space_branch: true }), true);
   assert.ok(parses(addSheetGroups(out, "argus-sheet-side")));
 });
 
@@ -281,6 +281,7 @@ test("withBranchOption: declares the switch, off by default, after the layout's 
   const layout = { id: "root", options: { pane_gaps: { kind: "choice" } } };
   const out = withBranchOption(layout);
   assert.deepEqual(Object.keys(out.options), ["pane_gaps", BRANCH_OPTION]);
-  assert.deepEqual(out.options.space_branch, { kind: "switch", label: "Branch in space rows", description: "Show the repo and git branch after each space's name in the sidebar.", default: false });
-  assert.equal("space_branch" in layout.options, false);
+  assert.equal(BRANCH_OPTION, "argus_space_branch");
+  assert.deepEqual(out.options.argus_space_branch, { kind: "switch", label: "Branch in space rows", description: "Show the repo and git branch after each space's name in the sidebar.", default: false });
+  assert.equal(BRANCH_OPTION in layout.options, false);
 });

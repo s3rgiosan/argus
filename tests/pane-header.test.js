@@ -137,8 +137,8 @@ test("addFolderOption: the folder shows while the layout's switch is on, else an
   const helper = out.slice(out.indexOf("function argusFolderShown"));
   const shown = (options) => new Function("layoutOptions", `${helper}; return argusFolderShown;`)(() => options)();
   assert.equal(shown({}), true);
-  assert.equal(shown({ pane_folder: true }), true);
-  assert.equal(shown({ pane_folder: false }), false);
+  assert.equal(shown({ argus_pane_folder: true }), true);
+  assert.equal(shown({ argus_pane_folder: false }), false);
 });
 
 test("addFolderOption: refuses a header without one folder element", () => {
@@ -152,7 +152,8 @@ test("withFolderOption: declares the switch after the layout's own options", () 
   const layout = { id: "root", options: { pane_gaps: { kind: "choice" } }, children: [] };
   const out = withFolderOption(layout);
   assert.deepEqual(Object.keys(out.options), ["pane_gaps", FOLDER_OPTION]);
-  assert.deepEqual(out.options.pane_folder, { kind: "switch", label: "Folder in pane headers", description: "Show the folder and git branch in each pane header.", default: true });
-  assert.equal("pane_folder" in layout.options, false);
+  assert.equal(FOLDER_OPTION, "argus_pane_folder");
+  assert.deepEqual(out.options.argus_pane_folder, { kind: "switch", label: "Folder in pane headers", description: "Show the folder and git branch in each pane header.", default: true });
+  assert.equal(FOLDER_OPTION in layout.options, false);
   assert.deepEqual(Object.keys(withFolderOption({ id: "root" }).options), [FOLDER_OPTION]);
 });
