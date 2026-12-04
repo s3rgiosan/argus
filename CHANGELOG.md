@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.23.0] - 2026-12-04
+
 ### Added
 
 - You can turn Argus mods off and on while Herdr runs. The setting is `mods.disabled` in `argus.json`, a list of mod names. `argus-toolbar` and `argus-settings` always stay on, so you can always turn the others back on.
@@ -566,7 +568,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `scripts/install.sh` copies the mods into Herdr's mods folder.
 - `lib/ui.js` holds shared building blocks in the sizes of Herdr's own panels, and `argus-claude-usage` uses Lucide icons.
 
-[Unreleased]: https://github.com/s3rgiosan/argus/compare/1.22.1...HEAD
+[Unreleased]: https://github.com/s3rgiosan/argus/compare/1.23.0...HEAD
+[1.23.0]: https://github.com/s3rgiosan/argus/compare/1.22.1...1.23.0
 [1.22.1]: https://github.com/s3rgiosan/argus/compare/1.22.0...1.22.1
 [1.22.0]: https://github.com/s3rgiosan/argus/compare/1.21.0...1.22.0
 [1.21.0]: https://github.com/s3rgiosan/argus/compare/1.20.1...1.21.0
