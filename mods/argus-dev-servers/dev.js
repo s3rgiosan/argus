@@ -340,16 +340,34 @@ export function shellIdle(info) {
   return Number.isInteger(info.pid) && info.foreground.pid === info.pid;
 }
 
+/** A server with no URL and no error this long after it started runs with no web page, such as `tsc --watch`. */
+export const GRACE_MS = 20_000;
+
+/**
+ * When a watcher's server started, as far as the polls know: none while its shell is
+ * idle, else the earlier start time, else `now` for the first running read.
+ * @param {number | undefined} since The start time stored before.
+ * @param {boolean} idle The shell is back at its prompt.
+ * @param {number} now
+ * @returns {number | undefined}
+ */
+export function runningSince(since, idle, now) {
+  if (idle) return undefined;
+  return since ?? now;
+}
+
 /**
  * The health: `stopped` when the shell is idle, `ok` when the URL answers, `down` when
- * it does not, `error` when the last 15 lines show an error before any URL, else `starting`.
- * @param {{ text: string, url: ?string, answered: boolean, idle?: boolean }} look
- * @returns {"stopped" | "ok" | "down" | "error" | "starting"}
+ * it does not, `error` when the last 15 lines show an error before any URL. Else
+ * `starting`, which becomes `nopage` once the server has run for `GRACE_MS`.
+ * @param {{ text: string, url: ?string, answered: boolean, idle?: boolean, age?: number }} look `age`: ms since the server started.
+ * @returns {"stopped" | "ok" | "down" | "error" | "starting" | "nopage"}
  */
-export function healthOf({ text, url, answered, idle = false }) {
+export function healthOf({ text, url, answered, idle = false, age = 0 }) {
   if (idle) return "stopped";
   if (url) return answered ? "ok" : "down";
-  return ERROR_RE.test(text.split("\n").slice(-15).join("\n")) ? "error" : "starting";
+  if (ERROR_RE.test(text.split("\n").slice(-15).join("\n"))) return "error";
+  return age >= GRACE_MS ? "nopage" : "starting";
 }
 
 /**
@@ -366,6 +384,40 @@ export function ownsPane(dir, pane) {
 
 /** True for a terminal pane named `watch: …`. */
 export const isWatchPane = (p) => typeof p?.terminal === "string" && typeof p?.name === "string" && p.name.startsWith("watch: ");
+
+/**
+ * The watcher panes on this computer. A space on another machine is left out,
+ * because its server answers on that machine's localhost.
+ * @param {{ terminal: string | null, tab: string, name: string | null }[]} panes
+ * @param {{ machine?: string | null, tabs?: { id: string }[] }[]} spaces
+ */
+export function localWatchPanes(panes, spaces) {
+  const away = new Set();
+  for (const space of spaces ?? []) if (space.machine) for (const tab of space.tabs ?? []) away.add(tab.id);
+  return (panes ?? []).filter((p) => isWatchPane(p) && !away.has(p.tab));
+}
+
+/** The watchers of other projects are read at most this often. */
+export const OTHERS_MS = 15_000;
+/** At most this many watchers of other projects are read in one poll. */
+export const MAX_OTHERS = 8;
+
+/**
+ * The watchers one poll reads: the focused project's on every poll and, when `due`,
+ * up to `MAX_OTHERS` others from `cursor` on. `cursor` is the next one to read. The
+ * caller stores the returned cursor only when it reads the batch, so a poll that does
+ * not run never skips a watcher. `others` says whether the batch holds other watchers.
+ * @template T
+ * @param {{ mine: T[], others: T[], due: boolean, cursor: number }} plan
+ * @returns {{ watchers: T[], cursor: number, others: boolean }}
+ */
+export function pollPlan({ mine, others, due, cursor }) {
+  if (!due || others.length === 0) return { watchers: [...mine], cursor, others: false };
+  if (others.length <= MAX_OTHERS) return { watchers: [...mine, ...others], cursor: 0, others: true };
+  const start = cursor % others.length;
+  const batch = Array.from({ length: MAX_OTHERS }, (_, i) => others[(start + i) % others.length]);
+  return { watchers: [...mine, ...batch], cursor: (start + MAX_OTHERS) % others.length, others: true };
+}
 
 /** Below this width the sidebar is a rail of icons. */
 export const EXPANDED_MIN = 160;

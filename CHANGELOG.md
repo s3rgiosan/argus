@@ -17,10 +17,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `argus-jobs`: turned off, the Jobs engine starts and moves no step. Agents that run keep running in their tabs.
 - `argus-space-groups` and `argus-space-style`: turned off, the Argus sidebar shows Herdr's plain space list, marks and Color item.
 - `lib/mod-switch.js` reads `mods.disabled` and follows it in each mod copy. `lib/ui.js` has `settingsGroup` and `settingRow`, copied from Herdr's Settings. `createBoardSync` in `lib/board-sync.js` takes a `paused` check.
+- `argus-dev-servers`: in the Argus sidebar, a space row ends with a dot when a dev server runs in that space. The dot has the colors of the dev servers block. With several servers in one space, it shows the worst state: red, then amber, then dim, then blue, then green. The narrow rail shows no dot. `build-layout.mjs` adds the dot only when `argus-dev-servers` is installed. While `argus-dev-servers` is off, the space rows show no dot.
 
 ### Changed
 
 - The command palette still lists "Claude usage", "Open dev URL…" and "Space color and emoji…" while their mod is off, because Herdr reads palette entries from `mod.json`. Picking one shows a toast that the mod is off.
+- `argus-dev-servers`: a server that prints no local URL and no error for 20 seconds, such as `tsc --watch`, gets a blue dot with the tooltip "Running, no web page". Before, its dot stayed dim as if it were still starting.
+- `argus-dev-servers` also reads the `watch: …` panes of other projects on this computer: up to 8 of them every 15 seconds. It stores the state of each space in the shared key `argus-dev-servers.spaces`.
 
 ## [1.22.1] - 2026-12-04
 
