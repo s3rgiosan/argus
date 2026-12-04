@@ -1,7 +1,47 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { TEMPLATE, CONFLICT, isDirty, revertStep, saveFailure, statusText } from "../mods/argus-settings/settings-logic.js";
+import { TEMPLATE, CONFLICT, EDITS_FIRST, MODS_CONFLICT, isDirty, modRows, revertStep, saveFailure, statusText, switchText, takesDiskText } from "../mods/argus-settings/settings-logic.js";
+import { SWITCHABLE_MODS } from "../lib/argus-file.js";
+
+test("modRows: one row per switchable mod, A to Z by title, on unless the file turns it off", () => {
+  const rows = modRows('{"mods":{"disabled":["argus-tsk"]}}', null);
+  assert.equal(rows.length, SWITCHABLE_MODS.length);
+  for (const row of rows) {
+    assert.equal(typeof row.title, "string");
+    assert.equal(typeof row.about, "string");
+  }
+  const titles = rows.map((row) => row.title);
+  assert.deepEqual(titles, [...titles].sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase())));
+  assert.equal(rows.find((row) => row.name === "argus-tsk").on, false);
+  assert.equal(rows.find((row) => row.name === "argus-agents").on, true);
+  assert.equal(modRows(null, null).every((row) => row.on), true);
+});
+
+test("modRows lists only the installed mods when they are known", () => {
+  assert.deepEqual(modRows(null, new Set(["argus-tsk", "argus-toolbar"])).map((row) => row.name), ["argus-tsk"]);
+});
+
+test("switchText writes the switch into the file text", () => {
+  assert.deepEqual(JSON.parse(switchText({ base: TEMPLATE, dirty: false }, "argus-jobs", false).text), { toolbar: { display: "both" }, mods: { disabled: ["argus-jobs"] } });
+  assert.deepEqual(JSON.parse(switchText({ base: null, dirty: false }, "argus-jobs", false).text), { mods: { disabled: ["argus-jobs"] } });
+});
+
+test("takesDiskText: the window follows the file unless it has unsaved edits or is busy", () => {
+  assert.equal(takesDiskText({ base: "{}", onDisk: '{"toolbar":{}}', dirty: false, busy: false }), true);
+  assert.equal(takesDiskText({ base: "{}", onDisk: null, dirty: false, busy: false }), true);
+  assert.equal(takesDiskText({ base: "{}", onDisk: "{}", dirty: false, busy: false }), false);
+  assert.equal(takesDiskText({ base: "{}", onDisk: '{"toolbar":{}}', dirty: true, busy: false }), false);
+  assert.equal(takesDiskText({ base: "{}", onDisk: '{"toolbar":{}}', dirty: false, busy: true }), false);
+});
+
+test("MODS_CONFLICT does not point to Revert, which the Mods tab does not have", () => {
+  assert.doesNotMatch(MODS_CONFLICT, /Revert/);
+});
+
+test("switchText waits for unsaved edits in the editor", () => {
+  assert.deepEqual(switchText({ base: TEMPLATE, dirty: true }, "argus-jobs", false), { error: EDITS_FIRST });
+});
 
 test("TEMPLATE: the default toolbar display, with a final newline", () => {
   assert.deepEqual(JSON.parse(TEMPLATE), { toolbar: { display: "both" } });

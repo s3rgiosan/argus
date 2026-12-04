@@ -1,32 +1,62 @@
 // A coffee-cup button that keeps the display awake. A left click toggles it;
 // a right click keeps it awake until no agent is working. While on, it runs
 // a short `caffeinate` again every minute, so the Mac can sleep within two
-// minutes after Herdr quits.
+// minutes after Herdr quits. Turned off in `argus.json`, it lets the display
+// sleep and its block takes no width.
 
 import { View, div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { exec, agents, checking, notify, theme, props } from "herdr";
+import { exec, agents, checking, notify, theme, props, layout, run, appHome, readTextFile, watchFolder, shared, setShared } from "herdr";
 import { tabBarLook } from "./tab-bar.js";
 import { anyWorking, iconFor, leftClick, rightClick, tick, caffeinateArgs, shouldRun, TICK_MS, EXEC_TIMEOUT_MS } from "./stay-awake.js";
+import { blockResize, createModSwitch } from "./mod-switch.js";
 
+const MOD = "argus-stay-awake";
+/** The layout block this view sizes; `scripts/build-layout.mjs` places it. */
+const BLOCK = "argus-stay-awake";
+/** The block's padding to the right of its button. */
+const BLOCK_PAD = 10;
 const TOOLTIP = "Keep the display awake · Right-click: until agents finish";
 const NEEDS_CAFFEINATE = "Keep awake needs caffeinate (macOS)";
 
 export default class StayAwake extends View {
-  init() {
+  init(_props, cx) {
     this.mode = "off";
     this.timer = null;
     this.runs = 0;
     this.warned = false;
+    this.modSwitch = createModSwitch(MOD, { appHome, readTextFile, watchFolder, shared, setShared, checking });
+    // The list handler also runs on the first read, so a block left at 0 px gets its width back.
+    this.modSwitch.follow(cx, { off: (cx, off) => this.turned(off, cx), list: () => this.fit(this.modSwitch.off) });
+    if (this.modSwitch.off && !checking()) this.fit(true);
   }
 
-  /** Stops the timer. A `caffeinate` already running ends within 120 s. */
+  /** Stops the timer and the off-switch follower when the copy goes. */
   close() {
+    this.stopTimer();
+    this.modSwitch.stop();
+  }
+
+  /** Stops the timer. A `caffeinate` already running ends within 120 s. The follower keeps running. */
+  stopTimer() {
     this.timer?.cancel();
     this.timer = null;
   }
 
+  /** The mod turned off or on in `argus.json`: off ends keep-awake, and the block follows. */
+  turned(off, cx) {
+    if (off) this.apply("off", cx);
+    this.fit(off);
+  }
+
+  /** Gives the block no width while the mod is off, else the width of its button. */
+  fit(off) {
+    const px = blockResize(layout(), BLOCK, off ? 0 : tabBarLook(props()).button.height + BLOCK_PAD);
+    if (px !== null) run("layout.resize", { id: BLOCK, px });
+  }
+
   render() {
+    if (this.modSwitch.off) return div();
     const t = theme();
     const on = this.mode !== "off";
     const look = tabBarLook(props());
@@ -73,7 +103,7 @@ export default class StayAwake extends View {
   apply(mode, cx) {
     this.mode = mode;
     if (mode === "off") {
-      this.close();
+      this.stopTimer();
       this.warned = false;
     } else if (!this.timer) {
       this.timer = cx.timer.every(TICK_MS, (cx) => this.onTick(cx));

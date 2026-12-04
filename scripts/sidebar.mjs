@@ -100,6 +100,9 @@ export const GROUP_FILES = {
   "icons/folder-plus.svg": "mods/argus-space-groups/icons/folder-plus.svg",
   "icons/chevron-down.svg": "mods/argus-space-groups/icons/chevron-down.svg",
   "icons/chevron-right.svg": "mods/argus-space-groups/icons/chevron-right.svg",
+  "mod-switch.js": "lib/mod-switch.js",
+  "argus-file.js": "lib/argus-file.js",
+  "paths.js": "lib/paths.js",
 };
 
 const HERDR_IMPORT = /^import \{[^}]*\} from "herdr";$/;

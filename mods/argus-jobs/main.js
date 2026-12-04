@@ -1,7 +1,8 @@
 // Jobs: runs a job as steps of agents from a template, passes each step's result to the steps
 // after it, and stops at the hand-offs the template marks. The copy with `view: "engine"` sits in
 // the tab row with no size and runs the engine; the panel copy shows the jobs and sends the
-// person's actions to the engine through shared state.
+// person's actions to the engine through shared state. Turned off in `argus.json`, the engine
+// starts and moves no step, the board draws nothing, and the popups close.
 
 import { View, div } from "gpui-kit";
 import { h_flex, v_flex, Editor, EditorState } from "gpui-base";
@@ -28,6 +29,7 @@ import {
   notify,
   pickFolder,
   settings,
+  watchFolder,
 } from "herdr";
 import { randomUUID } from "crypto";
 import { normalizeJobs, resultPath } from "./job.js";
@@ -44,6 +46,7 @@ import { profileIO } from "./profile-io.js";
 import { createInputs } from "./pane.js";
 import { tildePath } from "./paths.js";
 import { probeIcons, iconResolver } from "./icons.js";
+import { createModSwitch, offToast } from "./mod-switch.js";
 import { frame, header, badge, button, errorLine, fieldLabel, footer, hint, menuRow, note, scrollArea, sectionTitle, textBox } from "./ui.js";
 
 const MOD = "argus-jobs";
@@ -107,6 +110,9 @@ export default class Jobs extends View {
     this.view = VIEWS.includes(given.view) ? given.view : "board";
     this.closed = false;
     this.found = new Set();
+    this.modSwitch = createModSwitch(MOD, { appHome, readTextFile, watchFolder, shared, setShared, checking });
+    this.modSwitch.follow(cx, { off: (_cx, off) => off && this.turnedOff() });
+    if (this.modSwitch.off && !checking()) this.closeOff(true);
     switch (this.view) {
       case "engine":
         this.initEngine(cx);
@@ -144,11 +150,29 @@ export default class Jobs extends View {
 
   async close() {
     this.closed = true;
+    this.modSwitch.stop();
     if (this.view === "result") this.reportDirty(false);
     this.editor?.release();
     this.editor = null;
     // Gives the engine lock back, so another copy can run the engine at once; a tick that runs keeps it.
     this.engine?.close();
+  }
+
+  /** The mod turned off: the engine gives its lock back, and a popup closes. */
+  turnedOff() {
+    this.engine?.close();
+    this.closeOff(false);
+  }
+
+  /**
+   * Closes a popup of the turned-off mod. A result window with unsaved edits stays open, so the edits are not lost.
+   * @param {boolean} opening True when the popup was just opened: a toast says the mod is off.
+   */
+  closeOff(opening) {
+    const overlay = props()?.overlay;
+    if (!overlay || (this.view === "result" && this.editor && this.isDirty())) return;
+    if (opening) notify(offToast("Jobs"));
+    closeOverlay(overlay);
   }
 
   loadIcons(cx) {
@@ -202,7 +226,7 @@ export default class Jobs extends View {
 
   /** Runs one engine tick in a task, when no tick runs now. */
   startTick(cx) {
-    if (this.closed || !this.gate.start()) return;
+    if (this.closed || this.modSwitch.off || !this.gate.start()) return;
     cx.spawn(async (cx) => {
       await cx.sleep(0);
       try {
@@ -583,6 +607,8 @@ export default class Jobs extends View {
 
   render(_props, cx) {
     const t = theme();
+    // A result window with unsaved edits stays drawn, so the edits can be saved.
+    if (this.modSwitch.off && this.view !== "result") return div().size(0);
     switch (this.view) {
       case "engine":
         return div().size(0);

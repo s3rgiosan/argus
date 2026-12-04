@@ -5,7 +5,7 @@
 
 import { div, svg, image, View } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { exec, home, appHome, readTextFile, checking, theme, shared, setShared, props, run, openOverlay, closeOverlay, panes, spaces, focused, knownAgents, notify } from "herdr";
+import { exec, home, appHome, readTextFile, checking, theme, shared, setShared, props, run, openOverlay, closeOverlay, panes, spaces, focused, knownAgents, notify, watchFolder } from "herdr";
 import { randomUUID } from "crypto";
 import { localFolders, followProjectKey, projectKey, localPathFor } from "./remote.js";
 import { GH_MISSING, GLAB_MISSING, cliError, missingNotes, glabArgs, issuesOffList, limitNote, ghDefaultBranchArgs, GL_DEFAULT_BRANCH_QUERY, parseGhDefaultBranch, parseGlDefaultBranch } from "./forge-cli.js";
@@ -37,6 +37,7 @@ import { frame, header, subHeader, badge, iconButton, dropdownButton, readAgeRow
 import { probeIcons, iconResolver } from "./icons.js";
 import { createFilterWatch, FILTER_TICK } from "./filter-watch.js";
 import { menuKey, menuHeight, startAt } from "./menu.js";
+import { createModSwitch, offToast } from "./mod-switch.js";
 
 const BOARD_KEY = "argus-pull-requests.board";
 const SCOPE_KEY = "argus-pull-requests.scope";
@@ -61,6 +62,7 @@ const REVIEW_TOAST_MS = 1_500;
 const REVIEW_WIDTH = 460;
 const REVIEW_HEIGHT = 600;
 const MOD = "argus-pull-requests";
+const TITLE = "Pull requests";
 const POLL = 5_000;
 const AGE_TICK = 60_000;
 
@@ -72,12 +74,20 @@ const ICON = (name) => `mods/${MOD}/icons/${name}.svg`;
 
 /**
  * The board lives in `shared` (`argus-pull-requests.board`), so every open copy draws one
- * read. The copy that wins the lock in `shared` runs the commands.
+ * read. The copy that wins the lock in `shared` runs the commands. Turned off in `argus.json`,
+ * a copy draws nothing and starts no read, and a popup closes.
  */
 export default class PullRequests extends View {
   init(_props, cx) {
     this.owner = randomUUID();
     this.view = props()?.view ?? "board";
+    this.modSwitch = createModSwitch(MOD, { appHome, readTextFile, watchFolder, shared, setShared, checking });
+    this.modSwitch.follow(cx, { off: (cx, off) => this.turned(off, cx) });
+    // A popup opened while the mod is already off (for example with mod.open) closes at once.
+    if (this.modSwitch.off && !checking() && props()?.overlay) {
+      notify(offToast(TITLE));
+      closeOverlay(props().overlay);
+    }
     this.focused = null;
     // Makes the text inputs; each one tracks focus in `this.focused`.
     this.input = createInputs(this);
@@ -102,6 +112,7 @@ export default class PullRequests extends View {
       forge: this.forge,
       fetchedAt: fetchedAtOf,
       merge: keepStale,
+      paused: () => this.modSwitch.off,
     });
     // Project key -> the default branch (or null) read by git. Kept until the refresh button.
     this.defaultBranches = new Map();
@@ -172,6 +183,7 @@ export default class PullRequests extends View {
     });
     if (this.view === "pr") {
       cx.timer.every(POLL, (cx) => {
+        if (this.modSwitch.off) return;
         const selected = readSelected();
         if (!selected || this.shown?.key !== selected.key) return;
         const board = readBoard();
@@ -195,8 +207,21 @@ export default class PullRequests extends View {
 
   /** Gives the lock back when this copy goes. */
   async close() {
+    this.modSwitch.stop();
     this.boardSync.release();
     this.dropJobs();
+  }
+
+  /**
+   * The mod turned off or on in `argus.json`. Off: a popup closes; a read, check out or removal that runs ends,
+   * and no new read starts. On: the board reads when due.
+   */
+  turned(off, cx) {
+    if (off) {
+      if (props()?.overlay) closeOverlay(props().overlay);
+      return;
+    }
+    if (this.view === "board") this.boardSync.start(cx);
   }
 
   /** The keys of the check outs and removals that run in this copy. */
@@ -520,6 +545,7 @@ export default class PullRequests extends View {
   }
 
   render(cx) {
+    if (this.modSwitch.off) return div();
     const t = theme();
     switch (this.view) {
       case "scopes":

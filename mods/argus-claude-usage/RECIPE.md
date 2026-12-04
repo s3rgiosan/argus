@@ -28,6 +28,7 @@ A panel with Claude plan usage for every Claude Code account on this computer, o
 - Hiding a folder removes it and stops its requests; when another folder is signed in to the same Claude account, that folder shows instead (one section per account, the first visible folder). Added folders must be absolute (`~` allowed); adding one checks it for a profile at once.
 - A limit toast is keyed by account, window and reset minute: Claude reports the same reset with a different fraction of a second on each fetch.
 - A copy re-checks the lock before and after each `claude` run and writes only while it holds it; before a run it writes the lock again only when less than half of its time is left (`lockNeedsRenewal`); `finally` and `close()` clear `fetching` and free the lock when this copy holds it; `init` clears a `fetching` mark that no live lock covers (`staleFetching` in `usage.js`); `writeData` and the alerts write store a value only when its JSON differs.
+- Off switch: `createModSwitch` (`mod-switch.js`) follows `mods.disabled`. While `argus-claude-usage` is off, `render` gives an empty `div` and `startSync` returns at once. A fetch that runs checks the switch before each account and stops. A popup closes with `offToast("Claude usage")`, also when it opens from the palette while the mod is off. Turned on, the copy starts a sync.
 
 ## Built from
 
@@ -38,6 +39,7 @@ A panel with Claude plan usage for every Claude Code account on this computer, o
 - `settings.js` (`normalizeSettings`, `isHidden`, `toggleHidden`, `addExtra`, `removeExtra`, `setName`, `pendingMoves`, `INTERVALS`), `alerts.js` (`dueAlerts`, the near-limit toasts), `title.js` (`accountTitle`, the name an account shows) and `format.js` (`formatDuration`, `formatAgo`): the mod's own pure modules, tested with `node --test`.
 - `usage.sh`: runs `claude -p --safe-mode --no-session-persistence --input-format stream-json --output-format stream-json --verbose`, writes `{"type":"control_request","request_id":"argus-claude-usage","request":{"subtype":"get_usage","skip_behaviors":true}}` to its stdin through a FIFO, prints the first `control_response` line. Exit 0 / 1 (no reply) / 127 (no `claude`). It removes only the stale `argus-claude-usage.*` temp folders (older than 60 minutes) that the current user owns (`find -user`), and checks for the reply twice a second until the timeout. Run through `/usr/bin/env -u CLAUDE_CONFIG_DIR` for the default profile and `/usr/bin/env CLAUDE_CONFIG_DIR=<folder>` for the others, because `exec` sets neither stdin nor environment.
 - `usage.js`: reads `rate_limits.limits[]` (`session`, `weekly_all`, `weekly_scoped` + `scope.model.display_name`), falls back to `five_hour` / `seven_day`, `seven_day_breakdown.rows[]`, `spend`. Pace: margin = % left − % of time left; `timeUsed` = 100 − % of time left, for the tick; run-out from the current rate.
+- `mod-switch.js`: a copy of `lib/mod-switch.js` (`createModSwitch`), with the copies of `argus-file.js`, `paths.js` and `values.js` that it imports.
 
 ## Watch out
 

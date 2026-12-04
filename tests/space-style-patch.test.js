@@ -69,11 +69,10 @@ test("addStyleMarks: refuses a missing or doubled anchor", () => {
   assert.throws(() => addStyleMarks(SPACES.replace("compact({ w }, t, fill) {", "compact({ w }, t, fill) {\n  }\n  compact({ w }, t, fill) {")), StyleError);
 });
 
-test("addStyleMenu: the Color item becomes Color and emoji", () => {
+test("addStyleMenu: the Color item becomes Color and emoji, with Herdr's item for when the mod is off", () => {
   const out = addStyleMenu(MENUS);
   assert.match(out, /^import \{ argusStyleItem \} from "\.\/space-style-view\.js";$/m);
-  assert.ok(out.includes("      argusStyleItem(id),\n"));
-  assert.doesNotMatch(out, /label: "Color"/);
+  assert.ok(out.includes('      argusStyleItem(id, { label: "Color", icon: "circle-check", action: () => { this.colors = !this.colors; this.colorAt = -1; } }),\n'));
   assert.ok(parses(out));
 });
 
@@ -88,6 +87,9 @@ test("STYLE_FILES: the view hooks and the lib files they import", () => {
     "space-emoji.js": "lib/space-emoji.js",
     "space-clear.js": "lib/space-clear.js",
     "values.js": "lib/values.js",
+    "mod-switch.js": "lib/mod-switch.js",
+    "argus-file.js": "lib/argus-file.js",
+    "paths.js": "lib/paths.js",
   });
 });
 

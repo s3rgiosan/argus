@@ -16,7 +16,7 @@ Not affiliated with Herdr or Anthropic.
 | [`argus-jobs`](mods/argus-jobs/README.md) | Jobs: one job run by several agents from a template in `argus.json`. Each step's agent starts in its own tab, its result file passes to the steps after it, steps can run at the same time in their own worktrees, and the job stops where the template says to wait for you. A Jobs panel shows every job and step with its actions. |
 | [`argus-space-groups`](mods/argus-space-groups/README.md) | Space groups: named groups of spaces in the Argus sidebar, such as "Personal" and "Work". Make, rename, move and delete groups from the group headers, and drag a space onto a group. A group belongs to the repo, so worktrees and reopened repos stay in it. |
 | [`argus-space-style`](mods/argus-space-style/README.md) | A popup that sets a space's color and emoji: Herdr's 6 theme colors, 12 more colors or any `#rrggbb` color, and an emoji picker with search and categories. Open it from a space's menu in the Argus sidebar ("Color and emoji…", in the place of Herdr's Color item) or from the command palette. With letter marks, the emoji is the space's mark in the Argus sidebar, kept apart from its name. |
-| [`argus-settings`](mods/argus-settings/README.md) | A Settings window that edits `argus.json` in Herdr's code editor, opened from the command palette (Argus settings); a key with `mod.open:argus-settings` is optional. Save checks the settings first and does not overwrite a change made on disk. |
+| [`argus-settings`](mods/argus-settings/README.md) | A Settings window, opened from the command palette (Argus settings); a key with `mod.open:argus-settings` is optional. The Mods tab turns each Argus mod on and off. The `argus.json` tab edits the file in Herdr's code editor. Save checks the settings first and does not overwrite a change made on disk. |
 | [`argus-dev-servers`](mods/argus-dev-servers/README.md) | Dev servers: a block at the bottom of the sidebar with one row per dev script of the focused project (npm, pnpm, yarn, bun, deno, composer, make, just, Rails `bin/dev` and Django `runserver`). A row starts the script in a `watch: <folder>` pane, stops and restarts it, shows whether it answers, and opens its local URL. "Open dev URL…" in the command palette lists the URLs of every running server. |
 | [`argus-stay-awake`](mods/argus-stay-awake/README.md) | A coffee-cup button at the right end of the tab row that keeps the display awake. Right-click keeps it awake until no agent is working. |
 | [`argus-toolbar`](mods/argus-toolbar/README.md) | Buttons beside Herdr's tab bar that open this repo's panel mods in a panel on the right. |
@@ -91,6 +91,20 @@ Argus reads `~/.config/herdr-app/argus.json`. The install script does not create
 
 - `jobs.templates`: the job templates of `argus-jobs`, each with a `name` and `steps`. A step has `id`, `instruction` and `agent`, and optionally `after`, `wait`, `worktree` and `account`. `account` picks the Claude Code account of the step: an absolute or `~/` folder such as `~/.claude-work`. It needs `"agent": "claude"`, and without it the step runs as the default account. The Settings window refuses a template with repeated step ids, an unknown `after` step, a cycle, an unknown key, or an `account` on another agent. See [`mods/argus-jobs/README.md`](mods/argus-jobs/README.md).
 - `pullRequests.review`: see [`mods/argus-pull-requests/README.md`](mods/argus-pull-requests/README.md).
+- `mods.disabled`: the Argus mods that are turned off. The Mods tab of the Settings window sets it with one switch per mod. A mod that is off draws nothing and stops its timers, reads and watches. Its tab-row or sidebar block takes no space, and its toolbar button and panel go away. The mods follow the file as you save it, with no layout rebuild. `argus-toolbar` and `argus-settings` always stay on, so you can always turn the others back on. The mods ignore a name that is not an Argus mod, and the Settings window refuses to save it.
+
+```json
+{ "mods": { "disabled": ["argus-stay-awake", "argus-space-groups"] } }
+```
+
+Some things stay while a mod is off:
+
+- The command palette still lists "Claude usage", "Open dev URL…" and "Space color and emoji…", because Herdr reads palette entries from `mod.json`. Picking one shows a toast that says the mod is off.
+- With `argus-stay-awake` off, the display can stay awake for up to 120 seconds more. Herdr gives a mod no way to stop a command it started, so the last `caffeinate` run ends by itself.
+- With `argus-agents` off, the account icons in the agents list and the tab bar stay. They come from `agents.accounts`, so removing that setting drops them.
+- Agents that `argus-jobs` started keep running in their tabs. The Jobs engine moves their steps on when the mod is on again.
+- A read, check out or removal that already runs ends first.
+- The sidebar copy reads the list from shared state. The Settings window and every running Argus mod write it. A hand edit shows in the sidebar once a running mod reads the file, which takes about a second.
 
 When the file is not valid JSON, a toast says so and the defaults show. A value of the wrong type or an unknown `display` shows the same toast and the default for that setting only; the other setting keeps its valid value.
 

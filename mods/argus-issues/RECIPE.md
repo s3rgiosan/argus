@@ -31,6 +31,7 @@ GitHub issues and GitLab issues as a Herdr panel, with one issue in a pane besid
 - ↑ and ↓ select the neighbour in the board's order for the current scope and Group by (`shownOrder`, which counts an issue in several groups once; `positionIn`). The filter text lives in the panel copy, so the pane's position and arrows do not apply it.
 - Open in browser and Markdown links: `openInBrowser` from `lib/pane.js` (`cx.open_url`; only http and https open, a failed open shows nothing).
 - New worktree (`startWorktree`): `worktreeTarget(board.projects, issue)` gives the board project of the issue's repo when it has a `localPath`, else the reason `NO_CLONE`. `createWorktreeRunner` from `lib/worktree-runner.js` runs `createIssueWorktree(project, { number, title })`: the branch is `issueBranch` (`<number>-<titleSlug>`); a worktree that holds it opens (`space.select` or `space.new`); a local branch of that name gets a worktree with no fetch; a branch of that name only on the remote goes through `branchWorktree`; else the default branch is fetched and the branch is cut from it with `--no-track`; then `space.new { folder }`. The worktree path is `<root>/<owner>/<repo>/<branchSlug>` (`worktreePath`: `<owner>/<repo>` is the path in the origin URL from `git remote get-url origin` (`originArgs`, `originOf`, `repoFolderPath`), else the checkout folder's name) with the root from Herdr's `settings.json` (`worktrees.directory`, default `~/.herdr/worktrees`). `this.worktreeRuns` holds `{ running, error, note }` per issue key for this pane copy; one start runs at a time; `worktreeState` gives what the footer shows.
+- Off switch: `createModSwitch` (`mod-switch.js`) follows `mods.disabled`. While `argus-issues` is off, `render` gives an empty `div`, the board sync is `paused` (no read, retry or folder probe starts), and the pane's timer returns at once. The turn-off closes a popup. Turned on, a board copy starts a sync, which reads when the board is due. A popup that opens while the mod is off closes at once with `offToast`.
 
 ## Built from
 
@@ -39,6 +40,7 @@ GitHub issues and GitLab issues as a Herdr panel, with one issue in a pane besid
 - `detail-view.js` draws the pane with the `lib/ui.js` pane blocks.
 - Copies of the files in `lib/`: `ui.js`, `icons.js`, `menu.js`, `pane.js`, `pool.js`, `gate.js`, `sync.js`, `follow.js`, `paths.js`, `remote.js`, `forge-cli.js`, `forge-settings.js`, `forge-runner.js`, `forge-board.js`, `board-sync.js`, `worktree.js`, `worktree-runner.js`, `values.js`, `filter-watch.js` and `layout-tree.js`.
 - Icons: Lucide `circle-dot`, `chevron-down`, `chevron-left`, `chevron-right`, `check`, `refresh-cw`, `settings`, `external-link`, `arrow-up`, `arrow-down`, `github`, `gitlab`, with `LICENSE-Lucide.txt`. On the board, `chevron-down`, `chevron-left`, `check` and `settings` load from Herdr's `workspace-chrome` when it has them (`lib/icons.js`); the pane uses the mod's own copies.
+- `mod-switch.js`: a copy of `lib/mod-switch.js` (`createModSwitch`), with the copies of `argus-file.js`, `paths.js` and `values.js` that it imports.
 
 ## Watch out
 

@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { toolbarSettings, DISPLAYS } from "../lib/argus-file.js";
-import { isOpen, clickCommands, touchesFile, measuredResize, waitAfter, badFileToast, SETTLE_MS, POLL_MS } from "../mods/argus-toolbar/toolbar-logic.js";
+import { isOpen, clickCommands, touchesFile, measuredResize, waitAfter, badFileToast, hideDisabled, shownButtons, SETTLE_MS, POLL_MS } from "../mods/argus-toolbar/toolbar-logic.js";
+import { modSwitches } from "../lib/argus-file.js";
 
 const tree = (hidden, active) => ({
   id: "root",
@@ -183,4 +184,22 @@ test("badFileToast: one invalid setting says only the invalid settings use defau
     assert.equal(toast.title, "argus.json has invalid settings; using defaults for them", text);
     assert.equal(toast.body, result.error, text);
   }
+});
+
+test("badFileToast: a bad mods.disabled leaves the other settings", () => {
+  const error = modSwitches('{ "mods": { "disabled": ["argus-toolbar"] } }').error;
+  assert.equal(badFileToast(error).title, "argus.json has invalid settings; using defaults for them");
+});
+
+test("shownButtons leaves out the buttons of turned-off mods", () => {
+  const buttons = [{ id: "argus-tsk" }, { id: "argus-agents" }];
+  assert.deepEqual(shownButtons(buttons, ["argus-tsk"]), [{ id: "argus-agents" }]);
+  assert.deepEqual(shownButtons(undefined, []), []);
+});
+
+test("hideDisabled hides the panel only while it shows a turned-off mod", () => {
+  assert.deepEqual(hideDisabled(tree(false, "argus-tsk"), ids, ["argus-tsk"]), [["layout.hide", { id: "argus-panel" }]]);
+  assert.deepEqual(hideDisabled(tree(true, "argus-tsk"), ids, ["argus-tsk"]), []);
+  assert.deepEqual(hideDisabled(tree(false, "argus-agents"), ids, ["argus-tsk"]), []);
+  assert.deepEqual(hideDisabled({ id: "root" }, ids, ["argus-tsk"]), []);
 });

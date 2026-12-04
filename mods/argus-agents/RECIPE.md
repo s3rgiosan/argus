@@ -47,6 +47,7 @@ A Herdr panel of the agents that need the person: a card for each agent that wai
 - Render reads only shared state and live lists (`agents`, `terminals`, `spaces`, `panes`, `settings`); the reads and every write happen in the timer and the read task.
 - Older: `buildSections` moves a finished row whose `at` is more than `OLDER_MS` (1 hour) ago from Finished to Older; exactly 1 hour stays in Finished. A snoozed row goes to Snoozed whatever its age; Reopen returns it to Older or Finished.
 - Order in a section: pinned first (`terminal.pin`), then the newest `at`.
+- Off switch: `createModSwitch` (`mod-switch.js`) follows `mods.disabled`. While `argus-agents` is off, `render` gives an empty `div`, the tick and `startReads` return at once, `keepLock` gives false so a read that runs stops before its next screen or diff, and the turn-off gives the read lock back and closes a snooze popup. Turned on, the copy runs `tick()` and `startReads` at once. A popup that opens while the mod is off closes at once with `offToast`.
 
 ## Built from
 
@@ -56,6 +57,7 @@ A Herdr panel of the agents that need the person: a card for each agent that wai
 - `history.js` (`normalizeHistory`, `recordHistory`, `stripSpans`, `waitedMs`), `screen.js` (`parseScreen`) and `details.js` (`dueReads`, `screenEntry`, `sameParsed`, `pruneScreens`, `normalizeScreens`, `shownParsed`, `parseNumstat`, `diffEntry`, `dueDiffs`, `normalizeDiffs`, `sameDiff`, `placeOf`, `diffFolders`, `prFor`, `answerKey`, `answerPlan`, `sentNotice`, `newestChange`, `screenChanged`, `mergeScreens`, `mergeDiffs`, `readsNeeded`, `jobFor`, and the interval constants `READ_MS`, `FINISH_READ_MS`, `FINISH_WINDOW_MS`, `DIFF_MS`). Pure, tested in `tests/agents-history.test.js`, `tests/agents-screen.test.js` and `tests/agents-details.test.js`.
 - `gate.js`, `sync.js`, `checks.js`, `duration.js` and `values.js` are copies of the files in `lib/`.
 - `ui.js`, `icons.js` and `menu.js` are copies of the files in `lib/`. So are `agent-accounts-view.js` (`argusAccountsInit` and `argusProgram`, the account lookup and the program entry of an agent), `agent-accounts.js` (`configDirOf` and `accountProgram`, which find the account folder of a process and its `programs.json` entry), `argus-file.js` (`agentAccounts`, which reads `agents.accounts` from `argus.json`) and `paths.js` (`expandHome`).
+- `mod-switch.js`: a copy of `lib/mod-switch.js` (`createModSwitch`), with the copies of `argus-file.js`, `paths.js` and `values.js` that it imports.
 
 ## Watch out
 

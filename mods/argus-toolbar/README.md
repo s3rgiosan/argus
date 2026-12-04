@@ -12,6 +12,10 @@ The toolbar has no other settings. `scripts/build-layout.mjs` places it in the `
 
 `icon` is a path inside the mod's folder. Run `node scripts/build-layout.mjs` again after installing a mod to add its button.
 
+## Turned-off mods
+
+A mod that is off in `mods.disabled` has no button. When its panel is open, the panel closes. The toolbar itself cannot be turned off, so the Settings window stays in reach.
+
 ## Install
 
 From the repo root:

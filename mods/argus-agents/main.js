@@ -5,7 +5,7 @@
 // menu (a popup).
 
 import { View, div } from "gpui-kit";
-import { agents, terminals, spaces, theme, shared, setShared, props, openOverlay, closeOverlay, checking, readTextFile, appHome, hc, exec, panes, notify } from "herdr";
+import { agents, terminals, spaces, theme, shared, setShared, props, openOverlay, closeOverlay, checking, readTextFile, appHome, hc, exec, panes, notify, watchFolder } from "herdr";
 import { randomUUID } from "crypto";
 import {
   SNOOZES,
@@ -51,9 +51,11 @@ import { frame, header, badge, row, scrollArea, sectionTitle, note, menuRow, men
 import { probeIcons, iconResolver } from "./icons.js";
 import { menuKey, menuHeight } from "./menu.js";
 import { argusAccountsInit, argusProgram } from "./agent-accounts-view.js";
+import { createModSwitch, offToast } from "./mod-switch.js";
 import { card, colorOf, focusRow, line, nameParts, programIcon, rowAction, trackHover } from "./cards.js";
 
 const MOD = "argus-agents";
+const TITLE = "Overview";
 const TRACK_KEY = "argus-agents.track";
 const HOLDS_KEY = "argus-agents.holds";
 const HISTORY_KEY = "argus-agents.history";
@@ -115,6 +117,22 @@ export default class AgentsBoard extends View {
     // The addresses with an answer or a stop that runs now.
     this.answering = new Set();
     this.stopping = new Set();
+    // Turned off in argus.json, the copy draws nothing, reads nothing and gives the read lock back.
+    this.modSwitch = createModSwitch(MOD, { appHome, readTextFile, watchFolder, shared, setShared, checking });
+    this.modSwitch.follow(cx, {
+      off: (cx, off) => {
+        if (off) this.releaseLock();
+        if (off && props()?.overlay) closeOverlay(props().overlay);
+        if (off || this.view === "snooze" || checking()) return;
+        tick();
+        this.startReads(cx);
+      },
+    });
+    // A popup opened while the mod is already off (for example with mod.open) closes at once.
+    if (this.modSwitch.off && !checking() && props()?.overlay) {
+      notify(offToast(TITLE));
+      closeOverlay(props().overlay);
+    }
 
     if (checking()) return;
     cx.spawn(async (cx) => {
@@ -129,11 +147,12 @@ export default class AgentsBoard extends View {
     argusAccountsInit(this, cx);
     cx.spawn(async (cx) => {
       await cx.sleep(0);
+      if (this.modSwitch.off) return;
       tick();
       this.startReads(cx);
     });
     cx.timer.every(TICK, (cx) => {
-      if (this.closed) return;
+      if (this.closed || this.modSwitch.off) return;
       tick();
       this.startReads(cx);
     });
@@ -143,13 +162,19 @@ export default class AgentsBoard extends View {
   /** Gives the read lock back when this copy goes, so another copy can read at once. */
   async close() {
     this.closed = true;
+    this.modSwitch.stop();
+    this.releaseLock();
+  }
+
+  /** Gives the read lock back when this copy holds it. */
+  releaseLock() {
     if (!holdsLock(shared(LOCK_KEY), this.owner, Date.now())) return;
     setShared(LOCK_KEY, releasedLock(this.owner));
   }
 
   /** Starts a read in a task. */
   startReads(cx) {
-    if (this.closed) return;
+    if (this.closed || this.modSwitch.off) return;
     cx.spawn(async (cx) => {
       await cx.sleep(0);
       await this.reads(cx);
@@ -162,7 +187,7 @@ export default class AgentsBoard extends View {
    * runs. This copy writes it again only when less than half of its time is left.
    */
   keepLock() {
-    if (this.closed) return false;
+    if (this.closed || this.modSwitch.off) return false;
     const now = Date.now();
     const lock = shared(LOCK_KEY);
     if (!holdsLock(lock, this.owner, now)) {
@@ -329,6 +354,7 @@ export default class AgentsBoard extends View {
   }
 
   render() {
+    if (this.modSwitch.off) return div();
     const t = theme();
     return this.view === "snooze" ? this.renderSnooze(t) : this.renderBoard(t);
   }

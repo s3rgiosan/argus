@@ -205,6 +205,10 @@ In the `Argus` layout: the Pull requests button beside the tab bar.
 
 - Icons: [Lucide](https://lucide.dev) (ISC, `icons/LICENSE-Lucide.txt`).
 
+## Turn it off
+
+Turn the mod off in the Mods tab of Argus settings, or add `"argus-pull-requests"` to `mods.disabled` in `argus.json`. It turns on the same way. The change takes effect at once, with no layout rebuild. Off, the Pull requests button and panel go away, pull request panes draw nothing, and no `gh` or `glab` read starts. A read, check out or removal that runs ends first. Turned on, the board reads when it is due.
+
 ## Install
 
 From the repo root:

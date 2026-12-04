@@ -2,13 +2,15 @@
 // argus layout's panel column, drawn like Herdr's Files and Changes
 // buttons. The layout passes the buttons and the column in props(). The
 // buttons follow the order and show as icons, labels or both as set in
-// `argus.json` in Herdr's app folder.
+// `argus.json` in Herdr's app folder. A mod turned off in `mods.disabled` has
+// no button, and its panel closes.
 
 import { View, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { theme, props, layout, run, appHome, readTextFile, watchFolder, notify, checking } from "herdr";
-import { toolbarSettings } from "./argus-file.js";
-import { isOpen, clickCommands, waitAfter, badFileToast, measuredResize, POLL_MS } from "./toolbar-logic.js";
+import { theme, props, layout, run, appHome, readTextFile, watchFolder, notify, checking, shared, setShared } from "herdr";
+import { modSwitches, toolbarSettings } from "./argus-file.js";
+import { isOpen, clickCommands, waitAfter, badFileToast, measuredResize, hideDisabled, shownButtons, POLL_MS } from "./toolbar-logic.js";
+import { blockResize, createModSwitch } from "./mod-switch.js";
 import { sortButtons } from "./order.js";
 import { tabBarLook } from "./tab-bar.js";
 
@@ -23,11 +25,27 @@ export default class Toolbar extends View {
     this.text = undefined;
     this.warned = undefined;
     this.failed = false;
+    // The turned-off mods: their buttons hide, and their open panel closes.
+    this.modSwitch = createModSwitch(TOOLBAR_ID, { appHome, readTextFile, watchFolder, shared, setShared, checking });
     if (checking()) return;
+    this.modSwitch.follow(cx, { list: (_cx, disabled) => this.hideOff(disabled) });
     cx.spawn(async (cx) => {
       await cx.sleep(0);
       await this.follow(cx);
     });
+  }
+
+  close() {
+    this.modSwitch.stop();
+  }
+
+  /** Hides the panel column when it shows a turned-off mod, and empties the block when no button is left. */
+  hideOff(disabled) {
+    const { panel, stack, buttons } = props() ?? {};
+    for (const [name, args] of hideDisabled(layout(), { panel, stack }, disabled)) run(name, args);
+    if (shownButtons(buttons, disabled).length > 0) return;
+    const px = blockResize(layout(), TOOLBAR_ID, 0);
+    if (px !== null) run("layout.resize", { id: TOOLBAR_ID, px });
   }
 
   /**
@@ -79,7 +97,8 @@ export default class Toolbar extends View {
     this.failed = false;
     if (text === this.text) return;
     this.text = text;
-    const { order, display, error } = toolbarSettings(text);
+    const { order, display } = toolbarSettings(text);
+    const error = toolbarSettings(text).error ?? modSwitches(text).error;
     this.order = order;
     this.display = display;
     if (error === null) {
@@ -139,7 +158,7 @@ export default class Toolbar extends View {
       .items_center()
       .when(look.row !== null, (el) => el.h(look.row))
       .on_size_change((size) => this.fit(size.width))
-      .children(sortButtons(buttons, this.order).map(button));
+      .children(sortButtons(shownButtons(buttons, this.modSwitch.disabled), this.order).map(button));
     return h_flex()
       .size_full()
       .min_w(0)

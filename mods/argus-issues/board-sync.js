@@ -37,8 +37,9 @@ export const LOCK_RETRY_MS = 1_000;
  * @param {{probeNew(folders: string[], retryMs: number): Promise<unknown[]>}} options.forge The mod's forge runner.
  * @param {(board: B) => number} [options.fetchedAt] When the board counts as read; `readAt` by default.
  * @param {(next: B, current: B, startedAt: number) => B} [options.merge] What a read writes, given the board in shared state at its end.
+ * @param {() => boolean} [options.paused] True while the mod is turned off: no read and no folder probe starts.
  */
-export function createBoardSync({ boardKey, lockKey, owner, mod, failure, shared, setShared, checking, readBoard, read, intervalMs, folders, forge, fetchedAt = (board) => board.readAt, merge = (next) => next }) {
+export function createBoardSync({ boardKey, lockKey, owner, mod, failure, shared, setShared, checking, readBoard, read, intervalMs, folders, forge, fetchedAt = (board) => board.readAt, merge = (next) => next, paused = () => false }) {
   const gate = createGate();
   let force = false;
   // The project keys that caused a forced read, or null when the force has no key list.
@@ -79,7 +80,7 @@ export function createBoardSync({ boardKey, lockKey, owner, mod, failure, shared
    * forced) and no other copy holds the lock. A read that throws leaves one note on the board.
    */
   async function sync(cx) {
-    if (checking() || !gate.start()) return;
+    if (checking() || paused() || !gate.start()) return;
     let didRead = false;
     try {
       // Another copy may have read the project that asked for this force.
@@ -129,7 +130,7 @@ export function createBoardSync({ boardKey, lockKey, owner, mod, failure, shared
    * space stops waiting on it. A folder whose probe could not run waits one interval.
    */
   function watchFolders(cx) {
-    if (probing) return;
+    if (probing || paused()) return;
     const known = new Set(readBoard().folders);
     const unseen = folders().filter((folder) => !known.has(folder));
     if (unseen.length === 0) return;

@@ -3,10 +3,8 @@
 
 import { ORDER_ERROR, DISPLAY_ERROR } from "./argus-file.js";
 
-/** How long to wait for a burst of changes to end before reading the file. */
-export const SETTLE_MS = 300;
-/** How long to wait between reads when the folder watch is not available. */
-export const POLL_MS = 5000;
+export { POLL_MS, SETTLE_MS, touchesFile, waitAfter } from "./mod-switch.js";
+
 /** The toolbar's padding to the right of its buttons. */
 const BAR_PAD = 10;
 
@@ -41,49 +39,15 @@ export function clickCommands(tree, ids, target) {
 }
 
 /**
- * Whether a batch from `watchFolder` calls for reading `file` in `dir`: it
- * names the file or the folder itself, or it is empty (the watch was given up).
- *
- * @param {string[]} paths
- * @param {string} dir
- * @param {string} file
- */
-export function touchesFile(paths, dir, file) {
-  if (paths.length === 0) return true;
-  const root = dir.replace(/\/+$/, "");
-  return paths.some((path) => {
-    const clean = path.replace(/\/+$/, "");
-    return clean === root || clean === `${root}/${file}`;
-  });
-}
-
-/**
- * How long to wait after a batch from `watchFolder` before the next watch
- * starts: a burst of changes to `file` settles first, an empty batch (the
- * watch was given up) waits for the poll, and a batch about other files does
- * not wait. The file is read when each new watch starts, so a save made during
- * the wait is never missed.
- *
- * @param {string[]} paths
- * @param {string} dir
- * @param {string} file
- * @returns {number} Milliseconds.
- */
-export function waitAfter(paths, dir, file) {
-  if (paths.length === 0) return POLL_MS;
-  return touchesFile(paths, dir, file) ? SETTLE_MS : 0;
-}
-
-/**
- * The toast for a settings `error` from `toolbarSettings`. An invalid
- * `order` or `display` alone leaves the other setting as written; any other
- * error means the whole file uses the defaults.
+ * The toast for a settings `error` from `toolbarSettings` or `modSwitches`. An
+ * invalid `order`, `display` or `mods` value alone leaves the other settings as
+ * written; any other error means the whole file uses the defaults.
  *
  * @param {string} error
  * @returns {{ title: string, body: string, level: "warning" }}
  */
 export function badFileToast(error) {
-  const partial = error === ORDER_ERROR || error === DISPLAY_ERROR;
+  const partial = error === ORDER_ERROR || error === DISPLAY_ERROR || error.startsWith("mods");
   return {
     title: partial ? "argus.json has invalid settings; using defaults for them" : "argus.json could not be read; using the default settings",
     body: error,
@@ -118,4 +82,28 @@ export function measuredResize(tree, id, measured) {
   if (!node) return null;
   const px = Math.ceil(measured) + BAR_PAD;
   return node.size?.px === px ? null : px;
+}
+
+/**
+ * The buttons of the mods that are on.
+ *
+ * @param {{ id: string }[] | undefined} buttons
+ * @param {string[]} disabled The turned-off mods.
+ */
+export function shownButtons(buttons, disabled) {
+  return (buttons ?? []).filter((button) => !disabled.includes(button.id));
+}
+
+/**
+ * The app commands that hide the panel column when it shows a mod that is now off.
+ *
+ * @param {object} tree The shown layout, from `layout()`.
+ * @param {{ panel: string, stack: string }} ids
+ * @param {string[]} disabled
+ * @returns {[string, Record<string, unknown>][]}
+ */
+export function hideDisabled(tree, ids, disabled) {
+  const active = find(tree, ids.stack)?.active;
+  if (typeof active !== "string" || !disabled.includes(active) || !isOpen(tree, ids, active)) return [];
+  return [["layout.hide", { id: ids.panel }]];
 }

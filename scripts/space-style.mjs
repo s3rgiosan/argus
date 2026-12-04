@@ -16,6 +16,9 @@ export const STYLE_FILES = {
   "space-emoji.js": "lib/space-emoji.js",
   "space-clear.js": "lib/space-clear.js",
   "values.js": "lib/values.js",
+  "mod-switch.js": "lib/mod-switch.js",
+  "argus-file.js": "lib/argus-file.js",
+  "paths.js": "lib/paths.js",
 };
 
 const HERDR_IMPORT = /^import \{[^}]*\} from "herdr";$/;
@@ -100,7 +103,8 @@ export function addStyleMenu(source) {
   if (at.color < at.spaceId) throw new StyleError("the Color item is not in the space menu");
   const out = [];
   lines.forEach((line, i) => {
-    if (i === at.color) out.push(`${indentOf(line)}argusStyleItem(id),`);
+    // Herdr's own item goes along, so the menu shows it while argus-space-style is off.
+    if (i === at.color) out.push(`${indentOf(line)}argusStyleItem(id, ${COLOR_ITEM.slice(0, -1)}),`);
     else out.push(line);
     if (i === at.herdrImport) out.push('import { argusStyleItem } from "./space-style-view.js";');
   });

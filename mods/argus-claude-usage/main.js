@@ -4,7 +4,7 @@
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { exec, home, appHome, readTextFile, checking, theme, shared, setShared, props, closeOverlay, notify } from "herdr";
+import { exec, home, appHome, readTextFile, checking, theme, shared, setShared, props, closeOverlay, notify, watchFolder } from "herdr";
 import { randomUUID } from "crypto";
 import { USAGE_SETTINGS_KEY, discover, visibleProfiles } from "./accounts.js";
 import { expandHome, tildePath } from "./paths.js";
@@ -19,6 +19,7 @@ import { accountTitle } from "./title.js";
 import { dueAlerts } from "./alerts.js";
 import { frame, header, subHeader, iconButton, fieldLabel, row, scrollArea, field, button, footer, sectionTitle, note, errorLine, meter, toggle, commandField, intervalPicker } from "./ui.js";
 import { probeIcons, iconResolver } from "./icons.js";
+import { createModSwitch, offToast } from "./mod-switch.js";
 
 const FOLDED_KEY = "argus-claude-usage.folded";
 const DATA_KEY = "argus-claude-usage.data";
@@ -37,7 +38,8 @@ const ICON = (name) => `mods/${MOD}/icons/${name}.svg`;
  * Every open copy (a pane, a popup) draws the usage kept in `shared`. The
  * copy that wins the lock in `shared` runs Claude Code, writes the results
  * there, and posts the limit toasts, so at most one
- * `claude` process runs.
+ * `claude` process runs. Turned off in `argus.json`, a copy draws nothing and
+ * fetches nothing, and a popup closes.
  */
 export default class ClaudeUsage extends View {
   init(_props, cx) {
@@ -58,7 +60,10 @@ export default class ClaudeUsage extends View {
 
     // The icons Herdr ships that this panel can load; the panel's own copies show until the probe ends.
     this.found = new Set();
+    this.modSwitch = createModSwitch(MOD, { appHome, readTextFile, watchFolder, shared, setShared, checking });
+    this.modSwitch.follow(cx, { off: (cx, off) => this.turned(off, cx) });
     if (checking()) return;
+    if (this.modSwitch.off) this.closeOff();
     moveOldKeys();
     // A quit during a fetch leaves the mark behind; no live lock means nobody is fetching.
     if (staleFetching(readData(), shared(LOCK_KEY), Date.now())) writeData({ fetching: null });
@@ -78,7 +83,22 @@ export default class ClaudeUsage extends View {
 
   /** Gives the lock back when this copy goes, so another copy can fetch at once. */
   async close() {
+    this.modSwitch.stop();
     this.releaseLock();
+  }
+
+  /** The mod turned off or on in `argus.json`. Off: the fetch stops after the account it reads now, and a popup closes. On: it syncs. */
+  turned(off, cx) {
+    if (off) this.closeOff();
+    else this.startSync(cx);
+  }
+
+  /** Closes a popup of the turned-off mod, with a toast that says so. A pane stays and draws nothing. */
+  closeOff() {
+    const overlay = props()?.overlay;
+    if (!overlay) return;
+    notify(offToast("Claude usage"));
+    closeOverlay(overlay);
   }
 
   /** Clears the account in progress and frees the lock, when this copy holds it. */
@@ -90,6 +110,7 @@ export default class ClaudeUsage extends View {
 
   /** Starts a sync in a task. */
   startSync(cx) {
+    if (this.modSwitch.off) return;
     cx.spawn(async (cx) => {
       await cx.sleep(0);
       await this.sync(cx);
@@ -140,7 +161,7 @@ export default class ClaudeUsage extends View {
 
       for (const profile of visibleProfiles(profiles, settings.hidden, home())) {
         const checkedAt = Date.now();
-        if (!holdsLock(shared(LOCK_KEY), this.owner, checkedAt)) return;
+        if (this.modSwitch.off || !holdsLock(shared(LOCK_KEY), this.owner, checkedAt)) return;
         if (lockNeedsRenewal(shared(LOCK_KEY), this.owner, checkedAt)) setShared(LOCK_KEY, takeLock(this.owner, checkedAt));
         writeData({ fetching: profile.folder });
 
@@ -172,6 +193,7 @@ export default class ClaudeUsage extends View {
   }
 
   render() {
+    if (this.modSwitch.off) return div();
     const t = theme();
     return this.view === "settings" ? this.renderSettings(t) : this.renderUsagePanel(t);
   }
