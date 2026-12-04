@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.22.0] - 2026-12-04
+
 ### Changed
 
 - `lib/ui.js` has `textLink`, a small accent text link for a row. The checks "Show" and "Hide" link, the merged worktrees "Review" link and the worktree "Change" link in `argus-pull-requests` use it.
@@ -533,7 +535,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `scripts/install.sh` copies the mods into Herdr's mods folder.
 - `lib/ui.js` holds shared building blocks in the sizes of Herdr's own panels, and `argus-claude-usage` uses Lucide icons.
 
-[Unreleased]: https://github.com/s3rgiosan/argus/compare/1.21.0...HEAD
+[Unreleased]: https://github.com/s3rgiosan/argus/compare/1.22.0...HEAD
+[1.22.0]: https://github.com/s3rgiosan/argus/compare/1.21.0...1.22.0
 [1.21.0]: https://github.com/s3rgiosan/argus/compare/1.20.1...1.21.0
 [1.20.1]: https://github.com/s3rgiosan/argus/compare/1.20.0...1.20.1
 [1.20.0]: https://github.com/s3rgiosan/argus/compare/1.19.0...1.20.0
