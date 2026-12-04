@@ -21,6 +21,9 @@ export const GLAB_MISSING = "glab not found. Install GitLab CLI, or set the glab
 /** How many items every list, search and query asks for. */
 export const LIST_LIMIT = 100;
 
+/** The timeout of one quick git call, in ms. */
+export const GIT_TIMEOUT = 15_000;
+
 /** The signed-in GitLab user's username. */
 export const GL_USERNAME_QUERY = "query { currentUser { username } }";
 
@@ -287,6 +290,6 @@ export function parseGhDefaultBranch(stdout) {
  * @returns {string|null}
  */
 export function parseGlDefaultBranch(text) {
-  const name = JSON.parse(text)?.data?.project?.repository?.rootRef;
+  const name = glReply(text).project?.repository?.rootRef;
   return typeof name === "string" && name !== "" ? name : null;
 }

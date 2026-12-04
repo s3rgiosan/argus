@@ -57,11 +57,11 @@ export function argusProgram(view, agent) {
 /** Reads argus.json, then the account of each new Claude Code process. True when something changed. */
 async function refresh(view) {
   let changed = false;
-  let text = null;
+  let text = view.argusText;
   try {
     text = await readTextFile(`${appHome()}/argus.json`);
   } catch {
-    text = null;
+    // A failed read keeps the accounts of the last good read.
   }
   if (text !== view.argusText) {
     view.argusText = text;

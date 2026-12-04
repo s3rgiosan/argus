@@ -24,3 +24,9 @@ test("tildePath shows the home folder as ~", () => {
   assert.equal(tildePath("/home/u/site", ""), "/home/u/site");
   assert.equal(tildePath("/home/u/site", "/home/u/"), "~/site");
 });
+
+test("expandHome leaves a ~ path as it is when there is no home folder", () => {
+  assert.equal(expandHome("~/x", ""), "~/x");
+  assert.equal(expandHome("~", ""), "~");
+  assert.equal(expandHome("~/x/", undefined), "~/x");
+});

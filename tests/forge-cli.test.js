@@ -106,6 +106,8 @@ test("the default branch is read from the forge", () => {
   assert.equal(parseGlDefaultBranch(JSON.stringify({ data: { project: { repository: { rootRef: "main" } } } })), "main");
   assert.equal(parseGlDefaultBranch(JSON.stringify({ data: { project: { repository: null } } })), null);
   assert.equal(parseGlDefaultBranch(JSON.stringify({ data: { project: null } })), null);
+  assert.throws(() => parseGlDefaultBranch(JSON.stringify({ errors: [{ message: "denied" }] })), /denied/);
+  assert.throws(() => parseGlDefaultBranch("not json"));
 });
 
 

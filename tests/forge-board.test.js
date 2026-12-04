@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { glabLoginNote } from "../lib/forge-cli.js";
 import {
   CONVERSATION_ORDERS,
   clearsFilter,
@@ -210,6 +211,9 @@ test("noteIsFor matches gh notes to GitHub and glab notes to their host", () => 
   assert.equal(noteIsFor("glab (gitlab.example.com): 401", github), false);
   assert.equal(noteIsFor("glab (gitlab.example.com): 401", gitlab), true);
   assert.equal(noteIsFor("glab (gitlab.com): 401", gitlab), false);
+  assert.equal(noteIsFor(glabLoginNote("gitlab.example.com"), gitlab), true);
+  assert.equal(noteIsFor(glabLoginNote("gitlab.example.com"), github), false);
+  assert.equal(noteIsFor(glabLoginNote("gitlab.com"), gitlab), false);
   assert.equal(noteIsFor("glab not found. Install GitLab CLI, or set the glab command in Settings.", gitlab), true);
 });
 

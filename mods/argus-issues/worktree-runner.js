@@ -4,7 +4,7 @@
 // remote branch or for an issue and opens its space. Herdr's functions come in
 // as parameters, so Node can test the runner.
 
-import { GL_DEFAULT_BRANCH_QUERY, ghDefaultBranchArgs, glabArgs, parseGhDefaultBranch, parseGlDefaultBranch } from "./forge-cli.js";
+import { GIT_TIMEOUT, GL_DEFAULT_BRANCH_QUERY, ghDefaultBranchArgs, glabArgs, parseGhDefaultBranch, parseGlDefaultBranch } from "./forge-cli.js";
 import {
   aheadBehind,
   branchNameError,
@@ -29,8 +29,7 @@ import {
   worktreeRoot,
 } from "./worktree.js";
 
-/** The timeout of one quick git call, in ms. */
-export const GIT_TIMEOUT = 15_000;
+export { GIT_TIMEOUT };
 
 /** The timeout of a git call that may fetch or write many files, in ms. Herdr's cap. */
 export const GIT_LONG_TIMEOUT = 600_000;
