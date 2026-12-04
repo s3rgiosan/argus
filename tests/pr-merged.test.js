@@ -32,7 +32,7 @@ test("parseGhMerged keeps valid entries, newest merge first, and drops forks", (
     { number: 9, headSha: B, mergedAt: "2026-11-12T00:00:00Z", base: "dev" },
     { number: 8, headSha: A, mergedAt: "2026-11-10T00:00:00Z", base: "main" },
   ]);
-  assert.deepEqual(parseGhMerged("{}"), []);
+  assert.throws(() => parseGhMerged("{}"), /gh/);
 });
 
 test("parseGhPrState gives a merged pull request only", () => {

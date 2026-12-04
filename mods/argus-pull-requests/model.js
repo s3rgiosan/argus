@@ -680,8 +680,8 @@ export function byMergedAt(a, b) {
  * @returns {Merged[]}
  */
 export function parseGhMerged(text) {
-  const raw = JSON.parse(text);
-  if (!Array.isArray(raw)) return [];
+  const raw = parseJson(text, "gh");
+  if (!Array.isArray(raw)) throw unexpected("gh");
   return raw
     .filter((entry) => isObject(entry) && entry.isCrossRepository !== true)
     .map((entry) => mergedEntry(entry.number, entry.headRefOid, entry.mergedAt, entry.baseRefName))
@@ -793,8 +793,8 @@ function mergedHead(number, branch, headSha, base) {
  * @returns {MergedHead[]}
  */
 export function parseGhMergedList(text) {
-  const raw = JSON.parse(text);
-  if (!Array.isArray(raw)) return [];
+  const raw = parseJson(text, "gh");
+  if (!Array.isArray(raw)) throw unexpected("gh");
   return raw
     .filter((entry) => isObject(entry) && entry.isCrossRepository !== true)
     .map((entry) => mergedHead(entry.number, entry.headRefName, entry.headRefOid, entry.baseRefName))

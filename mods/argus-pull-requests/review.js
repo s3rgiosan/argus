@@ -2,6 +2,7 @@
 // the review runs on the board, and their removal.
 
 import { expandHome } from "./paths.js";
+import { compareNames } from "./follow.js";
 import { parseWorktrees, titleSlug, worktreePath } from "./worktree.js";
 import { fetchRef } from "./forge.js";
 import { CLI_TIMEOUT } from "./forge-runner.js";
@@ -53,18 +54,21 @@ export function branchRefusal(branch, number) {
 /**
  * The worktree of a review: a new branch at the head commit of the pull request, in the
  * worktree folder of the repo (`<owner>/<name>` of the forge repo, when given), named after the branch.
- * `fetch` gets the head from origin by its explicit ref, and `fetched` prints the commit it got.
+ * `fetch` gets the head from origin by its explicit ref into a ref of its own, `fetched` prints the
+ * commit it got and `drop` deletes that ref, so no other fetch in the clone can change the result.
  * @param {{localPath: string, root: string, branch: string, repo?: string|null, provider: Provider, number: number, headSha: string}} input
- * @returns {{path: string, cwd: string, check: string[], fetch: string[], fetched: string[], add: string[]}}
+ * @returns {{path: string, cwd: string, check: string[], fetch: string[], fetched: string[], drop: string[], add: string[]}}
  */
 export function reviewPlan({ localPath, root, branch, repo = null, provider, number, headSha }) {
   const path = worktreePath(root, localPath, branch, repo);
+  const temp = `refs/argus/fetch/${branch}`;
   return {
     path,
     cwd: localPath,
     check: ["check-ref-format", "--branch", branch],
-    fetch: ["fetch", "--no-tags", "origin", fetchRef(provider, number)],
-    fetched: ["rev-parse", "FETCH_HEAD"],
+    fetch: ["fetch", "--no-tags", "origin", `+${fetchRef(provider, number)}:${temp}`],
+    fetched: ["rev-parse", "--verify", "--quiet", temp],
+    drop: ["update-ref", "-d", temp],
     add: ["worktree", "add", "-b", branch, path, headSha],
   };
 }
@@ -72,7 +76,7 @@ export function reviewPlan({ localPath, root, branch, repo = null, provider, num
 /**
  * The reason a review cannot start when the fetched head is not the head commit that the
  * pull request was read at, or null.
- * @param {string} stdout `git rev-parse FETCH_HEAD` output.
+ * @param {string} stdout `git rev-parse` output of the fetched ref.
  * @param {string} headSha
  * @returns {string|null}
  */
@@ -371,7 +375,7 @@ export function reviewRuns(listings, now) {
       (runs[key] ??= []).push({ path: worktree.path, branch: worktree.branch, locked: worktree.locked, prunable: worktree.prunable, seenAt: now });
     }
   }
-  for (const list of Object.values(runs)) list.sort((a, b) => (a.branch < b.branch ? -1 : a.branch > b.branch ? 1 : 0));
+  for (const list of Object.values(runs)) list.sort((a, b) => compareNames(a.branch, b.branch));
   return runs;
 }
 

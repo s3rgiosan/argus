@@ -33,7 +33,7 @@ import { readForge, saveForge } from "./forge-settings.js";
 import { profileIO } from "./profile-io.js";
 import { checkLayout, conversationItems, ghMergeMethods, glMergeMethods, mergeAllowed, mergeMenuNote, openByDefault, sectionOpen, sectionSummaries, shownOrder, verdictOf } from "./detail.js";
 import { prPane } from "./detail-view.js";
-import { frame, header, subHeader, badge, iconButton, dropdownButton, readAgeRow, fieldLabel, hint, errorLine, row as listRow, scrollArea, field, textBox, footer, sectionTitle, note, button, segmented, menuRow, MENU_PAD, forgeCommandFields, intervalPicker, menuPopup, twoLineRow } from "./ui.js";
+import { frame, header, subHeader, badge, iconButton, dropdownButton, readAgeRow, fieldLabel, hint, errorLine, row as listRow, scrollArea, field, textBox, footer, sectionTitle, note, button, segmented, menuRow, MENU_PAD, forgeCommandFields, intervalPicker, menuPopup, twoLineRow, textLink } from "./ui.js";
 import { probeIcons, iconResolver } from "./icons.js";
 import { createFilterWatch, FILTER_TICK } from "./filter-watch.js";
 import { menuKey, menuHeight, startAt } from "./menu.js";
@@ -609,20 +609,11 @@ export default class PullRequests extends View {
     return listRow(t, "merged-worktrees", { hover: false })
       .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.muted).child(text))
       .child(
-        div()
-          .id("merged-review")
-          .flex_none()
-          .text_size(12)
-          .text_color(t.accent)
-          .cursor_pointer()
-          .hover((s) => s.text_color(t.foreground))
-          .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-          .on_click((_e, cx) => {
-            // An old list may say none; the board counted some, so the view reads again.
-            this.cleanup = freshForReview(this.cleanup);
-            this.openCleanup(cx);
-          })
-          .child("Review"),
+        textLink(t, "merged-review", "Review", (_e, cx) => {
+          // An old list may say none; the board counted some, so the view reads again.
+          this.cleanup = freshForReview(this.cleanup);
+          this.openCleanup(cx);
+        }),
       );
   }
 
@@ -808,6 +799,7 @@ export default class PullRequests extends View {
     const fetched = await exec("git", plan.fetch, { cwd: plan.cwd, timeout: GIT_LONG_TIMEOUT });
     if (fetched.code !== 0) return gitError(fetched);
     const head = await exec("git", plan.fetched, { cwd: plan.cwd, timeout: GIT_TIMEOUT });
+    await exec("git", plan.drop, { cwd: plan.cwd, timeout: GIT_TIMEOUT });
     if (head.code !== 0) return gitError(head);
     const moved = fetchedRefusal(head.stdout, detail.headSha);
     if (moved !== null) return moved;
@@ -828,7 +820,7 @@ export default class PullRequests extends View {
     // The pane shares the outcome of this dialog's request. A success closes the dialog after this
     // render; an error shows in it.
     const outcome = this.review?.startId ? resultFor(shared(REVIEW_RESULT_KEY), this.review.startId) : null;
-    if (outcome?.state === "done" && this.review.handled !== this.review.startId) {
+    if (!checking() && outcome?.state === "done" && this.review.handled !== this.review.startId) {
       const id = this.review.startId;
       this.review = { ...this.review, handled: id, starting: outcome.error !== null ? false : this.review.starting, error: outcome.error };
       cx.spawn(async (cx) => {
@@ -1537,19 +1529,10 @@ export default class PullRequests extends View {
         );
         top.push(v_flex().id("worktree-repos").max_h(196).overflow_y_scroll().children(choices));
       } else {
-        const change = div()
-          .id("worktree-change")
-          .flex_none()
-          .text_size(12)
-          .text_color(t.accent)
-          .cursor_pointer()
-          .hover((s) => s.text_color(t.foreground))
-          .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-          .on_click((_e, cx) => {
-            state.picking = true;
-            cx.notify();
-          })
-          .child("Change");
+        const change = textLink(t, "worktree-change", "Change", (_e, cx) => {
+          state.picking = true;
+          cx.notify();
+        });
         top.push(
           listRow(t, "worktree-repo", { hover: false })
             .child(div().flex_1().min_w(0).truncate().child(project.repo))
@@ -1854,6 +1837,7 @@ export default class PullRequests extends View {
         const peeked = await git(plan.peek);
         if (peeked.code !== 0) return gitError(peeked);
         const counted = await git(plan.ahead);
+        await git(plan.drop);
         if (counted.code !== 0) return gitError(counted);
         const ahead = aheadCount(counted.stdout);
         if (ahead === null) return "git: could not count the commits of the local branch";

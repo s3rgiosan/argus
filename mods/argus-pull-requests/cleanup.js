@@ -4,6 +4,7 @@
 import { branchDelete, linkedWorktrees, reviewNumber } from "./review.js";
 import { parseWorktrees, spaceFor } from "./worktree.js";
 import { byMergedAt } from "./model.js";
+import { compareNames } from "./follow.js";
 
 /** @typedef {{number: number, headSha: string, mergedAt: string|null, base: string|null}} Merged */
 /** @typedef {{path: string, branch: string, head: string|null, locked: boolean, prunable: boolean, review: number|null}} Worktree */
@@ -186,7 +187,7 @@ export function rowsFor({ worktrees, merged, reviewMerged, dirty, inSpace, openB
     const files = Object.hasOwn(ignored, worktree.path) ? ignored[worktree.path] : [];
     rows.push({ path: worktree.path, branch: worktree.branch, number: pull.number, mergedAt: pull.mergedAt, headSha: pull.headSha, review, reason, ignored: files, prunable: worktree.prunable });
   }
-  return rows.sort((a, b) => (a.branch < b.branch ? -1 : a.branch > b.branch ? 1 : 0));
+  return rows.sort((a, b) => compareNames(a.branch, b.branch));
 }
 
 /**

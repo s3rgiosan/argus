@@ -29,7 +29,7 @@ test("parseGhMergedList drops forks and invalid entries", () => {
     { number: 0, headRefName: "feat/d", headRefOid: A, mergedAt: "2026-11-11T00:00:00Z", baseRefName: "main", isCrossRepository: false },
   ]);
   assert.deepEqual(parseGhMergedList(text), [{ number: 1, branch: "feat/a", headSha: A, base: "main" }]);
-  assert.deepEqual(parseGhMergedList("{}"), []);
+  assert.throws(() => parseGhMergedList("{}"), /gh/);
 });
 
 test("parseGlMergedList drops merge requests from another project and invalid entries", () => {
