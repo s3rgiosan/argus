@@ -257,6 +257,35 @@ test("createModSwitch: a file that is blank for a moment keeps the list; one tha
   sw.stop();
 });
 
+test("createModSwitch: a blank read, the same text, then one more blank read keep the list", async () => {
+  const host = fakeHost('{"mods":{"disabled":["argus-tsk"]}}', undefined);
+  const read = host.readTextFile;
+  host.readTextFile = async (path) => {
+    const now = await read(path);
+    if (host.blankOnce) {
+      host.blankOnce = false;
+      return "";
+    }
+    return now;
+  };
+  const sw = createModSwitch("argus-tsk", host);
+  const calls = [];
+  sw.follow(fakeCx(), { off: (_cx, off) => calls.push(off) });
+  await settle();
+  assert.deepEqual(calls, [true]);
+
+  // The full file, a blank file, the same full file, then a blank file again.
+  for (let i = 0; i < 2; i++) {
+    host.blankOnce = true;
+    host.watches.at(-1).settle([FILE]);
+    await settle();
+    await settle();
+    assert.equal(sw.off, true, `round ${i + 1}`);
+  }
+  assert.deepEqual(calls, [true]);
+  sw.stop();
+});
+
 test("createModSwitch: a missing file at the start turns every mod on after the second read", async () => {
   const host = fakeHost(null, ["argus-tsk"]);
   const sw = createModSwitch("argus-tsk", host);

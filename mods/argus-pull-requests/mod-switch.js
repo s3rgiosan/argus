@@ -202,8 +202,10 @@ export function createModSwitch(name, host) {
     } catch {
       return false;
     }
-    if (stopped || now === text) return false;
+    if (stopped) return false;
     const blank = now === null || now.trim() === "";
+    if (!blank) missing = false;
+    if (now === text) return false;
     if (blank && !missing) {
       missing = true;
       return true;
