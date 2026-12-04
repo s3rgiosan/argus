@@ -3,17 +3,20 @@
 // Django runserver). A row starts the script in a `watch: …` pane below the
 // focused terminal, stops it, restarts it, shows a health dot and opens the local
 // URL the server printed. Opened as an overlay ("Open dev URL…" in the palette),
-// it lists the URLs of every running `watch: …` pane.
+// it lists the URLs of every running `watch: …` pane. Turned off in `argus.json`,
+// the block takes no height and reads nothing, and the overlay closes.
 
 import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { appHome, checking, closeOverlay, exec, focused, hc, home, layout, notify, panes, props, readTextFile, run, setShared, shared, spaces, theme, window } from "herdr";
+import { appHome, checking, closeOverlay, exec, focused, hc, home, layout, notify, panes, props, readTextFile, run, setShared, shared, spaces, theme, watchFolder, window } from "herdr";
 import { followFolder } from "./follow.js";
+import { createModSwitch, offToast } from "./mod-switch.js";
 import { openInBrowser } from "./pane.js";
 import { iconResolver, probeIcons } from "./icons.js";
 import { baseLabel, findProject, findUrl, healthOf, isWatchPane, labelEntries, mergeUrls, ownsPane, portTarget, rowsHeight, shellIdle, shellQuote, sidebarNarrow, stripAnsi, parseJson, withTimeout, isTimeout, pendingState, PENDING_MS } from "./dev.js";
 
 const MOD = "argus-dev-servers";
+const TITLE = "Dev servers";
 /** The layout block this view sizes; `scripts/build-layout.mjs` places it. */
 const BLOCK = "argus-dev-servers";
 const FOLLOW_MS = 1000;
@@ -53,7 +56,12 @@ export default class DevServers extends View {
   init(_props, cx) {
     this.icon = iconResolver(MOD, new Set());
     this.overlay = props()?.overlay ?? null;
-    if (this.overlay) return this.initOverlay(cx);
+    this.modSwitch = createModSwitch(MOD, { appHome, readTextFile, watchFolder, shared, setShared, checking });
+    this.modSwitch.follow(cx, { off: (cx, off) => this.turned(off, cx) });
+    if (this.overlay) {
+      if (this.modSwitch.off && !checking()) return this.closeOff();
+      return this.initOverlay(cx);
+    }
 
     this.folder = undefined;
     this.proj = null; // { dir, entries: [{ tool, name, command, label }] }
@@ -76,13 +84,36 @@ export default class DevServers extends View {
       if (window()?.visible !== false) this.follow(cx, true);
     });
     cx.timer.every(POLL_MS, (cx) => this.poll(cx));
-    this.follow(cx, true);
+    if (this.modSwitch.off) this.setProject(null, cx);
+    else this.follow(cx, true);
+  }
+
+  close() {
+    this.modSwitch.stop();
+  }
+
+  /** The mod turned off or on in `argus.json`. Off: the block empties to 0 px and the overlay closes. On: it finds the project again. */
+  turned(off, cx) {
+    if (this.overlay) {
+      if (off) this.closeOff();
+      return;
+    }
+    this.seq += 1;
+    if (off) this.setProject(null, cx);
+    else this.follow(cx, true);
+  }
+
+  /** Closes the overlay of a turned-off mod, with a toast that says so. */
+  closeOff() {
+    notify(offToast(TITLE));
+    closeOverlay(this.overlay);
   }
 
   // ---- the sidebar block ----
 
   /** Finds the project of the focused folder: when the folder changes, or always with `force`. */
   follow(cx, force) {
+    if (this.modSwitch.off) return;
     const folder = followFolder(focused(), panes(), spaces());
     if (!force && folder === this.folder) return;
     this.folder = folder;
@@ -100,7 +131,7 @@ export default class DevServers extends View {
       } catch {
         return; // keep what shows
       }
-      if (seq === this.seq) this.setProject(next, cx);
+      if (seq === this.seq && !this.modSwitch.off) this.setProject(next, cx);
     });
   }
 
@@ -145,7 +176,7 @@ export default class DevServers extends View {
 
   /** Reads each running watcher: its URL, an error in its last lines, and whether its port answers. */
   poll(cx) {
-    if (!this.proj || window()?.visible === false) return;
+    if (this.modSwitch.off || !this.proj || window()?.visible === false) return;
     const all = panes();
     for (const id of Object.keys(this.live)) if (!all.some((p) => p.terminal === id)) delete this.live[id];
     let gone = false;
@@ -314,6 +345,7 @@ export default class DevServers extends View {
   }
 
   render(cx) {
+    if (this.modSwitch.off) return div();
     if (this.overlay) return this.renderOverlay();
     const proj = this.proj;
     if (!proj) return div();
