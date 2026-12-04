@@ -100,7 +100,8 @@ Argus reads `~/.config/herdr-app/argus.json`. The install script does not create
 Some things stay while a mod is off:
 
 - The command palette still lists "Claude usage", "Open dev URL…" and "Space color and emoji…", because Herdr reads palette entries from `mod.json`. Picking one shows a toast that says the mod is off.
-- A `caffeinate` run of `argus-stay-awake` ends within 120 seconds.
+- With `argus-stay-awake` off, the display can stay awake for up to 120 seconds more. Herdr gives a mod no way to stop a command it started, so the last `caffeinate` run ends by itself.
+- With `argus-agents` off, the account icons in the agents list and the tab bar stay. They come from `agents.accounts`, so removing that setting drops them.
 - Agents that `argus-jobs` started keep running in their tabs. The Jobs engine moves their steps on when the mod is on again.
 - A read, check out or removal that already runs ends first.
 - The sidebar copy reads the list from shared state. The Settings window and every running Argus mod write it. A hand edit shows in the sidebar once a running mod reads the file, which takes about a second.

@@ -38,7 +38,7 @@ In the `Argus` layout: the Overview button beside the tab bar.
 
 ## Turn it off
 
-Turn the mod off in the Mods tab of Argus settings, or add `"argus-agents"` to `mods.disabled` in `argus.json`. It turns on the same way. The change takes effect at once, with no layout rebuild. Off, the Overview button and panel go away, and the mod reads no terminal screens and no git diffs. Turned on, it reads at once.
+Turn the mod off in the Mods tab of Argus settings, or add `"argus-agents"` to `mods.disabled` in `argus.json`. It turns on the same way. The change takes effect at once, with no layout rebuild. Off, the Overview button and panel go away, and the mod reads no terminal screens and no git diffs. Turned on, it reads at once. The account icons in the agents list and the tab bar stay, because they come from `agents.accounts` in `argus.json`, not from this mod. To drop them, remove `agents.accounts`.
 
 ## Install
 
