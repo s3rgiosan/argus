@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Two Catppuccin themes for Herdr: `catppuccin-macchiato` (dark) and `catppuccin-latte` (light). `install.sh` copies them into Herdr's `themes/` folder, `--prune` removes one that the repo no longer has, and `uninstall.sh` removes them. Their colors come from Catppuccin's palette and its Ghostty, Zed and VS Code ports.
 - A "Folder in pane headers" switch in Settings › Look for the Argus layout. Off, the pane headers leave out the folder and git branch.
 - A "Branch in space rows" switch in Settings › Look for the Argus layout. On, the sidebar shows the repo and git branch after each space's name again. It is off by default, as before.
 

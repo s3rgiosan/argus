@@ -1,6 +1,6 @@
 #!/bin/sh
-# Removes Argus from the Herdr app: every mod folder install.sh made, every copy
-# of a Herdr mod and every layout that build-layout.mjs wrote. When an Argus
+# Removes Argus from the Herdr app: every mod folder and theme install.sh made,
+# every copy of a Herdr mod and every layout that build-layout.mjs wrote. When an Argus
 # layout shows, Herdr switches to its main layout first. argus.json and the
 # mods' saved state stay.
 #
@@ -42,5 +42,18 @@ for file in "$app"/layouts/*.json; do
   rm -f "$file" "$app/layouts/$name.svg"
   echo "removed layouts/$name.json"
 done
+
+# The themes install.sh copied, one file name per line.
+owned="$app/themes/.installed-from-argus"
+if [ -f "$owned" ]; then
+  while IFS= read -r file; do
+    case $file in '' | */*) continue ;; esac
+    if [ -f "$app/themes/$file" ]; then
+      rm -f "$app/themes/$file"
+      echo "removed themes/$file"
+    fi
+  done < "$owned"
+  rm -f "$owned"
+fi
 
 echo "argus.json stays in $app; delete it by hand if you no longer want it."

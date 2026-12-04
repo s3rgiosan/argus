@@ -1,13 +1,14 @@
 #!/bin/sh
 # Installs this repo's mods into the Herdr app: each mods/<name> becomes
-# ~/.config/herdr-app/mods/<name> (or $HERDR_APP_HOME/mods/<name>).
+# ~/.config/herdr-app/mods/<name> (or $HERDR_APP_HOME/mods/<name>). With no mod
+# names, each themes/<name>.json also becomes themes/<name>.json there.
 #
 # Usage: sh scripts/install.sh [--link] [--force] [--no-layout] [--prune] [mod ...]
 #   --link       make a symlink to this repo instead of a copy. Herdr app 0.1.16
 #                does not load a symlinked mod folder, so copy is the default.
-#   --force      replace an existing folder that this script did not make
-#   --no-layout  with no mod names, copy the mods only: no Argus layout build
-#   --prune      remove installed Argus mods that this repo no longer has
+#   --force      replace an existing folder or theme that this script did not make
+#   --no-layout  with no mod names, copy the mods and themes only: no Argus layout build
+#   --prune      remove installed Argus mods and themes that this repo no longer has
 #   mod          names under mods/ (default: all)
 #
 # It first checks the Herdr version with node (when node is found). With no mod
@@ -36,14 +37,16 @@ while [ $# -gt 0 ]; do
 done
 
 layout=
-if [ $# -eq 0 ] && [ -z "$no_layout" ]; then
-  layout=1
+all=
+if [ $# -eq 0 ]; then
+  all=1
+  [ -n "$no_layout" ] || layout=1
 fi
 
 if command -v node >/dev/null 2>&1; then
   node "$repo/scripts/herdr-version.mjs" || exit 1
 elif [ -n "$layout" ]; then
-  echo "install.sh: node is needed to build the Argus layout; install Node.js, or add --no-layout to copy the mods only" >&2
+  echo "install.sh: node is needed to build the Argus layout; install Node.js, or add --no-layout to copy the mods and themes only" >&2
   exit 1
 fi
 
@@ -168,7 +171,52 @@ for name in "$@"; do
   fi
 done
 
+# The themes this script copied, one file name per line. A theme file that is
+# not listed and differs from the repo's was made by someone else.
+themes="${target%/*}/themes"
+owned="$themes/.installed-from-argus"
+
+# Says whether the theme file $1 is listed in $owned.
+owns_theme() {
+  [ -f "$owned" ] && grep -qxF "$1" "$owned"
+}
+
+if [ -n "$all" ]; then
+  for src in "$repo"/themes/*.json; do
+    [ -f "$src" ] || continue
+    file=$(basename "$src")
+    dest="$themes/$file"
+    mkdir -p "$themes"
+    if [ -e "$dest" ] && [ -z "$force" ] && ! owns_theme "$file" && ! cmp -s "$src" "$dest"; then
+      echo "install.sh: kept $dest: it was not installed by this script; use --force to replace it" >&2
+      continue
+    fi
+    # Write beside the theme first, so Herdr never reads a half file.
+    new=$(mktemp "$themes/.argus-theme.XXXXXX") || exit 1
+    if ! cp "$src" "$new" || ! chmod "$(printf '%o' $((0666 & ~0$(umask))))" "$new" || ! mv "$new" "$dest"; then
+      rm -f "$new"
+      echo "install.sh: could not install themes/$file; it is unchanged" >&2
+      exit 1
+    fi
+    owns_theme "$file" || echo "$file" >> "$owned"
+    echo "copied themes/$file -> $dest"
+  done
+fi
+
 if [ -n "$prune" ]; then
+  if [ -f "$owned" ]; then
+    kept=$(mktemp "$themes/.argus-theme.XXXXXX") || exit 1
+    while IFS= read -r file; do
+      case $file in '' | */*) continue ;; esac
+      if [ -f "$repo/themes/$file" ]; then
+        echo "$file" >> "$kept"
+      else
+        rm -f "$themes/$file"
+        echo "removed themes/$file"
+      fi
+    done < "$owned"
+    mv "$kept" "$owned"
+  fi
   for dir in "$target"/*; do
     [ -e "$dir" ] || [ -L "$dir" ] || continue
     gone=$(basename "$dir")

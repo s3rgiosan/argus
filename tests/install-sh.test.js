@@ -243,3 +243,71 @@ test("--prune removes a link to a repo mod that no longer exists, and keeps othe
   assert.ok(lstatSync(join(mods, "away")).isSymbolicLink());
   assert.ok(existsSync(elsewhere));
 });
+
+/** A sandbox whose repo has two themes. */
+function themeSandbox() {
+  const box = sandbox();
+  mkdirSync(join(box.root, "repo/themes"));
+  writeFileSync(join(box.root, "repo/themes/one.json"), '{ "background": "#000000" }\n');
+  writeFileSync(join(box.root, "repo/themes/two.json"), '{ "background": "#111111" }\n');
+  writeFileSync(join(box.root, "repo/themes/LICENSE.txt"), "license\n");
+  return { ...box, themes: join(box.root, "app/themes") };
+}
+
+test("a full install copies the themes and lists them; named mods leave the themes alone", () => {
+  const { run, themes } = themeSandbox();
+  assert.equal(run("demo").status, 0);
+  assert.ok(!existsSync(themes));
+  const r = run("--no-layout");
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(readFileSync(join(themes, "one.json"), "utf8"), '{ "background": "#000000" }\n');
+  assert.ok(existsSync(join(themes, "two.json")));
+  assert.ok(!existsSync(join(themes, "LICENSE.txt")));
+  assert.equal(readFileSync(join(themes, ".installed-from-argus"), "utf8"), "one.json\ntwo.json\n");
+  assert.deepEqual(readdirSync(themes).filter((name) => name.startsWith(".argus-theme")), []);
+  assert.equal(run("--no-layout").status, 0);
+  assert.equal(readFileSync(join(themes, ".installed-from-argus"), "utf8"), "one.json\ntwo.json\n");
+});
+
+test("an installed theme gets the repo's new version", () => {
+  const { root, run, themes } = themeSandbox();
+  assert.equal(run("--no-layout").status, 0);
+  writeFileSync(join(root, "repo/themes/one.json"), '{ "background": "#222222" }\n');
+  assert.equal(run("--no-layout").status, 0);
+  assert.equal(readFileSync(join(themes, "one.json"), "utf8"), '{ "background": "#222222" }\n');
+});
+
+test("a theme file someone else made is kept unless --force; the same file is taken over", () => {
+  const { root, run, themes } = themeSandbox();
+  mkdirSync(themes, { recursive: true });
+  writeFileSync(join(themes, "one.json"), "mine\n");
+  copyFileSync(join(root, "repo/themes/two.json"), join(themes, "two.json"));
+  const r = run("--no-layout");
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stderr, /kept .*one\.json/);
+  assert.equal(readFileSync(join(themes, "one.json"), "utf8"), "mine\n");
+  assert.equal(readFileSync(join(themes, ".installed-from-argus"), "utf8"), "two.json\n");
+  assert.equal(run("--no-layout", "--force").status, 0);
+  assert.equal(readFileSync(join(themes, "one.json"), "utf8"), '{ "background": "#000000" }\n');
+});
+
+test("an installed theme file is readable like one that cp makes", () => {
+  const { run, themes } = themeSandbox();
+  assert.equal(run("--no-layout").status, 0);
+  const mode = lstatSync(join(themes, "one.json")).mode & 0o777;
+  assert.equal(mode & 0o044, 0o044, mode.toString(8));
+});
+
+test("--prune removes installed themes that the repo no longer has, and nothing else", () => {
+  const { root, run, themes } = themeSandbox();
+  assert.equal(run("--no-layout").status, 0);
+  writeFileSync(join(themes, "mine.json"), "mine\n");
+  rmSync(join(root, "repo/themes/two.json"));
+  const r = run("--no-layout", "--prune");
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /removed themes\/two\.json/);
+  assert.ok(!existsSync(join(themes, "two.json")));
+  assert.ok(existsSync(join(themes, "one.json")));
+  assert.ok(existsSync(join(themes, "mine.json")));
+  assert.equal(readFileSync(join(themes, ".installed-from-argus"), "utf8"), "one.json\n");
+});

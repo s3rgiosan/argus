@@ -112,3 +112,18 @@ test("uninstall.sh switches Herdr to main first when an Argus layout shows", () 
   assert.match(readFileSync(join(root, "herdr.log"), "utf8"), /do layout\.switch \{"name":"main"\}/);
   assert.ok(!existsSync(join(home, "layouts/Argus.json")));
 });
+
+test("uninstall.sh removes the themes install.sh listed, and keeps the person's themes", () => {
+  const { home, run } = app();
+  mkdirSync(join(home, "themes"));
+  writeFileSync(join(home, "themes/catppuccin-latte.json"), "{}");
+  writeFileSync(join(home, "themes/mine.json"), "{}");
+  writeFileSync(join(home, "themes/.installed-from-argus"), "catppuccin-latte.json\ngone.json\n../argus.json\n");
+  const r = run();
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /removed themes\/catppuccin-latte\.json/);
+  assert.ok(!existsSync(join(home, "themes/catppuccin-latte.json")));
+  assert.ok(!existsSync(join(home, "themes/.installed-from-argus")));
+  assert.ok(existsSync(join(home, "themes/mine.json")));
+  assert.ok(existsSync(join(home, "argus.json")));
+});

@@ -35,10 +35,10 @@ Not affiliated with Herdr or Anthropic.
 ```sh
 git clone https://github.com/s3rgiosan/argus.git
 cd argus
-sh scripts/install.sh    # check Herdr, copy every mod, build the Argus layout and show it
+sh scripts/install.sh    # check Herdr, copy every mod and theme, build the Argus layout and show it
 ```
 
-`install.sh` first checks that Herdr is at least the version in `package.json` (`herdr`) and stops when it is older. With no mod names, it then copies every mod and runs `node scripts/build-layout.mjs`, which writes the Argus layout; the first install also shows it. It needs Node.js for both; `--no-layout` copies the mods only. Mod names (`sh scripts/install.sh argus-tsk`) copy only those mods and leave the layout alone. `--prune` removes installed Argus mods that the repo no longer has.
+`install.sh` first checks that Herdr is at least the version in `package.json` (`herdr`) and stops when it is older. With no mod names, it then copies every mod and every theme and runs `node scripts/build-layout.mjs`, which writes the Argus layout; the first install also shows it. It needs Node.js for both; `--no-layout` copies the mods and themes only. Mod names (`sh scripts/install.sh argus-tsk`) copy only those mods and leave the themes and the layout alone. `--prune` removes installed Argus mods and themes that the repo no longer has.
 
 `install.sh` copies each `mods/<name>` folder, without its editor files (`gpui-kit.d.ts`, `jsconfig.json`). It copies into a temporary folder beside `mods/` (`.argus-install.*` in the Herdr app folder) and then swaps it in, so a failed copy keeps the old install. It refuses to replace a folder it did not install (`--force` overrides). `sh scripts/install.sh argus-claude-usage` installs one mod.
 
@@ -67,6 +67,28 @@ Herdr still ships its older `spaces`, `agents`, `tabs` and `pane` mods for perso
 The layout shows in Herdr's Settings under Look with a preview picture (`layouts/Argus.svg`). A layout written by an earlier version as `argus.json` is renamed to `Argus.json`, and the shown layout switches to it.
 
 Theme picks are kept per layout, so pick your theme once in `Argus`.
+
+### Themes
+
+`install.sh` copies two Catppuccin themes into Herdr's `themes/` folder: `catppuccin-macchiato` (dark) and `catppuccin-latte` (light). They show in the theme picker of Settings › Look, in every layout. Herdr keeps one dark and one light pick, so Macchiato can be the dark theme and Latte the light one.
+
+Every color is from Catppuccin's [palette](https://github.com/catppuccin/palette). The terminal colors, the selection and the cursor match the official [Ghostty](https://github.com/catppuccin/ghostty) port. Herdr's panel colors follow the [Zed](https://github.com/catppuccin/zed) and [VS Code](https://github.com/catppuccin/vscode) ports:
+
+| Herdr color | Catppuccin color |
+|---|---|
+| `background` (terminals, cards), `popover` | base |
+| `chrome` (sidebars, bars), `surface` | mantle |
+| `canvas` (behind cards) | crust |
+| `raised`, `hover`, `border` | surface0 |
+| `selected`, `input` | surface1 |
+| `foreground`, `muted`, `dim` | text, subtext0, overlay1 |
+| `accent`, `accent_foreground` | mauve, crust |
+| `solid`, `solid_foreground` | text, base |
+| `working`, `blocked`, `done`, `idle`, `unknown` | blue, peach, green, overlay1, overlay0 |
+
+`blocked` ("Needs you") is peach, not yellow, because Latte's yellow is hard to read as text on a light background. Every color is a plain `#rrggbb`, because the mods add their own alpha to some colors.
+
+`install.sh` lists the themes it copied in `themes/.installed-from-argus`. It updates a listed theme on every full install. It keeps a theme file of the same name that it did not copy, unless the file is the same as the repo's or `--force` is given.
 
 ## Settings file
 
@@ -106,7 +128,7 @@ Run `update.sh` again after a Herdr update too: it rebuilds from Herdr's new `ma
 sh scripts/uninstall.sh
 ```
 
-It removes every mod folder that `install.sh` made, the copies of Herdr's mods and the layouts that `build-layout.mjs` wrote. When an Argus layout shows, Herdr switches to `main` first. `argus.json` and the mods' saved state stay.
+It removes every mod folder and theme that `install.sh` made, the copies of Herdr's mods and the layouts that `build-layout.mjs` wrote. When an Argus layout shows, Herdr switches to `main` first. `argus.json` and the mods' saved state stay.
 
 ## Development
 
@@ -127,6 +149,7 @@ node scripts/herdr-diff.mjs --from 0.1.19  # after a Herdr update: release notes
 ## Credits
 
 - Icons: [Lucide](https://lucide.dev) (ISC, `mods/argus-claude-usage/icons/LICENSE-Lucide.txt`).
+- Theme colors: [Catppuccin](https://github.com/catppuccin/catppuccin) (MIT, `themes/LICENSE-Catppuccin.txt`).
 - The `get_usage` approach in `argus-claude-usage` follows [VladTemp27/herdr-mods](https://github.com/VladTemp27/herdr-mods) `usage-limits`, which credits [jmalicki/herdr-mod-ai-usage](https://github.com/jmalicki/herdr-mod-ai-usage). No code is copied.
 
 ## License
