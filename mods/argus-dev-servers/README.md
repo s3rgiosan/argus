@@ -6,10 +6,10 @@ A block at the bottom of the sidebar that starts, stops and restarts the dev ser
 - Start: opens a pane below the focused terminal, names it `watch: <folder>`, and runs the script there.
 - A running row shows Stop, a dot, a restart button and, once the server prints a local URL, an open button with the port.
 - When the server stops in its pane, for example after Ctrl-C, the row shows Start again. Start runs the command again in the same pane.
-- The dot is green when the server's port answers and amber when it does not. It is dim while the server starts, and red when the last lines show an error.
+- The dot is green when the server's port answers and amber when it does not. It is dim while the server starts, and red when the last lines show an error. A server that prints no local URL and no error for 20 seconds runs with no web page, such as `tsc --watch`. Its dot is blue. Each dot has a tooltip that says its state, for example "Running, no web page".
 - When a person has an unfinished line in the terminal, Herdr holds the command back. The row shows "Waiting for the terminal…" and does nothing on a click, so the command runs only once. The row clears when the command runs. After two minutes it shows an error: finish or clear the line in the terminal.
 - Stop closes the pane. Restart closes it, waits one second for the port to free up, and starts it again.
-- In the Argus sidebar, a space row ends with a dot when a dev server runs in that space. It has the same colors as the row's dot. With several servers in one space, the dot shows the worst state: red, then amber, then dim, then green. A stopped server shows no dot. The block reads the servers of the focused project every 5 seconds, and the other servers on this computer every 15 seconds, up to 8 at a time.
+- In the Argus sidebar, a space row ends with a dot when a dev server runs in that space. It has the same colors as the row's dot. With several servers in one space, the dot shows the worst state: red, then amber, then dim, then blue, then green. A stopped server shows no dot. When the sidebar is folded to its narrow rail, the space rows show no dot. The block reads the servers of the focused project every 5 seconds, and the other servers on this computer every 15 seconds, up to 8 at a time.
 - The command palette has "Open dev URL…". It lists the local URLs of every running `watch: …` pane whose server answers, in every space on this computer. With one URL it opens that page at once.
 
 ## Which scripts it finds
