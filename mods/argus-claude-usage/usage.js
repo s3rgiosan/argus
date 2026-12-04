@@ -192,6 +192,20 @@ export function mergeEntry(previous, reply, now, maxAge) {
   return { reply: previous.reply, updatedAt: previous.updatedAt, lastError: { message: reply.reason ?? "unknown error", at: now } };
 }
 
+/**
+ * Whether the stored `fetching` mark is left over: it is set and no live lock
+ * covers it, so the copy that set it is gone.
+ *
+ * @param {{ fetching?: string | null }} data
+ * @param {{ owner: string, until: number } | null | undefined} lock
+ * @param {number} now
+ * @returns {boolean}
+ */
+export function staleFetching(data, lock, now) {
+  if (!data.fetching) return false;
+  return !(lock && Number.isFinite(lock.until) && lock.until > now);
+}
+
 function tryJson(text) {
   try {
     return JSON.parse(text);

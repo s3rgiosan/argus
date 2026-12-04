@@ -1,1 +1,1 @@
-{"place": "none", "title": "Claude usage", "overlay": {"width": 360, "height": 640}, "panel": {"label": "Usage", "icon": "icons/chart-line.svg"}}
+{"place": "none", "title": "Claude usage", "overlay": {"width": 360, "height": 640}, "panel": {"label": "Usage", "icon": "icons/chart-line.svg"}, "palette": [{"title": "Claude usage", "command": "mod.open", "args": {"name": "argus-claude-usage"}, "words": "claude plan limits session weekly"}]}
