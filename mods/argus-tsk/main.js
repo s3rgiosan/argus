@@ -22,6 +22,7 @@ import { frame, header, subHeader, badge, iconButton, chip as tint, dropdownButt
 import { probeIcons, iconResolver } from "./icons.js";
 import { MENU_ROW, MENU_TITLE, footHeight, menuKey, menuHeight, startAt } from "./menu.js";
 import { openModPane, setTitle, shareTitle, createInputs } from "./pane.js";
+import { createModSwitch } from "./mod-switch.js";
 
 const BOARD_KEY = "argus-tsk.board";
 const SCOPE_KEY = "argus-tsk.scope";
@@ -52,11 +53,15 @@ const ICON = (name) => `mods/${MOD}/icons/${name}.svg`;
  * Board rows live in `shared` (`argus-tsk.board`), so every open copy draws one
  * read. A copy that sees the store change re-reads it; the copy that wins the
  * lock in `shared` runs `tsk`, so copies do not read the store side by side.
+ * Turned off in `argus.json`, a copy draws nothing, stops its store watch and
+ * runs no `tsk`, and a popup closes.
  */
 export default class Tasks extends View {
   init(_props, cx) {
     this.owner = randomUUID();
     this.view = props()?.view ?? "board";
+    this.modSwitch = createModSwitch(MOD, { appHome, readTextFile, watchFolder, shared, setShared, checking });
+    this.modSwitch.follow(cx, { off: (cx, off) => this.turned(off, cx) });
     this.gate = createGate();
     this.force = false;
     // A read is due while the shared board is older than this time.
@@ -132,11 +137,9 @@ export default class Tasks extends View {
       return;
     }
 
-    this.startWatch(cx);
-    this.startSync(cx);
-    if (this.view === "task") this.loadTask(cx, readSelected());
+    if (!this.modSwitch.off) this.resume(cx);
     cx.timer.every(POLL, (cx) => {
-      if (!this.polling) return;
+      if (!this.polling || this.modSwitch.off) return;
       this.since = Math.max(this.since, Date.now() - POLL / 2);
       this.startSync(cx);
     });
@@ -149,10 +152,34 @@ export default class Tasks extends View {
 
   /** Stops the watch and gives the lock back when this copy goes. */
   async close() {
+    this.modSwitch.stop();
+    this.pause();
+  }
+
+  /** Stops the store watch and the reads that wait, and gives the lock back. */
+  pause() {
     this.watchToken = null;
     this.watch?.cancel();
     this.reload.cancel();
     this.releaseLock();
+  }
+
+  /** Starts the store watch and a read, and reads the shown task. */
+  resume(cx) {
+    this.startWatch(cx);
+    this.startSync(cx);
+    if (this.view === "task") this.loadTask(cx, readSelected());
+  }
+
+  /** The mod turned off or on in `argus.json`. Off: the watch stops and a popup closes. On: the board and the pane read again. */
+  turned(off, cx) {
+    if (off) {
+      this.pause();
+      if (props()?.overlay) closeOverlay(props().overlay);
+      return;
+    }
+    if (checking() || this.view === "status" || this.view === "scopes") return;
+    this.resume(cx);
   }
 
   releaseLock() {
@@ -308,6 +335,7 @@ export default class Tasks extends View {
 
   /** Starts a sync in a task. */
   startSync(cx) {
+    if (this.modSwitch.off) return;
     cx.spawn(async (cx) => {
       await cx.sleep(0);
       await this.sync(cx);
@@ -882,6 +910,7 @@ export default class Tasks extends View {
   }
 
   render(cx) {
+    if (this.modSwitch.off) return div();
     const t = theme();
     this.followStore(cx);
     switch (this.view) {
