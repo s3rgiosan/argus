@@ -155,7 +155,8 @@ export function buildLayout(main, panels, { stayAwake = true, jobs = false, devS
         id: STACK_ID,
         type: "stack",
         ...(panels.length > 0 ? { active: panels[0].id } : {}),
-        children: panels.map((panel) => ({ id: panel.id, type: "block", content: { mod: panel.id } })),
+        // `bare`, as Herdr gives its own panel mods: the column draws the corners, so a mod draws none.
+        children: panels.map((panel) => ({ id: panel.id, type: "block", content: { mod: panel.id, props: { bare: true } } })),
       },
     ],
   });

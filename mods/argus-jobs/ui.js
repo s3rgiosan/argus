@@ -5,6 +5,7 @@
 // segmented controls and meters, in the sizes and radii of Herdr's own
 // panels. Colors come from `theme()` only.
 
+import { props } from "herdr";
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, Input, Textarea, Scrollbar, TextView } from "gpui-base";
 import { MENU_PAD, MENU_ROW } from "./menu.js";
@@ -17,17 +18,21 @@ const SPIN_MS = 900;
 /** Stops a left press so the element under a button does not take it. */
 const stopPress = (_e, cx) => cx.stop_propagation();
 
-/** A panel's frame: 10 px corners, the terminal background, a 1 px border. */
+/**
+ * A panel's frame: 10 px corners, the terminal background, a 1 px border.
+ * In a layout block with the `bare` prop (Argus's panel column, like Herdr's
+ * own panel) it drops the corners and the border: the column draws the
+ * corners when pane gaps are on and stays square when they are off.
+ */
 export function frame(t, id) {
+  const bare = props()?.bare === true;
   return v_flex()
     .id(id)
     .size_full()
     .min_h(0)
-    .rounded(10)
+    .when(!bare, (el) => el.rounded(10).border_1().border_color(t.border))
     .overflow_hidden()
     .bg(t.background)
-    .border_1()
-    .border_color(t.border)
     .text_color(t.foreground)
     .text_size(13);
 }
