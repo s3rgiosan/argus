@@ -68,8 +68,8 @@ test("adds a hidden panel column with one block per panel", () => {
   assert.equal(stack.type, "stack");
   assert.equal(stack.active, "argus-claude-usage");
   assert.deepEqual(stack.children.map((c) => [c.id, c.content]), [
-    ["argus-claude-usage", { mod: "argus-claude-usage" }],
-    ["ports", { mod: "ports" }],
+    ["argus-claude-usage", { mod: "argus-claude-usage", props: { bare: true } }],
+    ["ports", { mod: "ports", props: { bare: true } }],
   ]);
 });
 

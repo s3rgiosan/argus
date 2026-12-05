@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Argus panels no longer draw their own rounded corners and border. The panel column now draws the corners, as Herdr does for its Files and Changes panels. With pane gaps off, the panels are square and line up with the rest of the window. Run `node scripts/build-layout.mjs` after you update so the panels get the change.
+
 ## [1.23.0] - 2026-12-04
 
 ### Added
