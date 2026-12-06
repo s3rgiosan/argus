@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Argus panels no longer draw their own rounded corners and border. The panel column now draws the corners, as Herdr does for its Files and Changes panels. With pane gaps off, the panels are square and line up with the rest of the window. Run `node scripts/build-layout.mjs` after you update so the panels get the change.
+- Argus panel headers in the panel column now have Herdr's bare panel look: 32 px high, 12.5 px text, a medium title and no line beneath. Switching between Files or Changes and an Argus panel no longer changes the header height. Settings views in a panel use the same header.
 
 ## [1.23.0] - 2026-12-04
 

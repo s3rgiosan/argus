@@ -25,7 +25,7 @@ const stopPress = (_e, cx) => cx.stop_propagation();
  * corners when pane gaps are on and stays square when they are off.
  */
 export function frame(t, id) {
-  const bare = props()?.bare === true;
+  const bare = isBare();
   return v_flex()
     .id(id)
     .size_full()
@@ -37,37 +37,47 @@ export function frame(t, id) {
     .text_size(13);
 }
 
-/**
- * A 42 px header with a semibold title, an optional count `badge` right after
- * it and, on the right, `actions`.
- */
-export function header(t, title, actions = [], { badge = null } = {}) {
+/** True when the layout block has the `bare` prop, as the Argus panel column gives its blocks. */
+function isBare() {
+  return props()?.bare === true;
+}
+
+/** The header row of a panel: 42 px with a bottom border, or 32 px at 12.5 px text with no border when bare. */
+function headerRow(t, bare) {
   return h_flex()
-    .h(42)
+    .h(bare ? 32 : 42)
     .flex_none()
     .px(14)
-    .gap(8)
     .items_center()
-    .border_b(1)
-    .border_color(t.border)
-    .child(div().min_w(0).truncate().font_semibold().when(badge !== null, (el) => el.flex_none()).child(title))
+    .when(bare, (el) => el.text_size(12.5))
+    .when(!bare, (el) => el.border_b(1).border_color(t.border));
+}
+
+/** A header title: medium weight when bare, semibold otherwise. */
+const headerTitle = (bare) => (bare ? div().font_medium() : div().font_semibold());
+
+/**
+ * A header with the title, an optional count `badge` right after it and, on
+ * the right, `actions`. It is 42 px with a semibold title and a bottom border,
+ * or 32 px with a medium title and no border in a bare block.
+ */
+export function header(t, title, actions = [], { badge = null } = {}) {
+  const bare = isBare();
+  return headerRow(t, bare)
+    .gap(8)
+    .child(headerTitle(bare).min_w(0).truncate().when(badge !== null, (el) => el.flex_none()).child(title))
     .when(badge !== null, (el) => el.child(badge))
     .child(div().flex_1())
     .children(actions);
 }
 
-/** A settings header: a back button, then the title. */
+/** A settings header: a back button, then the title, in the sizes of `header`. */
 export function subHeader(t, onBack, title, icon) {
-  return h_flex()
-    .h(42)
-    .flex_none()
-    .px(14)
+  const bare = isBare();
+  return headerRow(t, bare)
     .gap(6)
-    .items_center()
-    .border_b(1)
-    .border_color(t.border)
     .child(iconButton(t, "back", icon, onBack, { tooltip: "Back" }))
-    .child(div().font_semibold().child(title));
+    .child(headerTitle(bare).child(title));
 }
 
 /** A count pill, as in the header of Herdr's Changes panel. */
