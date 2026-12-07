@@ -26,7 +26,8 @@ import {
   scopeTitle,
   shortRepo,
 } from "../mods/argus-pull-requests/board.js";
-import { changesRequested, keptLists } from "../mods/argus-pull-requests/board.js";
+import { changesRequested, keptLists, searchedPrs, freshenKept } from "../mods/argus-pull-requests/board.js";
+import { KEEP_LIST_MS } from "../mods/argus-pull-requests/forge-board.js";
 import { KEEP_RUNS_MS } from "../mods/argus-pull-requests/review.js";
 
 const checks = (passed, failed, running, total) => ({ passed, failed, running, total });
@@ -475,4 +476,44 @@ test("prSignature changes with the parts the pane shows", async () => {
   assert.equal(prSignature(row), "t1|open|false||mergeable|1|0|0|1");
   assert.notEqual(prSignature({ ...row, checks: { ...row.checks, failed: 1 } }), prSignature(row));
   assert.equal(prSignature(null), null);
+});
+
+test("searchedPrs keeps the GitHub pull requests of a search that did not run", () => {
+  const ghPr = pr({ number: 7 });
+  const glPr = pr({ number: 9, provider: "gitlab", host: "gitlab.example.test" });
+  const previous = assembleBoard(input({ needsReview: [ghPr, glPr], mine: [] }));
+  const withTimes = { ...previous, listedAt: { "gh:needsReview": 1_000, "gh:mine": 1_000 } };
+  const within = searchedPrs(withTimes, [null, [pr({ number: 8 })]], 1_000 + KEEP_LIST_MS - 1);
+  assert.deepEqual(within.needsReview.map((p) => p.number), [7]);
+  assert.deepEqual(within.mine.map((p) => p.number), [8]);
+  assert.deepEqual(within.listedAt, { "gh:needsReview": 1_000, "gh:mine": 1_000 + KEEP_LIST_MS - 1 });
+  const after = searchedPrs(withTimes, [null, []], 1_000 + KEEP_LIST_MS);
+  assert.deepEqual(after.needsReview, []);
+});
+
+test("searchedPrs carries the cut of a search whose list it keeps", () => {
+  const previous = { ...assembleBoard(input({ needsReview: [pr({ number: 7 })], mine: [] })), listedAt: { "gh:needsReview": 1_000 }, cuts: [{ read: "gh", show: "needsReview", text: "Showing the first 100" }, { read: "gh", show: "mine", text: "Old mine cut" }] };
+  const read = searchedPrs(previous, [null, []], 2_000);
+  assert.deepEqual(read.cuts, [{ read: "gh", show: "needsReview", text: "Showing the first 100" }]);
+  const expired = searchedPrs(previous, [null, []], 1_000 + KEEP_LIST_MS);
+  assert.deepEqual(expired.cuts, []);
+});
+
+test("freshenKept takes the fresh copy and drops a pull request a full list no longer holds", () => {
+  const oldCopy = pr({ number: 1, title: "Old title" });
+  const freshCopy = pr({ number: 1, title: "New title" });
+  const gone = pr({ number: 2 });
+  const otherRepo = pr({ number: 3, repo: "example-org/other-repo", url: "https://github.com/example-org/other-repo/pull/3" });
+  const key = (p) => `github.com/${p.repo}`.toLowerCase();
+  const kept = freshenKept([oldCopy, gone, otherRepo], [freshCopy], new Set([key(oldCopy)]));
+  assert.deepEqual(kept.map((p) => [p.number, p.title]), [[1, "New title"], [3, otherRepo.title]]);
+});
+
+test("searchedPrs and keptLists keep their lists past the keep time with a longer keep time", () => {
+  const previous = { ...assembleBoard(input({ needsReview: [pr({ number: 7 })], mine: [], projectPrs: { [project.key]: [pr({ number: 7 })] } })), listedAt: { "gh:needsReview": 1_000, [project.key]: 1_000 } };
+  const late = 1_000 + KEEP_LIST_MS + 60_000;
+  assert.deepEqual(searchedPrs(previous, [null, []], late).needsReview, []);
+  assert.deepEqual(searchedPrs(previous, [null, []], late, Infinity).needsReview.map((p) => p.number), [7]);
+  assert.deepEqual(keptLists(previous, [project.key], late).prs, []);
+  assert.deepEqual(keptLists(previous, [project.key], late, Infinity).prs.map((p) => p.number), [7]);
 });

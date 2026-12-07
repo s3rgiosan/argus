@@ -8,13 +8,14 @@ import { h_flex, v_flex } from "gpui-base";
 import { exec, home, appHome, readTextFile, checking, theme, shared, setShared, props, run, openOverlay, closeOverlay, panes, spaces, focused, knownAgents, notify, watchFolder } from "herdr";
 import { randomUUID } from "crypto";
 import { localFolders, followProjectKey, projectKey, localPathFor } from "./remote.js";
-import { GH_MISSING, GLAB_MISSING, cliError, missingNotes, glabArgs, issuesOffList, limitNote, ghDefaultBranchArgs, GL_DEFAULT_BRANCH_QUERY, parseGhDefaultBranch, parseGlDefaultBranch } from "./forge-cli.js";
+import { GH_MISSING, GLAB_MISSING, LIST_LIMIT, cliError, missingNotes, glabArgs, issuesOffList, limitNote, ghDefaultBranchArgs, GL_DEFAULT_BRANCH_QUERY, parseGhDefaultBranch, parseGlDefaultBranch } from "./forge-cli.js";
 import { JOB_RENEW_MS, JOB_STALE_MS, OWN_PR, canAct, ownPr, actionCommand, actionFailure, afterAction, leavePr, ghMethodArgs, headRefusal, mergePrompt, clearsComment, confirmedDetail, draftListArgs, draftPlan, loginFresh, anyRunning, renewed, runningOf, withRunning, withoutRunning } from "./actions.js";
 import { ghLoginArgs, ghSearchArgs, ghListArgs, ghViewArgs, ghThreadsArgs, ghMergedArgs, ghMergedListArgs, ghPrStateArgs, ghIssuesArgs, GL_USER_QUERY, GL_PROJECT_QUERY, GL_DETAIL_QUERY, GL_MERGED_QUERY, GL_MERGED_LIST_QUERY, GL_MR_STATE_QUERY, GL_ISSUES_QUERY } from "./forge.js";
 import { parseGhSearch, parseGhList, parseGhDetail, parseGhThreads, mergeThreads, parseGlabDetail, parseGlabUser, parseGlabProject, parseGhMerged, parseGhMergedList, parseGlMergedList, parseGhMergedFull, parseGlMergedFull, parseGhPrState, parseGlMerged, parseGlMrState, parseGhIssues, parseGlIssues, prKey } from "./model.js";
 import { answerFromList, candidates, candidateSignature, mergedHeadsFresh, countMerged, freshForReview, rowsFor, branchStep, statusArgs, ignoredArgs, ignoredOf, tickedByDefault, readsOnOpen, recheck, reflogArgs, reflogShas, unsavedArgs, hasOutput, submoduleArgs, worktreesInSpaces } from "./cleanup.js";
-import { prSignature, assembleBoard, normalizeBoard, emptyMessage, openBranches, mergedCounts, mergedInScope, mergedText, mergedListRead, markStale, fetchedAtOf, keepStale, pickPairs, withoutFailedRepos, keptLists, changesRequested, normalizeScope, prsInScope, scopeItems, scopeTitle, buildGroups, matchesFilter, checksText, prPaneTitle, reviewLabel, shortRepo } from "./board.js";
+import { prSignature, assembleBoard, normalizeBoard, emptyMessage, openBranches, mergedCounts, mergedInScope, mergedText, mergedListRead, markStale, fetchedAtOf, keepStale, pickPairs, withoutFailedRepos, keptLists, searchedPrs, freshenKept, SEARCH_SHOWS, changesRequested, normalizeScope, prsInScope, scopeItems, scopeTitle, buildGroups, matchesFilter, checksText, prPaneTitle, reviewLabel, shortRepo } from "./board.js";
 import { followFolder } from "./follow.js";
+import { GH_PAUSE_KEY, createGhGate, runSearches } from "./gh-pause.js";
 import { INTERVALS, ageText, displayName, readAgeLine, workedAtOf, followStatus, normalizeSettings, positionIn, rereadDue, scopeCuts, scopeProjects, scopeReads, scopeRepos, scopeWhereTitle, searchRead } from "./forge-board.js";
 import { branchRead, issueRead, noticeFor, emptyText, defaultProjectKey, holdsWorktree } from "./newworktree.js";
 import { checkoutBranch, checkoutPlan, aheadCount, aheadRefusal } from "./checkout.js";
@@ -274,8 +275,11 @@ export default class PullRequests extends View {
     notes.push(...missingNotes({ gh: gh !== null, glab: glab !== null, githubProjects: gitHub.length, gitlabProjects: gitLab.length }));
 
     const result = { needsReview: [], mine: [], projectPrs: {}, listedAt: {}, worked: [], cuts: [] };
+    // Every GitHub call of this read goes through the gate: none while GitHub's rate limit pause
+    // runs, and the searches one at a time (lib/gh-pause.js).
+    const gate = createGhGate({ readPause: () => shared(GH_PAUSE_KEY), writePause: (pause) => setShared(GH_PAUSE_KEY, pause), now: Date.now });
     if (gh !== null) {
-      await this.readGitHub(gh, gitHub, result, notes);
+      await this.readGitHub(gh, gitHub, result, notes, gate);
       this.boardSync.renew();
     }
     if (glab !== null && gitLab.length > 0) {
@@ -285,7 +289,9 @@ export default class PullRequests extends View {
 
     const { reviews, listings, failed } = await this.readReviews(projects);
     this.boardSync.renew();
-    const counted = await this.readMergedCounts(listings, gh, glab);
+    const counted = await this.readMergedCounts(listings, gh, glab, gate);
+    const paused = gh === null ? null : gate.note();
+    if (paused !== null) notes.push(paused);
     const previous = readBoard();
     const { merged, mergedSeen } = mergedCounts(previous.merged ?? {}, previous.mergedSeen ?? {}, mergedListRead(counted, failed.map((project) => project.key)), Date.now());
     this.boardSync.renew();
@@ -351,7 +357,7 @@ export default class PullRequests extends View {
    * candidate worktrees needs no forge call; a failed call gives null, so the last count stays.
    * Failures add no note: the Merged worktrees view shows them.
    */
-  async readMergedCounts(listings, gh, glab) {
+  async readMergedCounts(listings, gh, glab, gate) {
     return mapPool(listings, CLI_CONCURRENCY, async ({ project, porcelain }) => {
       let count = null;
       try {
@@ -366,7 +372,8 @@ export default class PullRequests extends View {
             if (command !== null) {
               const label = github ? "gh" : `glab (${project.host})`;
               const args = github ? ghDefaultBranchArgs(project.repo) : glabArgs(project.host, GL_DEFAULT_BRANCH_QUERY, { path: project.repo });
-              defaultBranch = await this.forge.attempt(label, command, args, github ? parseGhDefaultBranch : parseGlDefaultBranch, []);
+              const ask = (own) => this.forge.attempt(label, command, args, github ? parseGhDefaultBranch : parseGlDefaultBranch, own);
+              defaultBranch = github ? await gate.call(ask, []) : await ask([]);
             }
           }
           if (defaultBranch !== null) this.defaultBranches.set(project.key, defaultBranch);
@@ -388,7 +395,8 @@ export default class PullRequests extends View {
             if (mergedHeadsFresh(kept, signature, Date.now())) {
               heads = kept.heads;
             } else {
-              heads = await this.forge.attempt(label, command, args, github ? parseGhMergedList : parseGlMergedList, []);
+              const ask = (own) => this.forge.attempt(label, command, args, github ? parseGhMergedList : parseGlMergedList, own);
+              heads = github ? await gate.call(ask, []) : await ask([]);
               if (heads !== null) this.mergedHeads.set(project.key, { heads, signature, at: Date.now() });
             }
             if (heads !== null) count = countMerged(worktrees, heads, defaultBranch);
@@ -422,13 +430,11 @@ export default class PullRequests extends View {
    * Searches, lists and fills in GitHub pull requests into `result`. A repo whose list fails keeps
    * the pull requests of the previous board (`keptLists`), and its note shows.
    */
-  async readGitHub(gh, projects, result, notes) {
-    const login = await this.ghLogin(gh, notes);
+  async readGitHub(gh, projects, result, notes, gate) {
+    const login = await gate.call((own) => this.ghLogin(gh, own), notes);
     this.boardSync.renew();
-    const [needsPairs, minePairs] = await Promise.all([
-      this.forge.attempt("gh", gh, ghSearchArgs("needsReview"), parseGhSearch, notes),
-      login === null ? null : this.forge.attempt("gh", gh, ghSearchArgs("mine", login), parseGhSearch, notes),
-    ]);
+    const shows = login === null ? ["needsReview"] : [...SEARCH_SHOWS];
+    const [needsPairs, minePairs = null] = await runSearches(shows, (show, own) => this.forge.attempt("gh", gh, ghSearchArgs(show, login), parseGhSearch, own), gate, notes);
     this.boardSync.renew();
     if (needsPairs !== null || minePairs !== null) result.worked.push(searchRead({ provider: "github", host: "github.com" }));
     const searchNotes = [
@@ -447,7 +453,7 @@ export default class PullRequests extends View {
     for (const pair of pairs) if (!repos.has(projectKey(pair))) repos.set(projectKey(pair), pair.repo);
     const listed = await mapPool([...repos], CLI_CONCURRENCY, async ([key, repo]) => [
       key,
-      await this.forge.attempt("gh", gh, ghListArgs(repo), (text) => parseGhList(text, repo), notes),
+      await gate.call((own) => this.forge.attempt("gh", gh, ghListArgs(repo), (text) => parseGhList(text, repo), own), notes),
     ]);
     this.boardSync.renew();
     const listedAt = Date.now();
@@ -465,7 +471,9 @@ export default class PullRequests extends View {
       all.push(...prs);
       if (projects.some((project) => project.key === key)) result.projectPrs[key] = prs;
     }
-    const kept = keptLists(readBoard(), [...failed], listedAt);
+    // While GitHub's rate limit pause runs, kept lists stay until it ends.
+    const keepMs = gate.note() === null ? undefined : Infinity;
+    const kept = keptLists(readBoard(), [...failed], listedAt, keepMs);
     all.push(...kept.prs);
     for (const [key, prs] of Object.entries(kept.projectPrs)) if (projects.some((project) => project.key === key)) result.projectPrs[key] = prs;
     Object.assign(result.listedAt, kept.listedAt);
@@ -474,13 +482,20 @@ export default class PullRequests extends View {
       const { found, missing } = pickPairs(all, list);
       const wanted = withoutFailedRepos(missing, failed);
       const filled = await mapPool(wanted, CLI_CONCURRENCY, (pair) =>
-        this.forge.attempt("gh", gh, ghViewArgs(pair.repo, pair.number), (text) => parseGhDetail(text, pair.repo).pr, notes),
+        gate.call((own) => this.forge.attempt("gh", gh, ghViewArgs(pair.repo, pair.number), (text) => parseGhDetail(text, pair.repo).pr, own), notes),
       );
       this.boardSync.renew();
       return [...found, ...filled.filter((pr) => pr !== null)];
     };
-    result.needsReview.push(...(await pick(needsPairs ?? [])));
-    result.mine.push(...(await pick(minePairs ?? [])));
+    const needsReview = needsPairs === null ? null : await pick(needsPairs);
+    const mine = minePairs === null ? null : await pick(minePairs);
+    const fromSearch = searchedPrs(readBoard(), [needsReview, mine], Date.now(), gate.note() === null ? undefined : Infinity);
+    // A kept list takes this read's fresh copies, and loses what a full repo list no longer holds.
+    const complete = new Set(listed.filter(([, prs]) => prs !== null && prs.length < LIST_LIMIT).map(([key]) => key));
+    result.needsReview.push(...(needsReview === null ? freshenKept(fromSearch.needsReview, all, complete) : fromSearch.needsReview));
+    result.mine.push(...(mine === null ? freshenKept(fromSearch.mine, all, complete) : fromSearch.mine));
+    Object.assign(result.listedAt, fromSearch.listedAt);
+    result.cuts.push(...fromSearch.cuts);
   }
 
   /**

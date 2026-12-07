@@ -457,3 +457,19 @@ test("errorRetryDue asks for a new read of a failed issue once the retry time pa
   assert.equal(errorRetryDue({ kind: "ok", readAt: 1_000, now: 60_000, retryMs: 5_000 }), false);
   assert.equal(errorRetryDue({ kind: "loading", readAt: 1_000, now: 60_000, retryMs: 5_000 }), false);
 });
+
+test("searchedLists carries the cut of a search whose list it keeps", () => {
+  const previous = {
+    ...assembleBoard({ projects: [], folders: [], assigned: [issue({ number: 7 })], created: [], mentions: [], projectIssues: {}, notes: [], readAt: 5, listedAt: { "gh:assigned": 1_000 } }),
+    cuts: [{ read: "gh:assigned", show: "assigned", text: "Showing the first 100" }, { read: "gh:created", show: "created", text: "Old created cut" }],
+  };
+  const read = searchedLists(previous, ["assigned", "created", "mentions"], [null, [], []], 2_000);
+  assert.deepEqual(read.cuts, [{ read: "gh:assigned", show: "assigned", text: "Showing the first 100" }]);
+});
+
+test("searchedLists keeps a list past KEEP_LIST_MS with a longer keep time", () => {
+  const previous = assembleBoard({ projects: [], folders: [], assigned: [issue({ number: 7 })], created: [], mentions: [], projectIssues: {}, notes: [], readAt: 5, listedAt: { "gh:assigned": 1_000 } });
+  const late = 1_000 + KEEP_LIST_MS + 60_000;
+  assert.deepEqual(searchedLists(previous, ["assigned", "created", "mentions"], [null, [], []], late).lists.assigned, []);
+  assert.deepEqual(searchedLists(previous, ["assigned", "created", "mentions"], [null, [], []], late, Infinity).lists.assigned.map((i) => i.number), [7]);
+});
