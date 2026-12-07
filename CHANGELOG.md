@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.23.2] - 2026-12-07
+
 ### Fixed
 
 - The Pull requests and Issues panels no longer trip GitHub's secondary rate limit as easily. Each panel now runs its GitHub searches one after the other instead of together. When GitHub still refuses a call for a rate limit, both panels stop their GitHub calls for 5 minutes, also when you press refresh, and longer if it happens again. Their lists stay as they were until the pause ends. They show one short note with the time the GitHub reads start again, in place of GitHub's long error.
@@ -580,7 +582,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `scripts/install.sh` copies the mods into Herdr's mods folder.
 - `lib/ui.js` holds shared building blocks in the sizes of Herdr's own panels, and `argus-claude-usage` uses Lucide icons.
 
-[Unreleased]: https://github.com/s3rgiosan/argus/compare/1.23.1...HEAD
+[Unreleased]: https://github.com/s3rgiosan/argus/compare/1.23.2...HEAD
+[1.23.2]: https://github.com/s3rgiosan/argus/compare/1.23.1...1.23.2
 [1.23.1]: https://github.com/s3rgiosan/argus/compare/1.23.0...1.23.1
 [1.23.0]: https://github.com/s3rgiosan/argus/compare/1.22.1...1.23.0
 [1.22.1]: https://github.com/s3rgiosan/argus/compare/1.22.0...1.22.1
