@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- The Pull requests and Issues panels no longer trip GitHub's secondary rate limit as easily. Each panel now runs its GitHub searches one after the other instead of together. When GitHub still refuses a call for a rate limit, both panels stop their GitHub calls for 5 minutes, also when you press refresh,, and longer if it happens again. Their lists stay as they were until the pause ends. They show one short note with the time the GitHub reads start again, in place of GitHub's long error.
+- The Pull requests and Issues panels no longer trip GitHub's secondary rate limit as easily. Each panel now runs its GitHub searches one after the other instead of together. When GitHub still refuses a call for a rate limit, both panels stop their GitHub calls for 5 minutes, also when you press refresh, and longer if it happens again. Their lists stay as they were until the pause ends. They show one short note with the time the GitHub reads start again, in place of GitHub's long error.
 - A failed GitHub search no longer empties Needs my review or Mine in the Pull requests panel. The panel keeps the last results for up to 15 minutes, as the Issues panel already did, and updates them from the repo lists it could still read. A kept list also keeps its "Showing the first 100" note in both panels.
 
 ## [1.23.1] - 2026-12-07
