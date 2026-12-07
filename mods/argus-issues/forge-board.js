@@ -200,6 +200,48 @@ export function keptLists(previous, failedKeys, now, { items, keyOf, keepMs }) {
   return { items: kept, projectItems, listedAt };
 }
 
+/**
+ * The GitHub search replies of one read as lists, one per kind. A search that worked gives its
+ * items, its read id `gh:<kind>` (`searchRead`) and the time of the read. A search that failed or
+ * did not run (`null`) keeps the GitHub items it gave on the previous board for KEEP_LIST_MS
+ * after its last good read, then gives none; a kept list also keeps its cuts of the previous board
+ * (`cuts`), so a list cut at the limit still says so. GitLab items are not kept here.
+ * @template T
+ * @param {{scopes: Record<string, unknown>, listedAt?: Record<string, number>, cuts?: Cut[]}} previous
+ * @param {string[]} kinds The Shows the searches feed; `previous.scopes[kind]` holds their keys.
+ * @param {Array<T[] | null>} replies One per kind.
+ * @param {number} now
+ * @param {{items: T[], keyOf: (item: T) => string, cutRead?: (kind: string) => string, keepMs?: number}} options `items` is the previous board's item list.
+ *   `cutRead` gives the `read` of a search's cuts; `gh:<kind>` by default. `keepMs` replaces KEEP_LIST_MS,
+ *   for example Infinity while GitHub's rate limit pause runs.
+ * @returns {{lists: Record<string, T[]>, worked: string[], listedAt: Record<string, number>, cuts: Cut[]}}
+ */
+export function searchedLists(previous, kinds, replies, now, { items, keyOf, cutRead, keepMs = KEEP_LIST_MS }) {
+  const lists = {};
+  const worked = [];
+  const listedAt = {};
+  const cuts = [];
+  const seen = previous.listedAt ?? {};
+  kinds.forEach((kind, index) => {
+    const id = searchRead({ provider: "github", host: "github.com" }, kind);
+    const reply = replies[index];
+    if (reply !== null && reply !== undefined) {
+      lists[kind] = reply;
+      worked.push(id);
+      listedAt[id] = now;
+    } else if (Object.hasOwn(seen, id) && now - seen[id] < keepMs) {
+      const keys = previous.scopes[kind];
+      lists[kind] = itemsByKeys(items, Array.isArray(keys) ? keys : [], keyOf).filter((item) => /** @type {{provider?: string}} */ (item).provider === "github");
+      listedAt[id] = seen[id];
+      const read = cutRead ? cutRead(kind) : id;
+      cuts.push(...(previous.cuts ?? []).filter((cut) => cut.read === read && cut.show === kind));
+    } else {
+      lists[kind] = [];
+    }
+  });
+  return { lists, worked, listedAt, cuts };
+}
+
 // Scopes
 
 /**

@@ -19,6 +19,7 @@ import {
   scopeItems as scopeRows,
   scopeProjects,
   searchRead,
+  searchedLists as searchedItems,
   scopeTitle as titleOf,
   shownOrder as orderOf,
   whereKey,
@@ -119,10 +120,11 @@ export function normalizeBoard(value) {
  * @param {Board} previous
  * @param {string[]} failedKeys Project keys whose list failed.
  * @param {number} now
+ * @param {number} [keepMs] Replaces KEEP_LIST_MS, for example Infinity while GitHub's rate limit pause runs.
  * @returns {{issues: Issue[], projectIssues: Record<string, Issue[]>, listedAt: Record<string, number>}}
  */
-export function keptLists(previous, failedKeys, now) {
-  const kept = keptItems(previous, failedKeys, now, { items: previous.issues, keyOf: issueKey, keepMs: KEEP_LIST_MS });
+export function keptLists(previous, failedKeys, now, keepMs = KEEP_LIST_MS) {
+  const kept = keptItems(previous, failedKeys, now, { items: previous.issues, keyOf: issueKey, keepMs });
   return { issues: kept.items, projectIssues: kept.projectItems, listedAt: kept.listedAt };
 }
 
@@ -372,36 +374,17 @@ export function worktreeState(target, run, busy) {
 }
 
 /**
- * The three GitHub search replies as lists and reads. A search that worked gives its issues, its
- * read id `gh:<kind>` and the time of the read. A search that failed (`null`) keeps the issues
- * it gave on the previous board for KEEP_LIST_MS after its last good read, then gives none.
- * Only GitHub issues are kept; the GitLab reads keep their own (`keptUserLists`).
+ * The three GitHub search replies as lists and reads (`searchedLists` in lib/forge-board.js).
+ * A failed search keeps its GitHub issues of the previous board for KEEP_LIST_MS.
  * @param {Board} previous
  * @param {Array<"assigned" | "created" | "mentions">} kinds
  * @param {Array<Issue[] | null>} replies One per kind; `null` when the search failed.
  * @param {number} now
- * @returns {{lists: Record<string, Issue[]>, worked: string[], listedAt: Record<string, number>}}
+ * @param {number} [keepMs] Replaces KEEP_LIST_MS, for example Infinity while GitHub's rate limit pause runs.
+ * @returns {{lists: Record<string, Issue[]>, worked: string[], listedAt: Record<string, number>, cuts: Cut[]}}
  */
-export function searchedLists(previous, kinds, replies, now) {
-  const lists = {};
-  const worked = [];
-  const listedAt = {};
-  const seen = previous.listedAt ?? {};
-  kinds.forEach((kind, index) => {
-    const id = searchRead(ghRepo, kind);
-    const reply = replies[index];
-    if (reply !== null && reply !== undefined) {
-      lists[kind] = reply;
-      worked.push(id);
-      listedAt[id] = now;
-    } else if (Object.hasOwn(seen, id) && now - seen[id] < KEEP_LIST_MS) {
-      lists[kind] = itemsByKeys(previous.issues, previous.scopes[kind], issueKey).filter((issue) => issue.provider === "github");
-      listedAt[id] = seen[id];
-    } else {
-      lists[kind] = [];
-    }
-  });
-  return { lists, worked, listedAt };
+export function searchedLists(previous, kinds, replies, now, keepMs = KEEP_LIST_MS) {
+  return searchedItems(previous, kinds, replies, now, { items: previous.issues, keyOf: issueKey, keepMs });
 }
 
 /**
@@ -421,4 +404,3 @@ export function keptUserLists(previous, host, now) {
   return { assigned: own("assigned"), created: own("created"), listedAt: { [id]: seen[id] } };
 }
 
-const ghRepo = { provider: "github", host: "github.com" };

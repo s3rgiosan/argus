@@ -6,7 +6,7 @@ import { checksText } from "./checks.js";
 import { localPathFor, projectKey } from "./remote.js";
 import { KEEP_RUNS_MS } from "./review.js";
 import { isObject, isStringArray } from "./forge-cli.js";
-import { emptyMessage as emptyText, itemsByKeys, keptLists as keptItems, normalizeCuts, normalizeWorkedAt, normalizeScope as normalizeShowWhere, paneTitle, rowSignature, scopeItems as scopeRows, scopeProjects, scopeTitle as titleOf, whereKey } from "./forge-board.js";
+import { KEEP_LIST_MS, emptyMessage as emptyText, itemsByKeys, keptLists as keptItems, searchedLists, normalizeCuts, normalizeWorkedAt, normalizeScope as normalizeShowWhere, paneTitle, rowSignature, scopeItems as scopeRows, scopeProjects, scopeTitle as titleOf, whereKey } from "./forge-board.js";
 
 
 /**
@@ -158,11 +158,53 @@ export function withoutFailedRepos(pairs, failed) {
  * @param {Board} previous
  * @param {string[]} failedKeys Repo keys (`projectKey`) whose list failed.
  * @param {number} now
+ * @param {number} [keepMs] Replaces KEEP_RUNS_MS, for example Infinity while GitHub's rate limit pause runs.
  * @returns {{prs: Pr[], projectPrs: Record<string, Pr[]>, listedAt: Record<string, number>}}
  */
-export function keptLists(previous, failedKeys, now) {
-  const kept = keptItems(previous, failedKeys, now, { items: previous.prs, keyOf: prKey, keepMs: KEEP_RUNS_MS });
+export function keptLists(previous, failedKeys, now, keepMs = KEEP_RUNS_MS) {
+  const kept = keptItems(previous, failedKeys, now, { items: previous.prs, keyOf: prKey, keepMs });
   return { prs: kept.items, projectPrs: kept.projectItems, listedAt: kept.listedAt };
+}
+
+/** The Shows that a GitHub search feeds, in the order the searches run. */
+export const SEARCH_SHOWS = /** @type {const} */ (["needsReview", "mine"]);
+
+/**
+ * The pull requests of the two GitHub searches. A search that failed or did not run (`null`)
+ * keeps its GitHub pull requests of the previous board for KEEP_LIST_MS after its last good read
+ * (`searchedLists` in lib/forge-board.js), so a rate limit does not empty Needs my review or Mine.
+ * `listedAt` holds the time of each search's last good read, as `gh:<show>`; `cuts` holds the
+ * previous cuts of a kept search (read "gh").
+ * @param {Board} previous
+ * @param {Array<Pr[] | null>} replies One per SEARCH_SHOWS.
+ * @param {number} now
+ * @param {number} [keepMs] Replaces KEEP_LIST_MS, for example Infinity while GitHub's rate limit pause runs.
+ * @returns {{needsReview: Pr[], mine: Pr[], listedAt: Record<string, number>, cuts: Cut[]}}
+ */
+export function searchedPrs(previous, replies, now, keepMs = KEEP_LIST_MS) {
+  const read = searchedLists(previous, [...SEARCH_SHOWS], replies, now, { items: previous.prs, keyOf: prKey, cutRead: () => "gh", keepMs });
+  return { needsReview: read.lists.needsReview, mine: read.lists.mine, listedAt: read.listedAt, cuts: read.cuts };
+}
+
+/**
+ * Kept search results brought up to date with the lists of this read. A kept pull request that a
+ * list returned takes that fresh copy. One whose repo is in `complete` (its list worked and was
+ * not cut at the limit) but that the list no longer holds was merged or closed, so it is dropped.
+ * Any other stays as kept.
+ * @param {Pr[]} kept
+ * @param {Pr[]} fresh Every pull request the lists of this read returned.
+ * @param {Set<string>} complete The project keys of the repos whose list worked and was not cut.
+ * @returns {Pr[]}
+ */
+export function freshenKept(kept, fresh, complete) {
+  const byKey = new Map(fresh.map((pr) => [prKey(pr), pr]));
+  const out = [];
+  for (const pr of kept) {
+    const current = byKey.get(prKey(pr));
+    if (current !== undefined) out.push(current);
+    else if (!complete.has(projectKey(pr))) out.push(pr);
+  }
+  return out;
 }
 
 // Scopes

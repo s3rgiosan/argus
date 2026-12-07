@@ -9,6 +9,7 @@ import { exec, home, appHome, readTextFile, checking, theme, shared, setShared, 
 import { randomUUID } from "crypto";
 import { localFolders, followProjectKey } from "./remote.js";
 import { GH_MISSING, GLAB_MISSING, cliError, glabArgs, issuesOffList, limitNote, missingNotes } from "./forge-cli.js";
+import { GH_PAUSE_KEY, createGhGate, runSearches } from "./gh-pause.js";
 import { INTERVALS, ageText, followStatus, readAgeLine, workedAtOf, normalizeSettings, positionIn, rereadDue, scopeCuts, scopeReads, scopeRepos, searchRead } from "./forge-board.js";
 import { createForgeRunner, CLI_CONCURRENCY, CLI_TIMEOUT } from "./forge-runner.js";
 import { createBoardSync } from "./board-sync.js";
@@ -200,11 +201,17 @@ export default class Issues extends View {
 
   /** The three GitHub searches, then the open issues of each GitHub project. */
   async readGitHub(gh, projects, result, notes) {
-    const searched = await Promise.all(GH_SEARCHES.map(([kind]) => this.forge.attempt("gh", gh, ghSearchArgs(kind), parseGhSearch, notes)));
+    // Every GitHub call below goes through the gate: none while GitHub's rate limit pause runs,
+    // and the searches one at a time (lib/gh-pause.js).
+    const gate = createGhGate({ readPause: () => shared(GH_PAUSE_KEY), writePause: (pause) => setShared(GH_PAUSE_KEY, pause), now: Date.now });
+    const searched = await runSearches(GH_SEARCHES.map(([kind]) => kind), (kind, own) => this.forge.attempt("gh", gh, ghSearchArgs(kind), parseGhSearch, own), gate, notes);
     this.boardSync.renew();
-    const read = searchedLists(readBoard(), GH_SEARCHES.map(([kind]) => kind), searched, Date.now());
+    // While GitHub's rate limit pause runs, kept lists stay until it ends.
+    const keepMs = () => (gate.note() === null ? undefined : Infinity);
+    const read = searchedLists(readBoard(), GH_SEARCHES.map(([kind]) => kind), searched, Date.now(), keepMs());
     result.worked.push(...read.worked);
     Object.assign(result.listedAt, read.listedAt);
+    result.cuts.push(...read.cuts);
     GH_SEARCHES.forEach(([kind, what], index) => {
       if (searched[index] !== null) {
         const text = limitNote(what, searched[index].length);
@@ -215,7 +222,7 @@ export default class Issues extends View {
     const failed = [];
     await mapPool(projects, CLI_CONCURRENCY, async (project) => {
       // A repo with issues turned off lists no issues and gets no note.
-      const issues = await this.forge.attempt("gh", gh, ghListArgs(project.repo), (raw) => parseGhList(raw, project.repo), notes, { recover: issuesOffList });
+      const issues = await gate.call((own) => this.forge.attempt("gh", gh, ghListArgs(project.repo), (raw) => parseGhList(raw, project.repo), own, { recover: issuesOffList }), notes);
       this.boardSync.renew();
       if (issues === null) {
         failed.push(project.key);
@@ -223,7 +230,9 @@ export default class Issues extends View {
       }
       this.listed(result, project, issues);
     });
-    keepFailed(result, failed);
+    keepFailed(result, failed, keepMs());
+    const paused = gate.note();
+    if (paused !== null) notes.push(paused);
   }
 
   /** The assigned and created lists of each GitLab host, then the open issues of each GitLab project. */
@@ -597,8 +606,8 @@ function issueRow(t, id, issue, selected, now) {
 }
 
 /** Adds the kept lists of the projects whose list failed to `result` (`keptLists`), so one failed read does not hide them. */
-function keepFailed(result, failed) {
-  const kept = keptLists(readBoard(), failed, Date.now());
+function keepFailed(result, failed, keepMs) {
+  const kept = keptLists(readBoard(), failed, Date.now(), keepMs);
   Object.assign(result.projectIssues, kept.projectIssues);
   Object.assign(result.listedAt, kept.listedAt);
 }
