@@ -20,6 +20,8 @@ const TOOL_CALL = /^⏺ [A-Z][\w-]*\(/;
 const FINISH_LINE = /^\S \S+ for .+ · done/;
 const RECAP = "※ recap: ";
 const MAX_OPTIONS = 4;
+// The most options of a permission prompt that the card answers: one number key each.
+const MAX_ANSWERS = 9;
 const MAX_OPTION = 60;
 const MAX_ACTION = 80;
 const MAX_TAIL = 3;
@@ -152,12 +154,13 @@ const parseWaiting = (lines) => {
   if (question === "") return {};
 
   const result = { question };
-  const options = texts.slice(0, MAX_OPTIONS).map((text) => cut(text.trim(), MAX_OPTION));
+  // The numbered options of a permission prompt are answered with their number key, so all of them show.
+  const answers = numbered && lines[footer].includes(PERMISSION_FOOTER) && texts.length <= MAX_ANSWERS;
+  const options = texts.slice(0, answers ? MAX_ANSWERS : MAX_OPTIONS).map((text) => cut(text.trim(), MAX_OPTION));
   if (options.length > 0) {
     result.options = options;
-    // The numbered options of a permission prompt are answered with their number key.
     // The fingerprint covers the whole block with its preview, so a new prompt with the same question is not taken for the old one.
-    if (numbered && lines[footer].includes(PERMISSION_FOOTER)) {
+    if (answers) {
       result.numbered = true;
       result.block = fingerprint(lines.slice(blockStart, footer + 1));
     }
