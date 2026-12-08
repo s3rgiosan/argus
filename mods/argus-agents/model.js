@@ -56,11 +56,13 @@ export function cleanTitle(title) {
 
 /**
  * The board's rows from Herdr's live data. Every agent gets a row first. Then
- * a live terminal without a pane gets a row when it is a sub-agent of a listed
- * agent. It also gets a row when its raw status is "error" and its
+ * a live terminal without a pane gets a row when a listed agent is above it,
+ * at any depth. It also gets a row when its raw status is "error" and its
  * `herdr.space` label names a Herdr space. A sub-agent row, kept or paneless,
- * has `nested` set to its parent's address. Nested rows follow the order of
- * `terminals()`.
+ * has `nested` set to the address of the top-most listed agent above it
+ * (`topAgent`), so a sub-agent of a sub-agent is a kid of the top agent. An
+ * agent whose parents form a loop is not nested. Nested rows follow the order
+ * of `terminals()`.
  *
  * @param {object[]} agents `agents()`
  * @param {object[]} terminals `terminals()`
@@ -99,14 +101,13 @@ export function boardItems(agents, terminals, spaces) {
     rows.push(row);
     listed.set(a.address, row);
   }
-  for (const row of rows) {
-    const parent = raw.get(row.address)?.parent;
-    if (parent !== row.address && listed.has(parent)) row.nested = parent;
-  }
+  const tops = new Map(rows.map((row) => [row.address, topAgent(row.address, raw, listed)]));
+  for (const row of rows) row.nested = tops.get(row.address);
   const spaceNames = new Map((spaces ?? []).map((s) => [s.id, s.name]));
   for (const terminal of terminals ?? []) {
     if (terminal?.state !== "live" || listed.has(terminal.address)) continue;
-    const parent = listed.get(terminal.parent);
+    const top = topAgent(terminal.address, raw, listed);
+    const parent = top === null ? undefined : listed.get(top);
     if (parent) {
       rows.push({
         address: terminal.address,
@@ -121,7 +122,7 @@ export function boardItems(agents, terminals, spaces) {
         status: subStatus(terminal.status),
         raw: rawWord(terminal),
         turn: turnOf(terminal),
-        nested: terminal.parent,
+        nested: top,
       });
       continue;
     }
@@ -144,6 +145,30 @@ export function boardItems(agents, terminals, spaces) {
     });
   }
   return nestedInOrder(rows, order);
+}
+
+/**
+ * The top-most listed agent above `address`, through any terminals between
+ * them, or null when no listed agent is above it or when its parents form a
+ * loop. A sub-agent of a sub-agent is then a kid of the top agent, so the
+ * board shows one level of kids.
+ *
+ * @param {string} address
+ * @param {Map<string, { parent?: string }>} raw The terminals by address.
+ * @param {Map<string, object>} listed The agent rows by address.
+ * @returns {string | null}
+ */
+function topAgent(address, raw, listed) {
+  const seen = new Set([address]);
+  let top = null;
+  let at = raw.get(address)?.parent;
+  while (typeof at === "string") {
+    if (seen.has(at)) return null;
+    seen.add(at);
+    if (listed.has(at)) top = at;
+    at = raw.get(at)?.parent;
+  }
+  return top;
 }
 
 /** The status of a paneless sub-agent from its raw word. */
