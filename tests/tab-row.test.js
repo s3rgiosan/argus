@@ -44,8 +44,22 @@ test("addTabAccountHooks: refuses a tab row whose anchors changed", () => {
     assert.ok(FIXTURE.includes(anchor), anchor);
     assert.throws(() => addTabAccountHooks(FIXTURE.replace(anchor, changed)), TabRowError, anchor);
   }
-  const doubled = FIXTURE.replace("      const program = lead?.program;", "      const program = lead?.program;\n      const program2 = 1;\n      const program = lead?.program;");
-  assert.throws(() => addTabAccountHooks(doubled), TabRowError);
+  const doubledInit = FIXTURE.replace("  init() {", "  init() {\n  }\n  init() {");
+  assert.throws(() => addTabAccountHooks(doubledInit), TabRowError);
+});
+
+test("addTabAccountHooks: the hidden-tabs popup of Herdr 0.1.21 starts the hooks and reads the account program", () => {
+  // Herdr 0.1.21 opens the popup as a second Tabs view: init returns early, and renderMenu reads the lead pane's program.
+  const popupInit = "  init() {\n    if (props()?.hidden) {\n      this.menu = { ids: props().hidden };\n      return;\n    }";
+  const popup = "\n  renderMenu() {\n    const lead = null;\n    const program = lead?.program;\n    return program;\n  }\n";
+  assert.ok(FIXTURE.includes("  init() {"));
+  const withPopup = FIXTURE.replace("  init() {", popupInit);
+  const at = withPopup.lastIndexOf("\n}");
+  const out = addTabAccountHooks(withPopup.slice(0, at) + popup + withPopup.slice(at));
+  assert.match(out, /^  init\(_props, cx\) \{\n    argusAccountsInit\(this, cx\);\n    if \(props\(\)\?\.hidden\) \{$/m);
+  assert.equal(out.split("const program = argusProgram(this, { address: lead?.terminal, program: lead?.program });").length - 1, 2);
+  assert.ok(!out.includes("const program = lead?.program;"));
+  assert.ok(parses(out));
 });
 
 
