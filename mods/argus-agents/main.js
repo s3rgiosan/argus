@@ -209,17 +209,11 @@ export default class AgentsBoard extends View {
     if (checking() || !this.gate.start()) return;
     try {
       const now = Date.now();
-      const list = agents();
-      const items = boardItems(list, terminals(), spaces());
-      const track = advance(readTrack(), items, now).track;
-      const sections = buildSections(items, track, readHolds(), now);
+      const { sections, folders, live, used } = boardScope(now);
       const screens = normalizeScreens(shared(SCREENS_KEY));
       const diffs = normalizeDiffs(shared(DIFFS_KEY));
-      const folders = diffFolders(sections, placeOf(list, spaces(), panes()));
       const reads = dueReads(sections, screens, this.readAt, now);
       const folderList = dueDiffs(folders, diffs, this.diffAt, now);
-      const live = new Set(items.map((item) => item.address));
-      const used = new Set(folders.map((item) => item.folder));
       for (const address of Object.keys(this.readAt)) if (!live.has(address)) delete this.readAt[address];
       for (const folder of Object.keys(this.diffAt)) if (!used.has(folder)) delete this.diffAt[folder];
       // With nothing due, the loop still runs once to drop dead entries.
@@ -228,9 +222,12 @@ export default class AgentsBoard extends View {
 
       const since = newestChange(sections);
 
+      // A copy that loses the lock stops reading and still writes what it read: the merge keeps newer entries.
+      let held = true;
       const screenUpdates = {};
       for (const due of reads) {
-        if (!this.keepLock()) return;
+        held = this.keepLock();
+        if (!held) break;
         let reply = null;
         try {
           reply = await hc(["read", "--json", "--lines", READ_LINES, due.address]);
@@ -246,7 +243,8 @@ export default class AgentsBoard extends View {
 
       const diffUpdates = {};
       for (const folder of folderList) {
-        if (!this.keepLock()) return;
+        held = held && this.keepLock();
+        if (!held) break;
         let reply = null;
         try {
           reply = await exec("git", ["diff", "HEAD", "--numstat", "--no-renames"], { cwd: folder, timeout: DIFF_TIMEOUT });
@@ -260,12 +258,13 @@ export default class AgentsBoard extends View {
         if (!stored || !sameDiff(stored, entry)) diffUpdates[folder] = entry;
       }
 
-      // Another copy can write while the reads run, so merge into the current values.
-      if (this.closed) return;
-      const nextScreens = mergeScreens(normalizeScreens(shared(SCREENS_KEY)), screenUpdates, live);
+      // Another copy can write and agents can come or go while the reads run, so merge into the current values for the current board.
+      if (this.closed || this.modSwitch.off) return;
+      const current = boardScope(Date.now());
+      const nextScreens = mergeScreens(normalizeScreens(shared(SCREENS_KEY)), screenUpdates, current.live);
       if (nextScreens.write) setShared(SCREENS_KEY, nextScreens.screens);
 
-      const nextDiffs = mergeDiffs(normalizeDiffs(shared(DIFFS_KEY)), diffUpdates, used);
+      const nextDiffs = mergeDiffs(normalizeDiffs(shared(DIFFS_KEY)), diffUpdates, current.used);
       if (nextDiffs.write) setShared(DIFFS_KEY, nextDiffs.diffs);
     } finally {
       const again = this.gate.finish();
@@ -500,6 +499,24 @@ export default class AgentsBoard extends View {
       },
     });
   }
+}
+
+/**
+ * The board as the read loop sees it at `now`: its sections, the folders of its
+ * cards, the addresses on it (`live`) and the folders in use (`used`).
+ */
+function boardScope(now) {
+  const list = agents();
+  const items = boardItems(list, terminals(), spaces());
+  const track = advance(readTrack(), items, now).track;
+  const sections = buildSections(items, track, readHolds(), now);
+  const folders = diffFolders(sections, placeOf(list, spaces(), panes()));
+  return {
+    sections,
+    folders,
+    live: new Set(items.map((item) => item.address)),
+    used: new Set(folders.map((item) => item.folder)),
+  };
 }
 
 function readTrack() {

@@ -217,15 +217,35 @@ export function screenChanged(stored, entry, changedAt) {
 /**
  * Merges the new reads of this copy into the current shared screens, so a
  * write by another copy stays, and drops the screens of addresses that are
- * gone. `write` is true when a screen is new or gone.
+ * gone. A read older than the stored entry is dropped, so a copy that lost
+ * the read lock never writes over a newer screen. `write` is true when a
+ * screen is new or gone.
  * @param {Screens} current
  * @param {Screens} updates
  * @param {Set<string>} live
  * @returns {{screens: Screens, write: boolean}}
  */
 export function mergeScreens(current, updates, live) {
-  const merged = pruneScreens({ ...current, ...updates }, live);
-  return { screens: merged.screens, write: merged.changed || Object.keys(updates).length > 0 };
+  const newer = newerOnly(current, updates);
+  const merged = pruneScreens({ ...current, ...newer }, live);
+  return { screens: merged.screens, write: merged.changed || Object.keys(newer).length > 0 };
+}
+
+/**
+ * The entries of `updates` that are not older than the entry of the same key in `current`.
+ * @template {{at: number}} T
+ * @param {Record<string, T>} current
+ * @param {Record<string, T>} updates
+ * @returns {Record<string, T>}
+ */
+function newerOnly(current, updates) {
+  /** @type {Record<string, T>} */
+  const out = {};
+  for (const [key, entry] of Object.entries(updates)) {
+    const stored = current[key];
+    if (!stored || entry.at >= stored.at) out[key] = entry;
+  }
+  return out;
 }
 
 /**
@@ -286,8 +306,8 @@ export function normalizeDiffs(value) {
 
 /**
  * Merges the new diffs of this copy into the current shared diffs, so a write
- * by another copy stays, and drops the folders that no card uses. `write` is
- * true when a diff is new or gone.
+ * by another copy stays, and drops the folders that no card uses. A diff older
+ * than the stored one is dropped. `write` is true when a diff is new or gone.
  * @param {Record<string, {at: number}>} current
  * @param {Record<string, {at: number}>} updates
  * @param {Set<string>} used
@@ -296,11 +316,12 @@ export function normalizeDiffs(value) {
 export function mergeDiffs(current, updates, used) {
   /** @type {Record<string, {at: number}>} */
   const diffs = {};
-  for (const [folder, entry] of Object.entries({ ...current, ...updates })) {
+  const newer = newerOnly(current, updates);
+  for (const [folder, entry] of Object.entries({ ...current, ...newer })) {
     if (used.has(folder)) diffs[folder] = entry;
   }
   const dropped = Object.keys(current).some((folder) => !used.has(folder));
-  return { diffs, write: dropped || Object.keys(updates).length > 0 };
+  return { diffs, write: dropped || Object.keys(newer).length > 0 };
 }
 
 /**
