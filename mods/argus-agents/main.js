@@ -53,7 +53,7 @@ import { probeIcons, iconResolver } from "./icons.js";
 import { menuKey, menuHeight } from "./menu.js";
 import { argusAccountsInit, argusProgram } from "./agent-accounts-view.js";
 import { createModSwitch, offToast } from "./mod-switch.js";
-import { card, colorOf, focusRow, line, nameParts, programIcon, rowAction, trackHover } from "./cards.js";
+import { card, colorOf, line, nameParts, openRow, programIcon, rowAction, trackHover } from "./cards.js";
 
 const MOD = "argus-agents";
 const TITLE = "Overview";
@@ -75,6 +75,8 @@ const DIFF_TIMEOUT = 10_000;
 const READ_LINES = "60";
 // How long the options of a card stay off after an answer, so a second click does not answer the next prompt.
 const ANSWER_HOLD_MS = 5_000;
+/** How long a row ignores clicks after its Close, so the second click of a double click does not focus the closing agent. */
+const CLOSE_HOLD_MS = 1_000;
 // How often the tracker looks at the agents, and how often the times redraw.
 const TICK = 1_000;
 const CLOCK = 30_000;
@@ -118,6 +120,8 @@ export default class AgentsBoard extends View {
     // The addresses with an answer or a stop that runs now.
     this.answering = new Set();
     this.stopping = new Set();
+    // The rows whose Close ran less than CLOSE_HOLD_MS ago. They take no click.
+    this.closing = new Set();
     // Turned off in argus.json, the copy draws nothing, reads nothing and gives the read lock back.
     this.modSwitch = createModSwitch(MOD, { appHome, readTextFile, watchFolder, shared, setShared, checking });
     this.modSwitch.follow(cx, {
@@ -342,13 +346,27 @@ export default class AgentsBoard extends View {
     openSnooze(address);
   }
 
-  /** Closes the agent of row `r`: its pane, or its terminal when it has no pane. */
+  /**
+   * Closes the agent that row `r` shows (`closeCommand`). For CLOSE_HOLD_MS the
+   * row takes no click, and a second Close does nothing.
+   */
   closeAgent(r, cx) {
-    if (this.closed || checking()) return;
+    const address = r.address;
+    if (this.closed || checking() || this.closing.has(address)) return;
+    this.closing.add(address);
     const { command, args } = closeCommand(r);
     run(command, args);
     this.hovered = null;
     cx.notify();
+    cx.spawn(async (cx) => {
+      await cx.sleep(0);
+      try {
+        await cx.sleep(CLOSE_HOLD_MS);
+      } finally {
+        this.closing.delete(address);
+        cx.notify();
+      }
+    });
   }
 
   /** Removes the snooze of the agent at `address`. */
@@ -462,10 +480,10 @@ export default class AgentsBoard extends View {
     return row(t, id, { selected: r.focused })
       .cursor_pointer()
       .on_hover(trackHover(this, id))
-      .on_click(() => focusRow(r))
+      .on_click(() => openRow(this, r))
       .when(Boolean(pic), (el) => el.child(pic))
       .child(nameParts(t, r, { muted: snoozed }))
-      .when(hovered && action !== null, (el) => el.child(div().id(`act-${id}`).on_mouse_down("left", (_e, cx) => cx.stop_propagation()).child(action)))
+      .when(hovered && action !== null, (el) => el.child(action))
       .when(!hovered || action === null, (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child(when)))
       .child(div().size(7).mx(3).flex_none().rounded(4).bg(color));
   }

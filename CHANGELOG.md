@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- A double click on the Overview board's Close button no longer shows the agent that it closes, and a click between Snooze and Close on a card no longer opens the agent.
+
 ## [1.24.0] - 2026-12-08
 
 ### Added
