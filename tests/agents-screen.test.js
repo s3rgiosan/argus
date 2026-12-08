@@ -27,6 +27,30 @@ test("permission prompt gives question, options and tool", () => {
   });
 });
 
+const optionScreen = (count) =>
+  screen([
+    "⏺ Bash(ls)",
+    RULE,
+    " Do you want to proceed?",
+    ...Array.from({ length: count }, (_, i) => `${i === 0 ? " ❯" : "  "} ${i + 1}. Option ${i + 1}`),
+    "",
+    " Esc to cancel · Tab to amend",
+  ]);
+
+test("a permission prompt keeps every option up to 9, so each one can be answered", () => {
+  const five = parseScreen(optionScreen(5), "waiting", true);
+  assert.deepEqual(five.options, ["Option 1", "Option 2", "Option 3", "Option 4", "Option 5"]);
+  assert.equal(five.numbered, true);
+  assert.equal(parseScreen(optionScreen(9), "waiting", true).options.length, 9);
+});
+
+test("a permission prompt with more than 9 options shows 4 and is not answered from the card", () => {
+  const ten = parseScreen(optionScreen(10), "waiting", true);
+  assert.deepEqual(ten.options, ["Option 1", "Option 2", "Option 3", "Option 4"]);
+  assert.equal(ten.numbered, undefined);
+  assert.equal(ten.block, undefined);
+});
+
 test("a wrapped numbered option joins its indented lines", () => {
   const text = screen([
     "⏺ Write(notes.txt)",
