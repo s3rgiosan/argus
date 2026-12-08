@@ -351,6 +351,24 @@ test("sheet tabs: copies the mod with its pictures, the account hooks and its ow
   assert.equal(blockMod(builtLayout(dir), "tabs").mod, "argus-sheet-tabs");
 });
 
+test("sheet tabs: the toolbar uses the shared width only when the tab row copy writes it", () => {
+  const dir = withSheet();
+  assert.equal(run(dir).status, 0);
+  assert.match(copyText(dir, "argus-sheet-tabs", "main.js"), /argusTabWidth\(width\)/);
+  assert.equal(blockMod(builtLayout(dir), "argus-toolbar").props.tabRoom, true);
+});
+
+test("sheet tabs: a row that no longer stores its width keeps the account icons and the toolbar's labels", () => {
+  const dir = withSheet();
+  writeFileSync(join(dir, "mods", "sheet-tabs", "main.js"), SHEET_TABS_MAIN.replace("this.rowWidth = width;", "this.width = width;"));
+  const r = run(dir);
+  assert.equal(r.status, 0);
+  assert.match(r.stderr, /^build-layout: the tab width hook does not apply \(expected one row width line, found 0\); the toolbar keeps its labels and does not hide buttons$/m);
+  assert.match(copyText(dir, "argus-sheet-tabs", "main.js"), /const program = argusProgram\(this/);
+  assert.ok(!existsSync(join(dir, "mods", "argus-sheet-tabs", "tab-width.js")));
+  assert.equal(blockMod(builtLayout(dir), "argus-toolbar").props.tabRoom, undefined);
+});
+
 test("sheet pane: the header copy shows mod titles and the folder switch, which the layout declares", () => {
   const dir = withSheet();
   assert.equal(run(dir).status, 0);

@@ -262,11 +262,10 @@ test("fitCount: every button when they fit, else as many as fit beside the chip"
 });
 
 
-test("sharedRoom: only counts when the layout uses Argus's tab row copy", () => {
-  const withCopy = { id: "r", children: [{ id: "tabs", content: { mod: "argus-sheet-tabs" } }] };
-  const without = { id: "r", children: [{ id: "tabs", content: { mod: "sheet-tabs" } }] };
-  assert.equal(sharedRoom(withCopy, 640), 640);
-  assert.equal(sharedRoom(without, 640), null);
-  assert.equal(sharedRoom(withCopy, undefined), null);
-  assert.equal(sharedRoom(null, 640), null);
+test("sharedRoom: only counts when the layout turned the room on", () => {
+  assert.equal(sharedRoom({ tabRoom: true }, 640), 640);
+  assert.equal(sharedRoom({}, 640), null);
+  assert.equal(sharedRoom({ tabRoom: false }, 640), null);
+  assert.equal(sharedRoom({ tabRoom: true }, undefined), null);
+  assert.equal(sharedRoom(undefined, 640), null);
 });

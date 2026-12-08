@@ -5,7 +5,7 @@ import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AGENT_LIST_FILES } from "../scripts/agent-list.mjs";
-import { TAB_ROW_FILES, TabRowError, addTabAccountHooks } from "../scripts/tab-row.mjs";
+import { TAB_ROW_FILES, TAB_WIDTH_FILES, TabRowError, TabWidthError, addTabAccountHooks, addTabWidthHook } from "../scripts/tab-row.mjs";
 
 const RAW = readFileSync(new URL("./fixtures/tabs-main.txt", import.meta.url), "utf8");
 // Herdr's sheet-tabs stores its measured width in a size handler; the fixture predates it.
@@ -67,19 +67,24 @@ test("addTabAccountHooks: the hidden-tabs popup of Herdr 0.1.21 starts the hooks
 
 
 
-test("TAB_ROW_FILES: the agents list copy's lib files and the tab width share", () => {
-  assert.deepEqual(TAB_ROW_FILES, { ...AGENT_LIST_FILES, "tab-width.js": "lib/tab-width.js" });
+test("TAB_ROW_FILES: the same lib files as the agents list copy", () => {
+  assert.deepEqual(TAB_ROW_FILES, AGENT_LIST_FILES);
 });
 
-test("addTabAccountHooks: shares the row's width from the size handler", () => {
-  const out = addTabAccountHooks(FIXTURE);
+test("addTabWidthHook: shares the row's width from the size handler", () => {
+  const out = addTabWidthHook(FIXTURE);
   assert.ok(out.includes('import { argusTabWidth } from "./tab-width.js";'));
   assert.match(out, /^ {4}this\.rowWidth = width;\n {4}argusTabWidth\(width\);$/m);
   assert.ok(parses(out));
-  assert.equal(TAB_ROW_FILES["tab-width.js"], "lib/tab-width.js");
+  assert.deepEqual(TAB_WIDTH_FILES, { "tab-width.js": "lib/tab-width.js" });
 });
 
-test("addTabAccountHooks: refuses a row that stores its width zero times or twice", () => {
-  assert.throws(() => addTabAccountHooks(RAW), TabRowError);
-  assert.throws(() => addTabAccountHooks(FIXTURE.replace(WIDTH_METHOD, WIDTH_METHOD + WIDTH_METHOD.replace("onRowSize", "onRowSize2"))), TabRowError);
+test("addTabWidthHook: refuses a row that stores its width zero times or twice", () => {
+  assert.throws(() => addTabWidthHook(RAW), TabWidthError);
+  assert.throws(() => addTabWidthHook(FIXTURE.replace(WIDTH_METHOD, WIDTH_METHOD + WIDTH_METHOD.replace("onRowSize", "onRowSize2"))), TabWidthError);
+  assert.throws(() => addTabWidthHook(FIXTURE.replace('import { spaces, panes, run, theme } from "herdr";', "")), TabWidthError);
+});
+
+test("the account hooks do not depend on the width line", () => {
+  assert.ok(addTabAccountHooks(RAW).includes("argusProgram"));
 });

@@ -135,7 +135,7 @@ export default class Toolbar extends View {
     if (this.display !== "both") return this.display;
     const widths = { both: this.fullWidth(list, "both", look), icons: this.fullWidth(list, "icons", look) };
     return responsiveDisplay({
-      room: sharedRoom(layout(), shared(TAB_ROOM_KEY)),
+      room: sharedRoom(props(), shared(TAB_ROOM_KEY)),
       widths,
       previous: this.drawn,
     });
@@ -216,7 +216,7 @@ export default class Toolbar extends View {
     const display = this.responsive(look, list);
     this.drawn = display;
     // The buttons that fit beside the room kept for the tab row; the rest go in a popup.
-    const budget = toolbarBudget(sharedRoom(tree, shared(TAB_ROOM_KEY)));
+    const budget = toolbarBudget(sharedRoom(props(), shared(TAB_ROOM_KEY)));
     const count = fitCount(budget, this.buttonWidths(list, display, look));
     const visible = list.slice(0, count);
     const hidden = list.slice(count);

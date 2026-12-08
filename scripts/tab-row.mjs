@@ -4,7 +4,10 @@
 import { AGENT_LIST_FILES } from "./agent-list.mjs";
 
 /** The files the copy needs next to its `main.js`: copy path to repo path. */
-export const TAB_ROW_FILES = { ...AGENT_LIST_FILES, "tab-width.js": "lib/tab-width.js" };
+export const TAB_ROW_FILES = { ...AGENT_LIST_FILES };
+
+/** The file the width hook needs next to the copy's `main.js`: copy path to repo path. */
+export const TAB_WIDTH_FILES = { "tab-width.js": "lib/tab-width.js" };
 
 const HOOKS_IMPORT = 'import { argusAccountsInit, argusProgram } from "./agent-accounts-view.js";';
 const WIDTH_IMPORT = 'import { argusTabWidth } from "./tab-width.js";';
@@ -34,10 +37,7 @@ const isProgram = (text) => text === PROGRAM;
 /**
  * Herdr's tab row source with the account hooks: the import, `argusAccountsInit(this, cx)` at
  * the start of `init`, and the lead pane's program read through `argusProgram` on every line that
- * reads it (the tab row and the hidden-tabs popup). When the row stores its measured width
- * (`this.rowWidth = width;`, in `sheet-tabs`), the width also goes to `argusTabWidth`, so the toolbar can
- * follow it. A row without that line, or with it twice, is refused with the other hooks, so the
- * toolbar never reads a room that nothing writes. Only the icon reads that program; the tab name
+ * reads it (the tab row and the hidden-tabs popup). Only the icon reads that program; the tab name
  * keeps Herdr's program name. Every hook applies, or none does.
  *
  * @param {string} source The shipped `mods/sheet-tabs/main.js`.
@@ -55,8 +55,6 @@ export function addTabAccountHooks(source) {
   }
   const programs = new Set(lines.flatMap((line, i) => (isProgram(line.trim()) ? [i] : [])));
   if (programs.size === 0) throw new TabRowError("expected a program line, found 0");
-  const widths = lines.flatMap((line, i) => (line.trim() === WIDTH_LINE ? [i] : []));
-  if (widths.length !== 1) throw new TabRowError(`expected one row width line, found ${widths.length}`);
   const indent = (i) => lines[i].match(/^[ \t]*/)[0];
   const body = indent(at.init) + "  ";
   const out = [];
@@ -66,8 +64,40 @@ export function addTabAccountHooks(source) {
       return;
     }
     out.push(programs.has(i) ? `${indent(i)}${ACCOUNT_PROGRAM}` : line);
-    if (i === widths[0]) out.push(`${indent(i)}argusTabWidth(width);`);
-    if (i === at.herdrImport) out.push(HOOKS_IMPORT, WIDTH_IMPORT);
+    if (i === at.herdrImport) out.push(HOOKS_IMPORT);
+  });
+  return out.join("\n");
+}
+
+/** Herdr's tab row no longer stores its measured width on one line. */
+export class TabWidthError extends Error {
+  constructor(reason) {
+    super(`the tab width hook does not apply (${reason})`);
+    this.name = "TabWidthError";
+  }
+}
+
+/**
+ * Herdr's tab row source with the width hook: the measured width (`this.rowWidth = width;`, in the
+ * row's size handler) also goes to `argusTabWidth`, so the toolbar can follow it. This step stands
+ * alone, so the account icons do not depend on it; the layout tells the toolbar to use the shared
+ * width only when this step applied.
+ *
+ * @param {string} source The shipped `mods/sheet-tabs/main.js`.
+ * @returns {string}
+ * @throws {TabWidthError} When the import or the width line is missing or is on more than one line.
+ */
+export function addTabWidthHook(source) {
+  const lines = source.split("\n");
+  const imports = lines.flatMap((line, i) => (HERDR_IMPORT.test(line.trim()) ? [i] : []));
+  const widths = lines.flatMap((line, i) => (line.trim() === WIDTH_LINE ? [i] : []));
+  if (imports.length !== 1) throw new TabWidthError(`expected one herdr import line, found ${imports.length}`);
+  if (widths.length !== 1) throw new TabWidthError(`expected one row width line, found ${widths.length}`);
+  const out = [];
+  lines.forEach((line, i) => {
+    out.push(line);
+    if (i === widths[0]) out.push(`${line.match(/^[ \t]*/)[0]}argusTabWidth(width);`);
+    if (i === imports[0]) out.push(WIDTH_IMPORT);
   });
   return out.join("\n");
 }
