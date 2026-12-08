@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Argus needs Herdr 0.1.21 or later.
 - The Argus tab bar follows Herdr 0.1.21: when tabs overflow, it shows how many tabs are hidden on each side instead of a scrollbar. The popup that lists the hidden tabs shows each agent's account icon, like the tab row. The Settings button's update dot also shows an available update, except while Herdr downloads it automatically. Run `node scripts/build-layout.mjs` after you update so the layout gets the change.
+- The popup that lists the hidden tabs shows each agent's account icon as soon as it opens. Every agents list now shares the accounts it has found, so a new list does not show the Claude icon first or run `ps` again for the same process. Props to [@kdo](https://github.com/kdo) for this fix ([#70](https://github.com/s3rgiosan/argus/pull/70)).
 
 ## [1.23.2] - 2026-12-07
 
