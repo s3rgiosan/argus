@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { accountProgram, configDirOf } from "../lib/agent-accounts.js";
+import { accountCache, accountProgram, configDirOf, readAccountCache } from "../lib/agent-accounts.js";
 
 const HOME = "/home/test";
 const CLAUDE = { key: "claude", name: "Claude Code", icon: "icons/claude.svg", tint: false, tile: null, color: null, shell: false, agent: true };
@@ -28,4 +28,27 @@ test("accountProgram: anything else keeps its program", () => {
   const codex = { ...CLAUDE, key: "codex" };
   assert.equal(accountProgram(codex, "/home/test/.claude-work", ACCOUNTS, KNOWN), codex);
   assert.equal(accountProgram(null, "/home/test/.claude-work", ACCOUNTS, KNOWN), null);
+});
+
+test("accountCache: the view's lookups as a plain shared-state value", () => {
+  const folders = new Map([["t1", "/home/test/.claude-work"], ["t2", "/home/test/.claude"]]);
+  const pids = new Map([["t1", 101], ["t2", 102]]);
+  assert.deepEqual(accountCache("{}", KNOWN, folders, pids), {
+    text: "{}",
+    known: KNOWN,
+    agents: { t1: { pid: 101, folder: "/home/test/.claude-work" }, t2: { pid: 102, folder: "/home/test/.claude" } },
+  });
+  assert.deepEqual(accountCache(null, [], new Map([["t3", "/x"]]), new Map()).agents, {});
+});
+
+test("readAccountCache: a valid value comes back, anything else is null", () => {
+  const value = { text: "{}", known: KNOWN, agents: { t1: { pid: 101, folder: "/home/test/.claude-work" } } };
+  assert.deepEqual(readAccountCache(value), value);
+  assert.deepEqual(readAccountCache({ text: null, known: [], agents: {} }), { text: null, known: [], agents: {} });
+  assert.deepEqual(readAccountCache({ text: "{}", known: KNOWN, agents: { t1: { pid: "x", folder: "/a" }, t2: { pid: 3, folder: 4 }, t3: null, t4: { pid: 5, folder: "/b" } } }).agents, {
+    t4: { pid: 5, folder: "/b" },
+  });
+  for (const bad of [undefined, null, 3, "x", [], { text: 3, known: [], agents: {} }, { text: "{}", known: {}, agents: {} }, { text: "{}", known: [], agents: [] }]) {
+    assert.equal(readAccountCache(bad), null);
+  }
 });
