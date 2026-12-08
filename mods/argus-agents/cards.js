@@ -70,7 +70,7 @@ export function focusRow(r) {
 /**
  * The hover buttons of a row: Reopen on a snoozed row, else Snooze, and then
  * Close. Working and idle rows get no buttons. `holdTarget` gives the address
- * that Snooze and Reopen act on. Close acts on the row's own agent.
+ * that Snooze and Reopen act on. Close acts on `r.closes` (see `closeCommand`).
  */
 export function rowAction(t, view, r) {
   if (r.kind === "working" || r.kind === "idle") return null;

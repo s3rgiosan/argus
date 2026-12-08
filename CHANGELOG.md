@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- The Overview board has a Close button next to Snooze on each card and on each Snoozed row, shown on hover. It closes the agent's pane and ends its terminal, so you can get rid of an agent you no longer need without opening it.
+- The Overview board has a Close button on each card and on each Snoozed row, shown on hover next to Snooze or Reopen. It closes the agent's pane, or ends its terminal when it has no pane, so you can get rid of an agent you no longer need without opening it. On a card that a sub-agent moved, it ends only that sub-agent.
 
 ### Changed
 

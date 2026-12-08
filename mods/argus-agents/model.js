@@ -343,7 +343,9 @@ const isClaude = (row) => row?.app === "claude-code" || row?.program?.key === "c
 /**
  * The board's sections. Each row gets `kind`, `since` (when its state
  * started) and, when snoozed, `until`. Sections list pinned rows first, then
- * the newest change first. `finished` holds the finished rows that are not
+ * the newest change first. Each row also gets `closes`, the `{ address, pane }`
+ * that its close button ends: the sub-agent that raised or snoozes the row,
+ * else the row's own agent. `finished` holds the finished rows that are not
  * older than `OLDER_MS`; `older` holds the rest. A snoozed row goes to
  * `snoozed`, whatever its age. Working and idle rows take no snooze.
  *
@@ -400,7 +402,10 @@ export function buildSections(rows, track, holds, now) {
       }
     }
     const read = urgent?.address ?? row.address;
-    const shown = { ...row, kind, since, kids: words, urgent, read, claude: isClaude(byAddress.get(read)) };
+    // Close ends the sub-agent that the row shows, else the row's own agent.
+    const target = urgent ?? heldKid ?? row;
+    const closes = { address: target.address, pane: target.pane ?? null };
+    const shown = { ...row, kind, since, kids: words, urgent, read, closes, claude: isClaude(byAddress.get(read)) };
     if (heldKid) {
       sections.snoozed.push({ ...shown, until: holds[heldKid.address].until, held: heldKid.address });
       continue;
@@ -487,14 +492,17 @@ export function holdTarget(row) {
 }
 
 /**
- * The Herdr command that the close button of a row runs: `pane.close` for an
- * agent in a pane, which ends its terminal, or `terminal.kill` for a terminal
- * without a pane. Both end the agent's dependent sub-agents too.
+ * The Herdr command that the close button of a row runs, for `closes` (from
+ * `buildSections`): the sub-agent that raised or snoozes the row, else the
+ * row's own agent. `pane.close` closes an agent in a pane and ends its
+ * terminal; `terminal.kill` ends a terminal without a pane. Both end the
+ * agent's dependent sub-agents too.
  *
- * @param {{ address: string, pane: string | null }} row
+ * @param {{ address: string, pane: string | null, closes?: { address: string, pane: string | null } }} row
  * @returns {{ command: string, args: object }}
  */
 export function closeCommand(row) {
-  if (typeof row.pane === "string") return { command: "pane.close", args: { pane: row.pane } };
-  return { command: "terminal.kill", args: { terminal: row.address } };
+  const target = row.closes ?? row;
+  if (typeof target.pane === "string") return { command: "pane.close", args: { pane: target.pane } };
+  return { command: "terminal.kill", args: { terminal: target.address } };
 }
