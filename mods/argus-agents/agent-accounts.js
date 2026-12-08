@@ -40,7 +40,8 @@ export function accountProgram(program, folder, accounts, known) {
 /**
  * The account lookups of an agents list as a plain value for shared state, so another copy of
  * the list (such as the hidden-tabs popup) starts with them and runs no `ps` for a known pid.
- * An address without a pid is left out.
+ * An address without a pid is left out. The addresses are sorted, so two lists with the same
+ * lookups give the same JSON and do not write the shared value again.
  * @param {string|null} text argus.json as last read
  * @param {Array<object>} known from `knownAgents()`
  * @param {Map<string, string>} folders address to account folder
@@ -49,7 +50,7 @@ export function accountProgram(program, folder, accounts, known) {
  */
 export function accountCache(text, known, folders, pids) {
   const agents = {};
-  for (const [address, folder] of folders) {
+  for (const [address, folder] of [...folders].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
     const pid = pids.get(address);
     if (Number.isInteger(pid)) agents[address] = { pid, folder };
   }

@@ -41,6 +41,13 @@ test("accountCache: the view's lookups as a plain shared-state value", () => {
   assert.deepEqual(accountCache(null, [], new Map([["t3", "/x"]]), new Map()).agents, {});
 });
 
+test("accountCache: the same lookups give the same JSON in any order", () => {
+  const pids = new Map([["t1", 101], ["t2", 102]]);
+  const one = accountCache("{}", KNOWN, new Map([["t1", "/a"], ["t2", "/b"]]), pids);
+  const two = accountCache("{}", KNOWN, new Map([["t2", "/b"], ["t1", "/a"]]), pids);
+  assert.equal(JSON.stringify(two), JSON.stringify(one));
+});
+
 test("readAccountCache: a valid value comes back, anything else is null", () => {
   const value = { text: "{}", known: KNOWN, agents: { t1: { pid: 101, folder: "/home/test/.claude-work" } } };
   assert.deepEqual(readAccountCache(value), value);
