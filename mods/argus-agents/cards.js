@@ -67,11 +67,6 @@ export function focusRow(r) {
   else run("pane.focus", { pane: r.pane });
 }
 
-/** Shows the agent of a card or fold row, unless its Close ran a moment ago. */
-export function openRow(view, r) {
-  if (!view.closing.has(r.address)) focusRow(r);
-}
-
 /**
  * The hover buttons of a row: Reopen on a snoozed row, else Snooze, and then
  * Close. Working and idle rows get no buttons. `holdTarget` gives the address
@@ -387,7 +382,7 @@ export function card(t, view, r, data) {
     .hover((s) => s.bg(t.hover))
     .cursor_pointer()
     .on_hover(trackHover(view, id))
-    .on_click(() => openRow(view, r))
+    .on_click(() => focusRow(r))
     .child(head)
     .when(Boolean(parsed.prompt), (el) => el.child(promptLine(t, parsed.prompt)))
     .when(block !== null, (el) => el.child(block))

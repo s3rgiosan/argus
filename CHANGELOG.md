@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- A double click on the Overview board's Close button no longer shows the agent that it closes, and a click between Snooze and Close on a card no longer opens the agent.
+- A click between Snooze and Close on an Overview card no longer opens the agent. The Overview docs no longer say that Close never asks first, because Herdr can ask before it closes the pane.
 
 ## [1.24.0] - 2026-12-08
 
