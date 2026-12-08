@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { toolbarSettings, DISPLAYS } from "../lib/argus-file.js";
-import { isOpen, clickCommands, touchesFile, measuredResize, waitAfter, badFileToast, hideDisabled, shownButtons, estimateWidths, responsiveDisplay, LABELS_ROOM, LABELS_BACK, TAB_MIN, CHIP, fitCount, toolbarBudget, SETTLE_MS, POLL_MS } from "../mods/argus-toolbar/toolbar-logic.js";
+import { isOpen, clickCommands, touchesFile, measuredResize, waitAfter, badFileToast, hideDisabled, shownButtons, estimateWidths, responsiveDisplay, sharedRoom, LABELS_ROOM, LABELS_BACK, TAB_MIN, CHIP, fitCount, toolbarBudget, SETTLE_MS, POLL_MS } from "../mods/argus-toolbar/toolbar-logic.js";
 import { modSwitches } from "../lib/argus-file.js";
 
 const tree = (hidden, active) => ({
@@ -261,3 +261,12 @@ test("fitCount: every button when they fit, else as many as fit beside the chip"
   assert.equal(fitCount(500, []), 0);
 });
 
+
+test("sharedRoom: only counts when the layout uses Argus's tab row copy", () => {
+  const withCopy = { id: "r", children: [{ id: "tabs", content: { mod: "argus-sheet-tabs" } }] };
+  const without = { id: "r", children: [{ id: "tabs", content: { mod: "sheet-tabs" } }] };
+  assert.equal(sharedRoom(withCopy, 640), 640);
+  assert.equal(sharedRoom(without, 640), null);
+  assert.equal(sharedRoom(withCopy, undefined), null);
+  assert.equal(sharedRoom(null, 640), null);
+});

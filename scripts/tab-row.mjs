@@ -36,7 +36,8 @@ const isProgram = (text) => text === PROGRAM;
  * the start of `init`, and the lead pane's program read through `argusProgram` on every line that
  * reads it (the tab row and the hidden-tabs popup). When the row stores its measured width
  * (`this.rowWidth = width;`, in `sheet-tabs`), the width also goes to `argusTabWidth`, so the toolbar can
- * follow it; a row without that line is left alone. Only the icon reads that program; the tab name
+ * follow it. A row without that line, or with it twice, is refused with the other hooks, so the
+ * toolbar never reads a room that nothing writes. Only the icon reads that program; the tab name
  * keeps Herdr's program name. Every hook applies, or none does.
  *
  * @param {string} source The shipped `mods/sheet-tabs/main.js`.
@@ -55,7 +56,7 @@ export function addTabAccountHooks(source) {
   const programs = new Set(lines.flatMap((line, i) => (isProgram(line.trim()) ? [i] : [])));
   if (programs.size === 0) throw new TabRowError("expected a program line, found 0");
   const widths = lines.flatMap((line, i) => (line.trim() === WIDTH_LINE ? [i] : []));
-  if (widths.length > 1) throw new TabRowError(`expected one row width line, found ${widths.length}`);
+  if (widths.length !== 1) throw new TabRowError(`expected one row width line, found ${widths.length}`);
   const indent = (i) => lines[i].match(/^[ \t]*/)[0];
   const body = indent(at.init) + "  ";
   const out = [];
@@ -66,7 +67,7 @@ export function addTabAccountHooks(source) {
     }
     out.push(programs.has(i) ? `${indent(i)}${ACCOUNT_PROGRAM}` : line);
     if (i === widths[0]) out.push(`${indent(i)}argusTabWidth(width);`);
-    if (i === at.herdrImport) out.push(HOOKS_IMPORT, ...(widths.length ? [WIDTH_IMPORT] : []));
+    if (i === at.herdrImport) out.push(HOOKS_IMPORT, WIDTH_IMPORT);
   });
   return out.join("\n");
 }

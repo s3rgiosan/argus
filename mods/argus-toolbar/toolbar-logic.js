@@ -183,3 +183,24 @@ export function fitCount(budget, widths) {
 export function toolbarBudget(room) {
   return typeof room === "number" && Number.isFinite(room) && room > 0 ? room - TAB_MIN : null;
 }
+
+/** The mod of Argus's copy of Herdr's tab row, the one that shares the room. */
+const TAB_COPY = "argus-sheet-tabs";
+
+/**
+ * The shared room, or null when the layout does not use Argus's tab row copy. Herdr keeps shared
+ * values between runs, so a value from an earlier layout must not count when no copy writes it now.
+ *
+ * @param {unknown} tree The shown layout.
+ * @param {unknown} room The shared value.
+ * @returns {number | null}
+ */
+export function sharedRoom(tree, room) {
+  return typeof room === "number" && usesTabCopy(tree) ? room : null;
+}
+
+function usesTabCopy(node) {
+  if (!node || typeof node !== "object") return false;
+  if (node.content?.mod === TAB_COPY) return true;
+  return (node.children ?? []).some(usesTabCopy);
+}

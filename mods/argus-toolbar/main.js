@@ -7,22 +7,19 @@
 
 import { View, svg, div } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { theme, props, layout, settings, run, openOverlay, closeOverlay, appHome, readTextFile, watchFolder, notify, checking, shared, setShared } from "herdr";
+import { theme, props, layout, run, openOverlay, closeOverlay, appHome, readTextFile, watchFolder, notify, checking, shared, setShared } from "herdr";
 import { modSwitches, toolbarSettings } from "./argus-file.js";
-import { isOpen, clickCommands, waitAfter, badFileToast, measuredResize, hideDisabled, shownButtons, estimateWidths, responsiveDisplay, fitCount, toolbarBudget, POLL_MS } from "./toolbar-logic.js";
+import { isOpen, clickCommands, waitAfter, badFileToast, measuredResize, hideDisabled, shownButtons, estimateWidths, responsiveDisplay, sharedRoom, fitCount, toolbarBudget, POLL_MS } from "./toolbar-logic.js";
 import { blockResize, createModSwitch } from "./mod-switch.js";
 import { sortButtons } from "./order.js";
 import { tabBarLook } from "./tab-bar.js";
+import { TAB_ROOM_KEY, zoom } from "./tab-width.js";
 import { menuRow, menuPopup } from "./ui.js";
 import { menuHeight, menuKey } from "./menu.js";
 
 const FILE = "argus.json";
 const UNREADABLE = { title: "argus.json could not be read; using the default settings", body: "The file is too large or is not a file.", level: "warning" };
 const TOOLBAR_ID = "argus-toolbar";
-/** The window zoom: measured widths are in screen px, the layout and Herdr's tab row count in layout px. */
-const zoom = () => (Number(settings()?.zoom) > 0 ? Number(settings().zoom) : 1);
-// Argus's copy of the tab row shares the room it and the toolbar have here (lib/tab-width.js).
-const TAB_ROOM_KEY = "argus.tabs.room";
 
 export default class Toolbar extends View {
   init(_props, cx) {
@@ -138,7 +135,7 @@ export default class Toolbar extends View {
     if (this.display !== "both") return this.display;
     const widths = { both: this.fullWidth(list, "both", look), icons: this.fullWidth(list, "icons", look) };
     return responsiveDisplay({
-      room: shared(TAB_ROOM_KEY),
+      room: sharedRoom(layout(), shared(TAB_ROOM_KEY)),
       widths,
       previous: this.drawn,
     });
@@ -219,7 +216,7 @@ export default class Toolbar extends View {
     const display = this.responsive(look, list);
     this.drawn = display;
     // The buttons that fit beside the room kept for the tab row; the rest go in a popup.
-    const budget = toolbarBudget(shared(TAB_ROOM_KEY));
+    const budget = toolbarBudget(sharedRoom(tree, shared(TAB_ROOM_KEY)));
     const count = fitCount(budget, this.buttonWidths(list, display, look));
     const visible = list.slice(0, count);
     const hidden = list.slice(count);

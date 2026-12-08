@@ -209,6 +209,9 @@ export default class SheetTabs extends View {
   init() {
     this.pressed = null;
   }
+  onRowSize(width) {
+    this.rowWidth = width;
+  }
   render() {
     const lead = panes()[0];
     const program = lead?.program;
