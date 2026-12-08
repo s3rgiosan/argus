@@ -24,17 +24,21 @@ export class TabRowError extends Error {
 const ANCHORS = {
   herdrImport: (text) => HERDR_IMPORT.test(text),
   init: (text) => INIT.test(text),
-  program: (text) => text === PROGRAM,
 };
+
+/** The lines that read the lead pane's program: the tab row and, since Herdr 0.1.21, the hidden-tabs popup. */
+const isProgram = (text) => text === PROGRAM;
 
 /**
  * Herdr's tab row source with the account hooks: the import, `argusAccountsInit(this, cx)` at
- * the start of `init`, and the lead pane's program read through `argusProgram`. Only the icon
- * reads that program; the tab name keeps Herdr's program name. Every hook applies, or none does.
+ * the start of `init`, and the lead pane's program read through `argusProgram` on every line that
+ * reads it (the tab row and the hidden-tabs popup). Only the icon reads that program; the tab name
+ * keeps Herdr's program name. Every hook applies, or none does.
  *
  * @param {string} source The shipped `mods/sheet-tabs/main.js`.
  * @returns {string}
- * @throws {TabRowError} When an anchor is missing or is on more than one line.
+ * @throws {TabRowError} When the import or `init` anchor is missing or is on more than one line,
+ *   or no line reads the lead pane's program.
  */
 export function addTabAccountHooks(source) {
   const lines = source.split("\n");
@@ -44,6 +48,8 @@ export function addTabAccountHooks(source) {
     if (found.length !== 1) throw new TabRowError(`expected one ${name} line, found ${found.length}`);
     at[name] = found[0];
   }
+  const programs = new Set(lines.flatMap((line, i) => (isProgram(line.trim()) ? [i] : [])));
+  if (programs.size === 0) throw new TabRowError("expected a program line, found 0");
   const indent = (i) => lines[i].match(/^[ \t]*/)[0];
   const body = indent(at.init) + "  ";
   const out = [];
@@ -52,7 +58,7 @@ export function addTabAccountHooks(source) {
       out.push(`${indent(i)}init(_props, cx) {`, `${body}argusAccountsInit(this, cx);`);
       return;
     }
-    out.push(i === at.program ? `${indent(i)}${ACCOUNT_PROGRAM}` : line);
+    out.push(programs.has(i) ? `${indent(i)}${ACCOUNT_PROGRAM}` : line);
     if (i === at.herdrImport) out.push(HOOKS_IMPORT);
   });
   return out.join("\n");
