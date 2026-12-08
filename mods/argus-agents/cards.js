@@ -107,7 +107,8 @@ export function rowAction(t, view, r) {
     },
     { tooltip: "Close" },
   );
-  return h_flex().flex_none().gap(2).items_center().child(hold).child(close);
+  // The group stops the press too, so a click between the buttons does not reach the row.
+  return h_flex().id(`actions-${r.address}`).flex_none().gap(2).items_center().on_mouse_down("left", stopPress).child(hold).child(close);
 }
 
 /** Sets or clears the row under the pointer. */

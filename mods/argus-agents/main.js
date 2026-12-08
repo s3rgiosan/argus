@@ -465,7 +465,7 @@ export default class AgentsBoard extends View {
       .on_click(() => focusRow(r))
       .when(Boolean(pic), (el) => el.child(pic))
       .child(nameParts(t, r, { muted: snoozed }))
-      .when(hovered && action !== null, (el) => el.child(div().id(`act-${id}`).on_mouse_down("left", (_e, cx) => cx.stop_propagation()).child(action)))
+      .when(hovered && action !== null, (el) => el.child(action))
       .when(!hovered || action === null, (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child(when)))
       .child(div().size(7).mx(3).flex_none().rounded(4).bg(color));
   }
