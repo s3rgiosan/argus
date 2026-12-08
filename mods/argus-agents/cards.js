@@ -1,7 +1,7 @@
 // The views of the Overview board: a card for an agent in Needs you, Failed
 // or Finished, a one-line row for a working agent, and the state strip of the
 // last 2 hours. `view` is the board's View: it gives the icons, the row under
-// the pointer, and the snooze, reopen, answer and stop actions.
+// the pointer, and the snooze, reopen, close, answer and stop actions.
 
 import { div, image, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
@@ -68,34 +68,46 @@ export function focusRow(r) {
 }
 
 /**
- * The hover button of a row: Reopen on a snoozed row, else Snooze. Working
- * and idle rows get no button. `holdTarget` gives the address it acts on.
+ * The hover buttons of a row: Reopen on a snoozed row, else Snooze, and then
+ * Close. Working and idle rows get no buttons. `holdTarget` gives the address
+ * that Snooze and Reopen act on. Close acts on `r.closes` (see `closeCommand`).
  */
 export function rowAction(t, view, r) {
   if (r.kind === "working" || r.kind === "idle") return null;
   const target = holdTarget(r);
-  if (r.until !== undefined) {
-    return iconButton(
-      t,
-      `reopen-${r.address}`,
-      view.icon("undo-2"),
-      (_e, cx) => {
-        cx.stop_propagation();
-        view.reopenAgent(target, cx);
-      },
-      { tooltip: "Reopen" },
-    );
-  }
-  return iconButton(
+  const hold =
+    r.until !== undefined
+      ? iconButton(
+          t,
+          `reopen-${r.address}`,
+          view.icon("undo-2"),
+          (_e, cx) => {
+            cx.stop_propagation();
+            view.reopenAgent(target, cx);
+          },
+          { tooltip: "Reopen" },
+        )
+      : iconButton(
+          t,
+          `snooze-${r.address}`,
+          view.icon("clock"),
+          (_e, cx) => {
+            cx.stop_propagation();
+            view.snoozeAgent(target);
+          },
+          { tooltip: "Snooze" },
+        );
+  const close = iconButton(
     t,
-    `snooze-${r.address}`,
-    view.icon("clock"),
+    `close-${r.address}`,
+    view.icon("x"),
     (_e, cx) => {
       cx.stop_propagation();
-      view.snoozeAgent(target);
+      view.closeAgent(r, cx);
     },
-    { tooltip: "Snooze" },
+    { tooltip: "Close" },
   );
+  return h_flex().flex_none().gap(2).items_center().child(hold).child(close);
 }
 
 /** Sets or clears the row under the pointer. */

@@ -5,7 +5,7 @@
 // menu (a popup).
 
 import { View, div } from "gpui-kit";
-import { agents, terminals, spaces, theme, shared, setShared, props, openOverlay, closeOverlay, checking, readTextFile, appHome, hc, exec, panes, notify, watchFolder } from "herdr";
+import { agents, terminals, spaces, theme, shared, setShared, props, openOverlay, closeOverlay, checking, readTextFile, appHome, hc, exec, panes, notify, watchFolder, run } from "herdr";
 import { randomUUID } from "crypto";
 import {
   SNOOZES,
@@ -13,6 +13,7 @@ import {
   boardItems,
   boardSummary,
   buildSections,
+  closeCommand,
   duration,
   normalizeHolds,
   normalizeTrack,
@@ -341,6 +342,15 @@ export default class AgentsBoard extends View {
     openSnooze(address);
   }
 
+  /** Closes the agent of row `r`: its pane, or its terminal when it has no pane. */
+  closeAgent(r, cx) {
+    if (this.closed || checking()) return;
+    const { command, args } = closeCommand(r);
+    run(command, args);
+    this.hovered = null;
+    cx.notify();
+  }
+
   /** Removes the snooze of the agent at `address`. */
   reopenAgent(address, cx) {
     reopen(address);
@@ -439,7 +449,8 @@ export default class AgentsBoard extends View {
   /**
    * One agent in a fold: its program icon, space and detail, then the time in
    * its state (or the snooze's end) and a dot in the color of its kind. On
-   * hover the time gives way to the snooze button, or Reopen on a snoozed row.
+   * hover the time gives way to the snooze button (Reopen on a snoozed row) and
+   * the close button.
    */
   agentRow(t, r, now, color) {
     const snoozed = r.until !== undefined;

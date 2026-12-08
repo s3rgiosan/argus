@@ -7,6 +7,7 @@ import {
   boardSummary,
   buildSections,
   cleanTitle,
+  closeCommand,
   duration,
   holdTarget,
   OLDER_MS,
@@ -551,6 +552,35 @@ test("holdTarget gives the address a snooze or a reopen acts on", () => {
   assert.equal(holdTarget({ address: "a", urgent: null }), "a");
   assert.equal(holdTarget({ address: "a", urgent }), "kid");
   assert.equal(holdTarget({ address: "a", urgent: null, until: null }), "a");
+});
+
+test("closeCommand closes the pane of a row, or ends a paneless terminal", () => {
+  assert.deepEqual(closeCommand({ address: "a", pane: "p1", closes: { address: "a", pane: "p1" } }), { command: "pane.close", args: { pane: "p1" } });
+  assert.deepEqual(closeCommand({ address: "a", pane: "p1", closes: { address: "kid", pane: null } }), { command: "terminal.kill", args: { terminal: "kid" } });
+  assert.deepEqual(closeCommand({ address: "kid", pane: null }), { command: "terminal.kill", args: { terminal: "kid" } });
+});
+
+test("Close acts on the sub-agent that raised or snoozes a row, else on the row's own agent", () => {
+  const rows = family();
+  const track = {
+    t1: { s: "working", at: NOW - HOUR, gen: 0, turn: null },
+    t2: { s: "waiting", at: NOW - 5 * MIN, gen: 2, turn: null },
+    t3: { s: "waiting", at: NOW - MIN, gen: 0, turn: null },
+  };
+  const raised = buildSections(rows, track, {}, NOW).waiting[0];
+  assert.deepEqual(raised.closes, { address: "t3", pane: null });
+  assert.deepEqual(closeCommand(raised), { command: "terminal.kill", args: { terminal: "t3" } });
+
+  track.t3 = { s: "working", at: NOW, gen: 0, turn: null };
+  const snoozed = buildSections(rows, track, { t2: { until: NOW + HOUR, gen: 2 } }, NOW).snoozed[0];
+  assert.deepEqual(snoozed.closes, { address: "t2", pane: "p2" });
+  assert.deepEqual(closeCommand(snoozed), { command: "pane.close", args: { pane: "p2" } });
+
+  track.t1 = { s: "finished", at: NOW - MIN, gen: 0, turn: null };
+  track.t2 = { s: "working", at: NOW, gen: 2, turn: null };
+  const own = buildSections(rows, track, {}, NOW).finished[0];
+  assert.deepEqual(own.closes, { address: "t1", pane: "p1" });
+  assert.deepEqual(closeCommand(own), { command: "pane.close", args: { pane: "p1" } });
 });
 
 test("boardSummary joins the parts that apply", () => {
