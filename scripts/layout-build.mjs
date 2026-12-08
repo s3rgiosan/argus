@@ -90,6 +90,21 @@ export function panelsFromManifests(entries) {
 }
 
 /**
+ * The layout with the toolbar told to use the tab row's shared width (`tabRoom`). The build
+ * calls it only when the tab row copy has the width hook, so the toolbar never reads a width
+ * that nothing writes.
+ *
+ * @param {object} layout
+ * @returns {object}
+ */
+export function withTabRoom(layout) {
+  const out = structuredClone(layout);
+  const toolbar = find(out, TOOLBAR_ID);
+  if (toolbar?.content) toolbar.content.props = { ...toolbar.content.props, tabRoom: true };
+  return out;
+}
+
+/**
  * Returns a new layout: `main` with the keep-awake button and the toolbar
  * beside its `tabs` block and a hidden panel column. The column goes right
  * after Herdr's own `panel` block when that block sits in a row (the rounded

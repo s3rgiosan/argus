@@ -20,8 +20,8 @@ import { AGENT_LIST_FILES, AgentListError, addSheetAccountHooks } from "./agent-
 import { STYLE_FILES, StyleError, addStyleMarks, addStyleMenu, withMarksLabel } from "./space-style.mjs";
 import { SERVER_DOT_FILES, ServerDotError, addServerDots } from "./space-servers.mjs";
 import { SHEET_PANE, SHEET_SIDE, SHEET_TABS, SHIPPED_SHEET_PANE, SHIPPED_SHEET_SIDE, SHIPPED_SHEET_TABS, SKIPPED_FILES, SheetCopyError, copyManifest, ownsCopy, renameCopy, useCopy } from "./sheet-copies.mjs";
-import { TAB_ROW_FILES, TabRowError, addTabAccountHooks } from "./tab-row.mjs";
-import { buildLayout, panelsFromManifests, planLayoutFile, planStateFile, ArgusBlocksError, LAYOUT_NAME, LEGACY_NAME } from "./layout-build.mjs";
+import { TAB_ROW_FILES, TAB_WIDTH_FILES, TabRowError, TabWidthError, addTabAccountHooks, addTabWidthHook } from "./tab-row.mjs";
+import { buildLayout, withTabRoom, panelsFromManifests, planLayoutFile, planStateFile, ArgusBlocksError, LAYOUT_NAME, LEGACY_NAME } from "./layout-build.mjs";
 
 const MARKER = "argus";
 
@@ -371,6 +371,8 @@ const styleHooks = { apply: { "spaces.js": addStyleMarks, "menus.js": addStyleMe
 const devServers = existsSync(join(modsDir, "argus-dev-servers", "main.js"));
 // The dev server dots on the space rows, with argus-dev-servers installed.
 const serverDots = { apply: { "spaces.js": addServerDots }, files: SERVER_DOT_FILES, errors: [ServerDotError], warning: "the space rows show no dev server dots" };
+// The tab row copy shares its width with the toolbar; without this step the toolbar keeps its labels.
+const tabWidth = { apply: { "main.js": addTabWidthHook }, files: TAB_WIDTH_FILES, errors: [TabWidthError], warning: "the toolbar keeps its labels and does not hide buttons" };
 const copies = [
   // The mods of Herdr's main layout. Each is a whole-mod copy.
   {
@@ -407,9 +409,15 @@ const copies = [
       manifest: (shipped) => copyManifest(shipped, "Tabs"),
       owns: ownsCopy,
       errors: [SheetCopyError],
-      extends: [{ apply: { "main.js": addTabAccountHooks }, files: TAB_ROW_FILES, errors: [TabRowError], warning: "the tab row shows Herdr's icons" }],
+      extends: [
+        { apply: { "main.js": addTabAccountHooks }, files: TAB_ROW_FILES, errors: [TabRowError], warning: "the tab row shows Herdr's icons" },
+        tabWidth,
+      ],
     },
-    use: (out) => useCopy(out, SHIPPED_SHEET_TABS, SHEET_TABS),
+    use: (out, applied) => {
+      const used = useCopy(out, SHIPPED_SHEET_TABS, SHEET_TABS);
+      return applied.includes(tabWidth) ? withTabRoom(used) : used;
+    },
   },
   {
     spec: {

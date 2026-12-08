@@ -6,7 +6,12 @@ import { AGENT_LIST_FILES } from "./agent-list.mjs";
 /** The files the copy needs next to its `main.js`: copy path to repo path. */
 export const TAB_ROW_FILES = { ...AGENT_LIST_FILES };
 
+/** The file the width hook needs next to the copy's `main.js`: copy path to repo path. */
+export const TAB_WIDTH_FILES = { "tab-width.js": "lib/tab-width.js" };
+
 const HOOKS_IMPORT = 'import { argusAccountsInit, argusProgram } from "./agent-accounts-view.js";';
+const WIDTH_IMPORT = 'import { argusTabWidth } from "./tab-width.js";';
+const WIDTH_LINE = "this.rowWidth = width;";
 const HERDR_IMPORT = /^import \{[^}]*\} from "herdr";$/;
 const INIT = /^init\((?:_props, cx)?\) \{$/;
 const PROGRAM = "const program = lead?.program;";
@@ -60,6 +65,39 @@ export function addTabAccountHooks(source) {
     }
     out.push(programs.has(i) ? `${indent(i)}${ACCOUNT_PROGRAM}` : line);
     if (i === at.herdrImport) out.push(HOOKS_IMPORT);
+  });
+  return out.join("\n");
+}
+
+/** Herdr's tab row no longer stores its measured width on one line. */
+export class TabWidthError extends Error {
+  constructor(reason) {
+    super(`the tab width hook does not apply (${reason})`);
+    this.name = "TabWidthError";
+  }
+}
+
+/**
+ * Herdr's tab row source with the width hook: the measured width (`this.rowWidth = width;`, in the
+ * row's size handler) also goes to `argusTabWidth`, so the toolbar can follow it. This step stands
+ * alone, so the account icons do not depend on it; the layout tells the toolbar to use the shared
+ * width only when this step applied.
+ *
+ * @param {string} source The shipped `mods/sheet-tabs/main.js`.
+ * @returns {string}
+ * @throws {TabWidthError} When the import or the width line is missing or is on more than one line.
+ */
+export function addTabWidthHook(source) {
+  const lines = source.split("\n");
+  const imports = lines.flatMap((line, i) => (HERDR_IMPORT.test(line.trim()) ? [i] : []));
+  const widths = lines.flatMap((line, i) => (line.trim() === WIDTH_LINE ? [i] : []));
+  if (imports.length !== 1) throw new TabWidthError(`expected one herdr import line, found ${imports.length}`);
+  if (widths.length !== 1) throw new TabWidthError(`expected one row width line, found ${widths.length}`);
+  const out = [];
+  lines.forEach((line, i) => {
+    out.push(line);
+    if (i === widths[0]) out.push(`${line.match(/^[ \t]*/)[0]}argusTabWidth(width);`);
+    if (i === imports[0]) out.push(WIDTH_IMPORT);
   });
   return out.join("\n");
 }

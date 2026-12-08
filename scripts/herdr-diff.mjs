@@ -102,6 +102,7 @@ const patches = [
   { name: "argus-sheet-side space style (addStyleMenu)", file: "defaults/mods/sheet-side/menus.js", apply: spaceStyle.addStyleMenu },
   { name: "argus-sheet-side accounts (addSheetAccountHooks)", file: "defaults/mods/sheet-side/agents.js", apply: (source) => agentList.addSheetAccountHooks(source) },
   { name: "argus-sheet-tabs (addTabAccountHooks)", file: "defaults/mods/sheet-tabs/main.js", apply: tabRow.addTabAccountHooks },
+  { name: "argus-sheet-tabs (addTabWidthHook)", file: "defaults/mods/sheet-tabs/main.js", apply: tabRow.addTabWidthHook },
   { name: "argus-sheet-pane (patchPaneHeader + addFolderOption)", file: "defaults/mods/sheet-pane/main.js", apply: (source) => paneHeader.addFolderOption(paneHeader.patchPaneHeader(source)) },
 ];
 for (const patch of patches) {
