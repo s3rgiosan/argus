@@ -334,6 +334,52 @@ const family = () => {
   return rows;
 };
 
+test("a sub-agent of a sub-agent is a kid of the top agent and can raise it", () => {
+  const rows = boardItems(
+    [agent(), agent({ address: "t2", pane: "p2" }), agent({ address: "t3", pane: "p3", status: "blocked" })],
+    [
+      { address: "t1", state: "live" },
+      { address: "t2", state: "live", parent: "t1" },
+      { address: "t3", state: "live", parent: "t2" },
+      { address: "t4", state: "live", status: "blocked", parent: "t3", name: "deep" },
+    ],
+    [],
+  );
+  assert.deepEqual(rows.map((r) => [r.address, r.nested]), [["t1", null], ["t2", "t1"], ["t3", "t1"], ["t4", "t1"]]);
+  const track = {
+    t1: { s: "working", at: NOW - HOUR, gen: 0, turn: null },
+    t2: { s: "working", at: NOW, gen: 0, turn: null },
+    t3: { s: "waiting", at: NOW - 2 * MIN, gen: 0, turn: null },
+    t4: { s: "waiting", at: NOW - MIN, gen: 0, turn: null },
+  };
+  const s = buildSections(rows, track, {}, NOW);
+  assert.deepEqual(s.waiting.map((r) => [r.address, r.urgent?.address, r.kids.map((k) => k.address)]), [["t1", "t3", ["t2", "t3", "t4"]]]);
+});
+
+test("a paneless sub-agent of a paneless sub-agent is a kid of the top agent", () => {
+  const rows = boardItems(
+    [agent()],
+    [
+      { address: "t2", state: "live", status: "working", parent: "t1" },
+      { address: "t3", state: "live", status: "blocked", parent: "t2" },
+    ],
+    [],
+  );
+  assert.deepEqual(rows.map((r) => [r.address, r.nested, r.space]), [["t1", null, "example-repo"], ["t2", "t1", "example-repo"], ["t3", "t1", "example-repo"]]);
+});
+
+test("agents whose parents form a loop stay on the board as top-level rows", () => {
+  const rows = boardItems(
+    [agent(), agent({ address: "t2", pane: "p2", status: "blocked" })],
+    [
+      { address: "t1", state: "live", parent: "t2" },
+      { address: "t2", state: "live", parent: "t1" },
+    ],
+    [],
+  );
+  assert.deepEqual(rows.map((r) => [r.address, r.nested]), [["t1", null], ["t2", null]]);
+});
+
 test("a waiting kid raises a working parent to waiting with the kid's since", () => {
   const rows = family();
   const track = {
