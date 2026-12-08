@@ -65,5 +65,16 @@ test("addTabAccountHooks: the hidden-tabs popup of Herdr 0.1.21 starts the hooks
 
 
 test("TAB_ROW_FILES: the same lib files as the agents list copy", () => {
-  assert.deepEqual(TAB_ROW_FILES, AGENT_LIST_FILES);
+  assert.deepEqual(TAB_ROW_FILES, { ...AGENT_LIST_FILES, "tab-width.js": "lib/tab-width.js" });
+});
+
+test("addTabAccountHooks: shares the row's width when the row stores it", () => {
+  const withWidth = FIXTURE.replace("  init() {", "  init() {\n    this.onSize = (width) => {\n      this.rowWidth = width;\n    };");
+  const out = addTabAccountHooks(withWidth);
+  assert.ok(out.includes('import { argusTabWidth } from "./tab-width.js";'));
+  assert.match(out, /^ {6}this\.rowWidth = width;\n {6}argusTabWidth\(width\);$/m);
+  assert.ok(parses(out));
+  assert.ok(!addTabAccountHooks(FIXTURE).includes("argusTabWidth"));
+  assert.throws(() => addTabAccountHooks(withWidth.replace("  init() {", "  init() {\n    this.rowWidth = width;\n    this.rowWidth = width;")), TabRowError);
+  assert.equal(TAB_ROW_FILES["tab-width.js"], "lib/tab-width.js");
 });

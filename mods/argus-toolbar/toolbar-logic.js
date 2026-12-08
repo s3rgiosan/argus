@@ -107,3 +107,79 @@ export function hideDisabled(tree, ids, disabled) {
   if (typeof active !== "string" || !disabled.includes(active) || !isOpen(tree, ids, active)) return [];
   return [["layout.hide", { id: ids.panel }]];
 }
+
+/** The tab row's width, without the toolbar, that shows the labels: Herdr's own rule for its Files and Changes labels (110 px of tabs, 150 px of labels, 51 px of margins). */
+export const LABELS_ROOM = 311;
+/** Extra room the labels need to come back after the toolbar showed icons, so the buttons do not flip at the edge. */
+export const LABELS_BACK = 24;
+
+/**
+ * The width of the toolbar's block for a mode, estimated from its buttons: 10 px of
+ * padding, a 3 px gap between buttons, and per button its side padding, a 14 px icon,
+ * the icon's gap and about 7 px per label character. A button without an icon shows
+ * its label in every mode.
+ *
+ * @param {{ label: string, icon?: string | null }[]} buttons
+ * @param {{ padding: number, gap: number }} size The button's side padding and icon gap.
+ * @returns {{ both: number, icons: number }}
+ */
+export function estimateWidths(buttons, size) {
+  const list = buttons ?? [];
+  const add = (mode) =>
+    list.reduce((sum, { label, icon }) => {
+      const text = 7 * String(label ?? "").length;
+      const slot = mode === "icons" && icon ? 0 : text + (icon ? size.gap : 0);
+      return sum + 2 * size.padding + (icon ? 14 : 0) + slot;
+    }, 0);
+  const gaps = 3 * Math.max(0, list.length - 1);
+  return { both: BAR_PAD + add("both") + gaps, icons: BAR_PAD + add("icons") + gaps };
+}
+
+/**
+ * Whether the toolbar shows labels with its icons ("both") or icons only ("icons"),
+ * from the room the tab row and the toolbar share. That room only changes with
+ * the window, not with the toolbar's own mode. Without it (a tab row that does
+ * not share it) the toolbar keeps the labels.
+ *
+ * @param {{ room: unknown, widths: { both: number, icons: number }, previous?: "both" | "icons" }} input
+ *   `widths` is the toolbar block's width for each mode.
+ * @returns {"both" | "icons"}
+ */
+export function responsiveDisplay({ room, widths, previous }) {
+  if (!(typeof room === "number" && Number.isFinite(room) && room > 0)) return "both";
+  return room - widths.both >= LABELS_ROOM + (previous === "icons" ? LABELS_BACK : 0) ? "both" : "icons";
+}
+
+/** The room kept for the tab row before the toolbar takes any: Herdr's 110 px of tabs, its two icon buttons (64 px) and 51 px of margins. */
+export const TAB_MIN = 225;
+/** The width of the "N ›" chip that lists the hidden buttons, with its gap to the last button. */
+export const CHIP = 46;
+const GAP = 3;
+
+/**
+ * How many buttons fit in the toolbar's `budget`. All of them when they fit;
+ * otherwise as many as fit beside the "N ›" chip, possibly none.
+ *
+ * @param {unknown} budget The toolbar's width in px, with its padding.
+ * @param {number[]} widths Each button's width, in the order they show.
+ * @returns {number}
+ */
+export function fitCount(budget, widths) {
+  if (typeof budget !== "number" || !Number.isFinite(budget)) return widths.length;
+  const need = (k) => BAR_PAD + widths.slice(0, k).reduce((sum, w) => sum + w, 0) + GAP * Math.max(0, k - 1);
+  if (need(widths.length) <= budget) return widths.length;
+  let k = widths.length - 1;
+  while (k > 0 && need(k) + GAP + CHIP > budget) k -= 1;
+  return k;
+}
+
+/**
+ * The toolbar's width budget: the shared room less the room kept for the tab
+ * row. Null when the room is unknown, which means no limit.
+ *
+ * @param {unknown} room
+ * @returns {number | null}
+ */
+export function toolbarBudget(room) {
+  return typeof room === "number" && Number.isFinite(room) && room > 0 ? room - TAB_MIN : null;
+}

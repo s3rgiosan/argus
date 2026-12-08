@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { toolbarSettings, DISPLAYS } from "../lib/argus-file.js";
-import { isOpen, clickCommands, touchesFile, measuredResize, waitAfter, badFileToast, hideDisabled, shownButtons, SETTLE_MS, POLL_MS } from "../mods/argus-toolbar/toolbar-logic.js";
+import { isOpen, clickCommands, touchesFile, measuredResize, waitAfter, badFileToast, hideDisabled, shownButtons, estimateWidths, responsiveDisplay, LABELS_ROOM, LABELS_BACK, TAB_MIN, CHIP, fitCount, toolbarBudget, SETTLE_MS, POLL_MS } from "../mods/argus-toolbar/toolbar-logic.js";
 import { modSwitches } from "../lib/argus-file.js";
 
 const tree = (hidden, active) => ({
@@ -203,3 +203,61 @@ test("hideDisabled hides the panel only while it shows a turned-off mod", () => 
   assert.deepEqual(hideDisabled(tree(false, "argus-agents"), ids, ["argus-tsk"]), []);
   assert.deepEqual(hideDisabled({ id: "root" }, ids, ["argus-tsk"]), []);
 });
+
+const BUTTONS = [
+  { label: "Issues", icon: "i.svg" },
+  { label: "Pull requests", icon: "p.svg" },
+  { label: "Plain" },
+];
+const SIZE = { padding: 9, gap: 6 };
+
+test("estimateWidths: icons mode drops the label and the gap of a button with an icon", () => {
+  const { both, icons } = estimateWidths(BUTTONS, SIZE);
+  assert.equal(both, 10 + (18 + 14 + 6 + 42) + (18 + 14 + 6 + 91) + (18 + 35) + 6);
+  assert.equal(icons, 10 + 32 + 32 + (18 + 35) + 6);
+  assert.deepEqual(estimateWidths(undefined, SIZE), { both: 10, icons: 10 });
+});
+
+test("responsiveDisplay: labels while the shared room allows them, icons below it", () => {
+  const widths = { both: 400, icons: 120 };
+  const at = (room, previous) => responsiveDisplay({ room, widths, previous });
+  assert.equal(at(400 + LABELS_ROOM, "both"), "both");
+  assert.equal(at(400 + LABELS_ROOM - 1, "both"), "icons");
+});
+
+test("responsiveDisplay: labels need extra room to come back after icons", () => {
+  const widths = { both: 400, icons: 120 };
+  const edge = 400 + LABELS_ROOM;
+  const at = (room, previous) => responsiveDisplay({ room, widths, previous });
+  assert.equal(at(edge, "icons"), "icons");
+  assert.equal(at(edge + LABELS_BACK, "icons"), "both");
+  assert.equal(at(edge, "both"), "both");
+});
+
+test("responsiveDisplay: keeps the labels when the room is unknown", () => {
+  const widths = { both: 400, icons: 120 };
+  assert.equal(responsiveDisplay({ room: undefined, widths }), "both");
+  assert.equal(responsiveDisplay({ room: 0, widths }), "both");
+});
+
+test("toolbarBudget: the shared room, less the room kept for tabs", () => {
+  assert.equal(toolbarBudget(700), 700 - TAB_MIN);
+  assert.equal(toolbarBudget(undefined), null);
+  assert.equal(toolbarBudget(0), null);
+});
+
+test("fitCount: every button when they fit, else as many as fit beside the chip", () => {
+  const widths = [40, 40, 40, 40];
+  const all = 10 + 160 + 9;
+  assert.equal(fitCount(all, widths), 4);
+  assert.equal(fitCount(null, widths), 4);
+  // The chip takes room too, so a bar one px short loses two buttons.
+  assert.equal(fitCount(all - 1, widths), 2);
+  const wide = [60, 60, 60, 60];
+  assert.equal(fitCount(10 + 3 * 60 + 6 + 3 + CHIP, wide), 3);
+  assert.equal(fitCount(10 + 3 * 60 + 6 + 3 + CHIP - 1, wide), 2);
+  assert.equal(fitCount(10 + CHIP, widths), 0);
+  assert.equal(fitCount(-50, widths), 0);
+  assert.equal(fitCount(500, []), 0);
+});
+

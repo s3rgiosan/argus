@@ -5,26 +5,40 @@
 // `argus.json` in Herdr's app folder. A mod turned off in `mods.disabled` has
 // no button, and its panel closes.
 
-import { View, svg } from "gpui-kit";
+import { View, svg, div } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { theme, props, layout, run, appHome, readTextFile, watchFolder, notify, checking, shared, setShared } from "herdr";
+import { theme, props, layout, settings, run, openOverlay, closeOverlay, appHome, readTextFile, watchFolder, notify, checking, shared, setShared } from "herdr";
 import { modSwitches, toolbarSettings } from "./argus-file.js";
-import { isOpen, clickCommands, waitAfter, badFileToast, measuredResize, hideDisabled, shownButtons, POLL_MS } from "./toolbar-logic.js";
+import { isOpen, clickCommands, waitAfter, badFileToast, measuredResize, hideDisabled, shownButtons, estimateWidths, responsiveDisplay, fitCount, toolbarBudget, POLL_MS } from "./toolbar-logic.js";
 import { blockResize, createModSwitch } from "./mod-switch.js";
 import { sortButtons } from "./order.js";
 import { tabBarLook } from "./tab-bar.js";
+import { menuRow, menuPopup } from "./ui.js";
+import { menuHeight, menuKey } from "./menu.js";
 
 const FILE = "argus.json";
 const UNREADABLE = { title: "argus.json could not be read; using the default settings", body: "The file is too large or is not a file.", level: "warning" };
 const TOOLBAR_ID = "argus-toolbar";
+/** The window zoom: measured widths are in screen px, the layout and Herdr's tab row count in layout px. */
+const zoom = () => (Number(settings()?.zoom) > 0 ? Number(settings().zoom) : 1);
+// Argus's copy of the tab row shares the room it and the toolbar have here (lib/tab-width.js).
+const TAB_ROOM_KEY = "argus.tabs.room";
 
 export default class Toolbar extends View {
   init(_props, cx) {
+    // Opened as the popup that lists the buttons that do not fit.
+    if (props()?.hidden) {
+      this.menu = { at: 0, focus: cx.focus_handle() };
+      this.menu.focus.focus();
+      return;
+    }
+    this.widths = {};
     this.order = null;
     this.display = "both";
     this.text = undefined;
     this.warned = undefined;
     this.failed = false;
+    this.drawn = "both";
     // The turned-off mods: their buttons hide, and their open panel closes.
     this.modSwitch = createModSwitch(TOOLBAR_ID, { appHome, readTextFile, watchFolder, shared, setShared, checking });
     if (checking()) return;
@@ -36,7 +50,7 @@ export default class Toolbar extends View {
   }
 
   close() {
-    this.modSwitch.stop();
+    this.modSwitch?.stop();
   }
 
   /** Hides the panel column when it shows a turned-off mod, and empties the block when no button is left. */
@@ -112,18 +126,103 @@ export default class Toolbar extends View {
 
   /** Resizes the toolbar block to the measured button row when its live width differs. */
   fit(width) {
-    const px = measuredResize(layout(), TOOLBAR_ID, width);
+    const px = measuredResize(layout(), TOOLBAR_ID, width / zoom());
     if (px !== null) run("layout.resize", { id: TOOLBAR_ID, px });
+  }
+
+  /**
+   * The display to draw. "both" follows the room the tab row has, like Herdr's Files and
+   * Changes buttons; "icons" and "labels" from argus.json stay as set.
+   */
+  responsive(look, list) {
+    if (this.display !== "both") return this.display;
+    const widths = { both: this.fullWidth(list, "both", look), icons: this.fullWidth(list, "icons", look) };
+    return responsiveDisplay({
+      room: shared(TAB_ROOM_KEY),
+      widths,
+      previous: this.drawn,
+    });
+  }
+
+  /** The widths of the buttons in a mode, in order. */
+  buttonWidths(list, mode, look) {
+    return list.map((button) => {
+      const measured = this.widths[`${mode}:${button.id}`];
+      if (measured !== undefined) return measured;
+      const one = estimateWidths([button], look.button);
+      const icon = button.icon ? 14 + look.button.gap : 0;
+      return (mode === "icons" ? one.icons : mode === "labels" ? one.both - icon : one.both) - 10;
+    });
+  }
+
+  /** The block's width in a mode with every button showing. */
+  fullWidth(list, mode, look) {
+    const widths = this.buttonWidths(list, mode, look);
+    return 10 + widths.reduce((sum, w) => sum + w, 0) + 3 * Math.max(0, widths.length - 1);
+  }
+
+  /** Lists the buttons that do not fit. */
+  openHidden(hidden, ids) {
+    openOverlay({
+      mod: TOOLBAR_ID,
+      kind: "popup",
+      width: 220,
+      height: menuHeight(hidden.length, 0, { max: 310 }),
+      props: { hidden, panel: ids.panel, stack: ids.stack },
+    });
+  }
+
+  renderMenu(t) {
+    const { hidden, panel, stack, overlay } = props();
+    const ids = { panel, stack };
+    const close = () => closeOverlay(overlay);
+    const pick = (button) => {
+      close();
+      for (const [name, args] of clickCommands(layout(), ids, button.id)) run(name, args);
+    };
+    const tree = layout();
+    return menuPopup(t, {
+      id: "hidden-buttons",
+      listId: "hidden-buttons-list",
+      handle: this.menu.focus,
+      height: menuHeight(hidden.length, 0, { max: 310 }),
+      onKey: (e, cx) => {
+        const move = menuKey(this.menu.at, e.key, hidden.length);
+        if (!move.handled) return;
+        this.menu.at = move.at;
+        cx.stop_propagation();
+        if (move.action === "close") close();
+        else if (move.action === "pick") pick(hidden[move.at]);
+        else cx.notify();
+      },
+      parts: hidden.map((button, index) =>
+        menuRow(t, `hidden-${button.id}`, {
+          label: button.label,
+          active: index === this.menu.at,
+          trailing: isOpen(tree, ids, button.id) ? div().size(6).rounded(3).flex_none().bg(t.accent) : null,
+          tick: "",
+          onClick: () => pick(button),
+        }),
+      ),
+    });
   }
 
   render() {
     const t = theme();
+    if (this.menu) return this.renderMenu(t);
     const { panel, stack, buttons } = props() ?? {};
     const look = tabBarLook(props());
     const size = look.button;
     const ids = { panel, stack };
     const tree = layout();
-    const display = this.display;
+    const list = sortButtons(shownButtons(buttons, this.modSwitch.disabled), this.order);
+    const display = this.responsive(look, list);
+    this.drawn = display;
+    // The buttons that fit beside the room kept for the tab row; the rest go in a popup.
+    const budget = toolbarBudget(shared(TAB_ROOM_KEY));
+    const count = fitCount(budget, this.buttonWidths(list, display, look));
+    const visible = list.slice(0, count);
+    const hidden = list.slice(count);
     const stop = (_e, cx) => cx.stop_propagation();
 
     const button = ({ id, label, icon }) => {
@@ -143,6 +242,12 @@ export default class Toolbar extends View {
         .text_color(on ? t.foreground : t.muted)
         .hover((s) => s.bg(t.hover).text_color(t.foreground))
         .on_mouse_down("left", stop)
+        .on_size_change((box, cx) => {
+          const w = Math.ceil(box.width / zoom());
+          if (this.widths[`${display}:${id}`] === w) return;
+          this.widths[`${display}:${id}`] = w;
+          cx.notify();
+        })
         .on_click(() => {
           for (const [name, args] of clickCommands(layout(), ids, id)) run(name, args);
         })
@@ -158,7 +263,28 @@ export default class Toolbar extends View {
       .items_center()
       .when(look.row !== null, (el) => el.h(look.row))
       .on_size_change((size) => this.fit(size.width))
-      .children(sortButtons(shownButtons(buttons, this.modSwitch.disabled), this.order).map(button));
+      .children(visible.map(button))
+      .when(hidden.length > 0, (el) =>
+        el.child(
+          h_flex()
+            .id("more-buttons")
+            .h(22)
+            .px(7)
+            .flex_none()
+            .items_center()
+            .rounded(11)
+            .text_size(11.5)
+            .font_medium()
+            .bg(t.raised)
+            .text_color(t.muted)
+            .hover((s) => s.bg(t.hover).text_color(t.foreground))
+            .accessibility_label(`${hidden.length} more buttons`)
+            .tooltip(`${hidden.length} more`)
+            .on_mouse_down("left", stop)
+            .on_click(() => this.openHidden(hidden.map(({ id, label }) => ({ id, label })), ids))
+            .child(`${hidden.length} ›`),
+        ),
+      );
     return h_flex()
       .size_full()
       .min_w(0)
