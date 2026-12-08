@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.24.0] - 2026-12-08
+
 ### Added
 
 - The Overview board has a Close button on each card and on each Snoozed row, shown on hover next to Snooze or Reopen. It closes the agent's pane, or ends its terminal when it has no pane, so you can get rid of an agent you no longer need without opening it. On a card that a sub-agent moved, it ends only that sub-agent.
@@ -593,7 +595,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `scripts/install.sh` copies the mods into Herdr's mods folder.
 - `lib/ui.js` holds shared building blocks in the sizes of Herdr's own panels, and `argus-claude-usage` uses Lucide icons.
 
-[Unreleased]: https://github.com/s3rgiosan/argus/compare/1.23.2...HEAD
+[Unreleased]: https://github.com/s3rgiosan/argus/compare/1.24.0...HEAD
+[1.24.0]: https://github.com/s3rgiosan/argus/compare/1.23.2...1.24.0
 [1.23.2]: https://github.com/s3rgiosan/argus/compare/1.23.1...1.23.2
 [1.23.1]: https://github.com/s3rgiosan/argus/compare/1.23.0...1.23.1
 [1.23.0]: https://github.com/s3rgiosan/argus/compare/1.22.1...1.23.0
