@@ -42,7 +42,9 @@ export function normalizeScreens(value) {
  * the parser gives nothing for another program. With no stored entry, or a
  * stored entry older than the row's state, a row is due unless this copy
  * tried a read of it in its current state less than `READ_MS` ago, so a read
- * that fails waits before it runs again.
+ * that fails waits before it runs again. A finished or failed row waits
+ * `FINISH_READ_MS` instead, and gets no new try once it is more than
+ * `FINISH_WINDOW_MS` in its state.
  * @param {{waiting?: any[], working?: any[], failed?: any[], finished?: any[]}} sections
  * @param {Screens} screens
  * @param {Record<string, number>} readAt Last read time of this copy for each address.
@@ -56,7 +58,12 @@ export function dueReads(sections, screens, readAt, now) {
     if (row.claude !== true) continue;
     const entry = screens[row.read];
     const tried = readAt[row.read];
-    let isDue = tried === undefined || tried < row.since || now - tried >= READ_MS;
+    const first = tried === undefined || tried < row.since;
+    let isDue = first || now - tried >= READ_MS;
+    // A finished or failed screen that could not be read is tried again every 30 s, and only in the first 10 minutes of the state.
+    if (!first && (row.kind === "finished" || row.kind === "failed")) {
+      isDue = now - row.since <= FINISH_WINDOW_MS && now - tried >= FINISH_READ_MS;
+    }
     if (entry && entry.at >= row.since && entry.kind === row.kind) {
       const last = Math.max(entry.at, tried ?? 0);
       switch (row.kind) {
