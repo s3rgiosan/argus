@@ -7,6 +7,7 @@ import {
   boardSummary,
   buildSections,
   cleanTitle,
+  closeCommand,
   duration,
   holdTarget,
   OLDER_MS,
@@ -551,6 +552,12 @@ test("holdTarget gives the address a snooze or a reopen acts on", () => {
   assert.equal(holdTarget({ address: "a", urgent: null }), "a");
   assert.equal(holdTarget({ address: "a", urgent }), "kid");
   assert.equal(holdTarget({ address: "a", urgent: null, until: null }), "a");
+});
+
+test("closeCommand closes the pane of a row, or ends a paneless terminal", () => {
+  assert.deepEqual(closeCommand({ address: "a", pane: "p1", peek: false }), { command: "pane.close", args: { pane: "p1" } });
+  assert.deepEqual(closeCommand({ address: "kid", pane: null, peek: true }), { command: "terminal.kill", args: { terminal: "kid" } });
+  assert.deepEqual(closeCommand({ address: "a", pane: "p1", peek: false, until: NOW, held: "kid" }), { command: "pane.close", args: { pane: "p1" } });
 });
 
 test("boardSummary joins the parts that apply", () => {

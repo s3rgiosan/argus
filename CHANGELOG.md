@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- The Overview board has a Close button next to Snooze on each card and on each Snoozed row, shown on hover. It closes the agent's pane and ends its terminal, so you can get rid of an agent you no longer need without opening it.
+
 ### Changed
 
 - Argus needs Herdr 0.1.21 or later.

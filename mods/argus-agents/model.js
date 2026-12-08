@@ -485,3 +485,16 @@ export function holdTarget(row) {
   if (row.until !== undefined) return row.held ?? row.address;
   return row.urgent?.address ?? row.address;
 }
+
+/**
+ * The Herdr command that the close button of a row runs: `pane.close` for an
+ * agent in a pane, which ends its terminal, or `terminal.kill` for a terminal
+ * without a pane. Both end the agent's dependent sub-agents too.
+ *
+ * @param {{ address: string, pane: string | null }} row
+ * @returns {{ command: string, args: object }}
+ */
+export function closeCommand(row) {
+  if (typeof row.pane === "string") return { command: "pane.close", args: { pane: row.pane } };
+  return { command: "terminal.kill", args: { terminal: row.address } };
+}
