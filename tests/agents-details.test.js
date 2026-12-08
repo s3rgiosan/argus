@@ -361,6 +361,22 @@ test("mergeScreens keeps a write of another copy and drops gone addresses", () =
   assert.equal(mergeScreens({ gone: entry(1, "waiting") }, {}, new Set()).write, true);
 });
 
+test("mergeScreens keeps a newer screen of another copy over an older read", () => {
+  const current = { a: entry(200, "waiting", { question: "New?" }) };
+  const got = mergeScreens(current, { a: entry(100, "waiting", { question: "Old?" }) }, new Set(["a"]));
+  assert.deepEqual(got.screens, current);
+  assert.equal(got.write, false);
+  assert.deepEqual(mergeScreens(current, { a: entry(300, "waiting") }, new Set(["a"])).screens, { a: entry(300, "waiting") });
+});
+
+test("mergeDiffs keeps a newer diff of another copy over an older read", () => {
+  const d = (at, added) => ({ at, added, deleted: 0, files: 1 });
+  const current = { "/home/test/a": d(200, 5) };
+  const got = mergeDiffs(current, { "/home/test/a": d(100, 1) }, new Set(["/home/test/a"]));
+  assert.deepEqual(got.diffs, current);
+  assert.equal(got.write, false);
+});
+
 test("mergeDiffs keeps a write of another copy and drops folders no card uses", () => {
   const d = (at) => ({ at, added: 1, deleted: 0, files: 1 });
   const current = { "/home/test/a": d(1), "/home/test/b": d(1), "/home/test/old": d(1) };
