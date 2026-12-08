@@ -57,6 +57,22 @@ test("dueReads re-reads a finished agent for 10 minutes only", () => {
   assert.equal(dueReads(stale, { f: entry(NOW - FINISH_READ_MS * 2, "finished") }, {}, NOW).length, 0);
 });
 
+test("dueReads retries a finished or failed agent with no screen every 30 s, for 10 minutes", () => {
+  for (const kind of ["finished", "failed"]) {
+    const recent = sections({ [kind]: [row("f", kind, NOW - 60_000)] });
+    // The first read of the state is due.
+    assert.equal(dueReads(recent, {}, {}, NOW).length, 1);
+    assert.equal(dueReads(recent, {}, { f: NOW - 120_000 }, NOW).length, 1);
+    // A read that failed waits 30 s, not 5 s.
+    assert.equal(dueReads(recent, {}, { f: NOW - READ_MS }, NOW).length, 0);
+    assert.equal(dueReads(recent, {}, { f: NOW - FINISH_READ_MS }, NOW).length, 1);
+    // After 10 minutes in the state, a failed read is not tried again.
+    const stale = sections({ [kind]: [row("f", kind, NOW - FINISH_WINDOW_MS - 1)] });
+    assert.equal(dueReads(stale, {}, {}, NOW).length, 1);
+    assert.equal(dueReads(stale, {}, { f: NOW - FINISH_READ_MS * 2 }, NOW).length, 0);
+  }
+});
+
 test("dueReads reads again when the kind changes or the agent moved on", () => {
   const secs = sections({ working: [row("w", "working", NOW - 1000)] });
   assert.equal(dueReads(secs, { w: entry(NOW - 500, "waiting") }, {}, NOW).length, 1);

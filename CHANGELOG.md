@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The Overview board no longer reads the screen of a finished or failed Claude Code agent every 5 seconds when that read keeps failing. It tries again every 30 seconds, and stops 10 minutes after the agent finished or failed.
 - A sub-agent of a sub-agent now shows on the Overview board, as a sub-agent of the top agent. When it waits on you or fails, it moves that agent's card up like any sub-agent. Agents whose parents point at each other now get their own rows instead of being hidden.
 - A click between Snooze and Close on an Overview card no longer opens the agent. The Overview docs no longer say that Close never asks first, because Herdr can ask before it closes the pane.
 
