@@ -13,6 +13,7 @@ import {
   folderOf,
   resolveDocLink,
   readState,
+  touchesDoc,
 } from "../mods/argus-markdown/preview.js";
 
 const click = (link = {}, source = {}) => ({
@@ -89,4 +90,14 @@ test("readState turns a read into the document or a note", () => {
   assert.deepEqual(readState(null, null), { kind: "note", text: NOT_FOUND });
   assert.deepEqual(readState(null, new Error("Text file exceeds 1 MiB")), { kind: "note", text: TOO_LARGE });
   assert.deepEqual(readState(null, new Error("denied")), { kind: "note", text: UNREADABLE });
+});
+
+test("touchesDoc matches the file by name, also under a resolved folder path", () => {
+  const path = "/tmp/docs/plan.md";
+  assert.equal(touchesDoc(["/tmp/docs/plan.md"], path), true);
+  assert.equal(touchesDoc(["/private/tmp/docs/plan.md"], path), true);
+  assert.equal(touchesDoc(["/private/tmp/docs/PLAN.md"], path), true);
+  assert.equal(touchesDoc(["/private/tmp/docs/"], path), true);
+  assert.equal(touchesDoc(["/private/tmp/docs/other.md"], path), false);
+  assert.equal(touchesDoc(["/"], "/plan.md"), true);
 });

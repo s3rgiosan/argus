@@ -16,6 +16,8 @@ function fakeHerdr({ files = {}, store = {}, disabled } = {}) {
     store: { "argus.mods.disabled": disabled, ...store },
     reads: [],
     watches: [],
+    // The order of the reads and watches of the shown file's folder.
+    log: [],
     commands: [],
     appHome: () => DIR,
     checking: () => false,
@@ -23,6 +25,7 @@ function fakeHerdr({ files = {}, store = {}, disabled } = {}) {
     theme: () => ({}),
     readTextFile: async (path) => {
       herdr.reads.push(path);
+      herdr.log.push(`read ${path}`);
       if (path === `${DIR}/argus.json`) return disabled ? JSON.stringify({ mods: { disabled } }) : null;
       return herdr.files[path] ?? null;
     },
@@ -30,6 +33,7 @@ function fakeHerdr({ files = {}, store = {}, disabled } = {}) {
       let settleWatch;
       const watch = /** @type {any} */ (new Promise((resolve) => (settleWatch = resolve)));
       watch.path = path;
+      herdr.log.push(`watch ${path}`);
       watch.cancelled = false;
       watch.settle = settleWatch;
       watch.cancel = () => {
@@ -131,5 +135,25 @@ test("pane does nothing while the mod is off", async () => {
   const { view } = await openPane(herdr);
   assert.equal(herdr.reads.includes(PLAN), false);
   assert.deepEqual(watchesOf(herdr, "/home/test/docs"), []);
+  view.close();
+});
+
+test("a change reported under the resolved folder path reloads", async () => {
+  const herdr = fakeHerdr({ files: { [PLAN]: "# Plan" }, store: { "argus-markdown.files": { t1: PLAN } } });
+  const { view } = await openPane(herdr);
+  herdr.files[PLAN] = "# Plan, step two";
+  watchesOf(herdr, "/home/test/docs")[0].settle(["/private/home/test/docs/plan.md"]);
+  await settle();
+  assert.deepEqual(view.state, { kind: "doc", text: "# Plan, step two" });
+  view.close();
+});
+
+test("each watch starts before the read it guards", async () => {
+  const herdr = fakeHerdr({ files: { [PLAN]: "# Plan" }, store: { "argus-markdown.files": { t1: PLAN } } });
+  const { view } = await openPane(herdr);
+  watchesOf(herdr, "/home/test/docs")[0].settle([PLAN]);
+  await settle();
+  const own = herdr.log.filter((entry) => entry.endsWith("/home/test/docs") || entry.endsWith(PLAN));
+  assert.deepEqual(own.slice(0, 4), ["watch /home/test/docs", `read ${PLAN}`, "watch /home/test/docs", `read ${PLAN}`]);
   view.close();
 });

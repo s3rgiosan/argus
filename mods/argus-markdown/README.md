@@ -4,10 +4,11 @@ Cmd-click (Ctrl-click off macOS) a Markdown file in a terminal to read it render
 
 - A local path that ends in `.md` or `.markdown` opens a preview pane to the right of the clicked terminal. The pane header shows the file name.
 - Each tab has one preview pane. A later click in the same tab shows the new file in that pane and focuses it.
-- The pane reads the file again when it changes, so a plan that an agent still writes stays current.
+- The pane reads the file again when it changes, so a plan that an agent still writes stays current. This also works for a file under a symbolic link, such as `/tmp` on macOS.
 - Links in the document: `http` and `https` links open in the browser. A link to another Markdown file, relative to the shown file or absolute, shows that file in the same pane. Other links do nothing.
 - A file that does not exist yet shows "File not found" and appears when it is written. A file over 1 MiB shows "File too large to preview (over 1 MiB)".
-- Not supported: files in a space on another machine, and the `:line` part of a path. These clicks go to Herdr's usual opener.
+- Files in a space on another machine are not supported: those clicks go to Herdr's usual opener.
+- A `:line` part, as in `plan.md:12`, is ignored: the preview shows the file from the top.
 - Turn it off in Argus Settings, in the Mods tab (`mods.disabled` in `argus.json`). While it is off, a click opens the file as before.
 
 The Argus layout lists the mod in its `link_handlers`, so `node scripts/build-layout.mjs` keeps it after a rebuild.

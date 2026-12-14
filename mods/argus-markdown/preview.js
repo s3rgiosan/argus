@@ -69,6 +69,25 @@ export function folderOf(path) {
   return at <= 0 ? "/" : path.slice(0, at);
 }
 
+/**
+ * True when a folder watch batch names the file at `path` or its folder. It
+ * compares the last part only, ignoring case, because macOS reports paths with
+ * symbolic links resolved (`/tmp` as `/private/tmp`) and in the case on disk.
+ *
+ * @param {string[]} changed The paths a watch gave.
+ * @param {string} path The shown file.
+ * @returns {boolean}
+ */
+export function touchesDoc(changed, path) {
+  const name = fileName(path).toLowerCase();
+  const folder = fileName(folderOf(path)).toLowerCase();
+  return changed.some((changedPath) => {
+    const clean = changedPath.replace(/\/+$/, "");
+    const last = fileName(clean).toLowerCase();
+    return last === name || last === folder;
+  });
+}
+
 /** An absolute path with "." and ".." parts collapsed. */
 function normalize(path) {
   const parts = [];

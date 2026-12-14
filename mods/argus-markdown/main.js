@@ -5,9 +5,9 @@ import { View, div } from "gpui-kit";
 import { props, shared, setShared, panes, run, readTextFile, watchFolder, theme, appHome, checking } from "herdr";
 import { frame, scrollArea, markdown } from "./ui.js";
 import { openInBrowser } from "./pane.js";
-import { createModSwitch, waitAfter } from "./mod-switch.js";
+import { createModSwitch, POLL_MS, SETTLE_MS } from "./mod-switch.js";
 import { isObject } from "./values.js";
-import { MOD, FILES_KEY, fileName, folderOf, resolveDocLink, readState, withFile } from "./preview.js";
+import { MOD, FILES_KEY, fileName, folderOf, resolveDocLink, readState, touchesDoc, withFile } from "./preview.js";
 
 export default class MarkdownPane extends View {
   init(_props, cx) {
@@ -60,7 +60,6 @@ export default class MarkdownPane extends View {
     const seq = this.seq;
     cx.spawn(async (cx) => {
       await cx.sleep(0);
-      await this.load(path, seq, cx);
       await this.follow(path, seq, cx);
     });
   }
@@ -88,23 +87,48 @@ export default class MarkdownPane extends View {
     if (own.name !== name) run("pane.rename", { pane: own.pane, name });
   }
 
+  /** Starts a watch of `dir`; null when Herdr refuses it. */
+  arm(dir) {
+    try {
+      this.watch = watchFolder(dir);
+    } catch {
+      this.watch = null;
+    }
+    return this.watch;
+  }
+
+  /**
+   * Reads the file, and again after each change. Each watch starts before the
+   * read it guards, so a write between the read and the watch is not missed.
+   * A batch that does not name the file starts a new watch with no read; an
+   * empty batch or a failed watch reads again after the poll wait.
+   */
   async follow(path, seq, cx) {
     const dir = folderOf(path);
-    const name = fileName(path);
+    let wait = 0;
     while (seq === this.seq) {
-      let changed = [];
-      try {
-        this.watch = watchFolder(dir);
-        changed = await this.watch;
-      } catch {
-        // A watch that fails counts as an empty batch: read again after the poll wait.
-      }
-      if (seq !== this.seq) return;
-      const wait = waitAfter(changed, dir, name);
-      if (wait === 0) continue;
-      await cx.sleep(wait);
+      let watch = this.arm(dir);
+      if (wait > 0) await cx.sleep(wait);
       if (seq !== this.seq) return;
       await this.load(path, seq, cx);
+      for (;;) {
+        let changed = [];
+        try {
+          if (watch) changed = await watch;
+        } catch {
+          // A failed watch counts as an empty batch.
+        }
+        if (seq !== this.seq) return;
+        if (changed.length === 0) {
+          wait = POLL_MS;
+          break;
+        }
+        if (touchesDoc(changed, path)) {
+          wait = SETTLE_MS;
+          break;
+        }
+        watch = this.arm(dir);
+      }
     }
   }
 
