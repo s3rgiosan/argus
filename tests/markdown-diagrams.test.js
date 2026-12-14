@@ -184,6 +184,26 @@ test("find asks again a minute after it found nothing", async () => {
   assert.ok(host.calls.length > calls);
 });
 
+test("callers during a new search after the expiry share one search", async () => {
+  const host = fakeHost({ run: async () => { throw new Error("not found"); } });
+  const diagrams = createDiagrams(host);
+  assert.equal(await diagrams.find(), null);
+  const calls = host.calls.length;
+  host.clock = 60001;
+  const answers = await Promise.all([diagrams.find(), diagrams.find(), diagrams.find()]);
+  assert.deepEqual(answers, [null, null, null]);
+  const searches = host.calls.slice(calls).filter(([command]) => command === "/bin/sh");
+  assert.equal(searches.length, 1);
+});
+
+test("two drawers that both create the config file both draw", async () => {
+  const host = fakeHost();
+  const first = createDiagrams(host);
+  const second = createDiagrams(host);
+  const results = await Promise.all([first.draw("graph TD\nA-->B", true), second.draw("graph LR\nC-->D", true)]);
+  assert.deepEqual(results.map((result) => result.kind), ["ready", "ready"]);
+});
+
 test("newestFirst sorts nvm paths by Node version", () => {
   assert.deepEqual(newestFirst([NVM("v9.9.9"), NVM("v24.2.1"), NVM("v20.11.0"), NVM("v24.10.0")]), [NVM("v24.10.0"), NVM("v24.2.1"), NVM("v20.11.0"), NVM("v9.9.9")]);
 });

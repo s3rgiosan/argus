@@ -98,7 +98,10 @@ export function createDiagrams(host) {
    * "not found" answer is asked again after a minute.
    */
   function find() {
-    if (found !== null && missingAt !== null && now() - missingAt >= MISSING_TTL) found = null;
+    if (found !== null && missingAt !== null && now() - missingAt >= MISSING_TTL) {
+      found = null;
+      missingAt = null;
+    }
     found ??= (async () => {
       for (const command of commandCandidates("", "mmdc", host.home())) {
         if (await answers(command)) return command;
@@ -125,7 +128,14 @@ export function createDiagrams(host) {
 
   async function writeIfChanged(path, text) {
     const before = await host.readTextFile(path);
-    if (before !== text) await host.writeTextFile(path, text, before);
+    if (before === text) return;
+    try {
+      await host.writeTextFile(path, text, before);
+    } catch (error) {
+      // Another pane may have written the same file first; its text is enough.
+      const after = await host.readTextFile(path);
+      if (after !== text) throw error;
+    }
   }
 
   async function drawNow(source, dark) {

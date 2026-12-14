@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { loadView } from "./herdr-stubs.js";
-import { NOT_FOUND } from "../mods/argus-markdown/preview.js";
+import { NOT_FOUND, diagramFile, splitDoc } from "../mods/argus-markdown/preview.js";
 
 const DIR = "/home/test/.config/herdr-app";
 const PLAN = "/home/test/docs/plan.md";
@@ -85,7 +85,16 @@ function fakeCx() {
     spawn: (body) => body(cx),
     sleep: () => Promise.resolve(),
     notify: () => {},
-    timer: { every: () => ({ cancel() {} }), after: () => ({ cancel() {} }) },
+    // Timers set with `after`; a test fires one by calling its `fn(cx)`.
+    timers: [],
+    timer: {
+      every: () => ({ cancel() {} }),
+      after: (ms, fn) => {
+        const timer = { ms, fn, cancel() {} };
+        cx.timers.push(timer);
+        return timer;
+      },
+    },
     stop_propagation() {},
   };
   return cx;
@@ -278,6 +287,86 @@ test("a theme switch draws the diagrams again in the new theme", async () => {
   await settle();
   const light = drawExecs(herdr).filter(([, args]) => args[args.indexOf("-t") + 1] === "default");
   assert.equal(light.length, 2);
+  const sources = splitDoc(DIAGRAMS).filter((part) => part.kind === "mermaid").map((part) => part.source);
+  assert.deepEqual([...view.drawn.keys()].sort(), sources.map((source) => diagramFile(source, false)).sort());
+  view.close();
+});
+
+const retryTimers = (cx) => cx.timers.filter((timer) => timer.ms === 60000);
+
+test("without mmdc the pane asks again after a minute and draws once it is installed", async () => {
+  const herdr = fakeHerdr({ files: { [PLAN]: DIAGRAMS }, store: { "argus-markdown.files": { t1: PLAN } } });
+  const realNow = Date.now;
+  let clock = realNow();
+  Date.now = () => clock;
+  try {
+    const { view, cx } = await openPane(herdr);
+    assert.deepEqual(drawExecs(herdr), []);
+    assert.equal(retryTimers(cx).length, 1);
+    herdr.mmdc = true;
+    clock += 60001;
+    retryTimers(cx)[0].fn(cx);
+    await settle();
+    assert.equal(drawExecs(herdr).length, 2);
+    assert.deepEqual([...view.drawn.values()].map((result) => result.kind), ["ready", "ready"]);
+    view.close();
+  } finally {
+    Date.now = realNow;
+  }
+});
+
+test("a pending mmdc retry does nothing after the pane stops", async () => {
+  const herdr = fakeHerdr({ files: { [PLAN]: DIAGRAMS }, store: { "argus-markdown.files": { t1: PLAN } } });
+  const realNow = Date.now;
+  let clock = realNow();
+  Date.now = () => clock;
+  try {
+    const { view, cx } = await openPane(herdr);
+    assert.equal(retryTimers(cx).length, 1);
+    herdr.mmdc = true;
+    clock += 60001;
+    view.stop();
+    retryTimers(cx)[0].fn(cx);
+    await settle();
+    assert.deepEqual(drawExecs(herdr), []);
+    view.close();
+  } finally {
+    Date.now = realNow;
+  }
+});
+
+test("a reload with no diagrams stops the older draw loop", async () => {
+  const herdr = fakeHerdr({ files: { [PLAN]: THREE("graph B") }, store: { "argus-markdown.files": { t1: PLAN } } });
+  herdr.mmdc = true;
+  let release;
+  herdr.hold = () => new Promise((resolve) => (release = resolve));
+  const { view } = await openPane(herdr);
+  assert.equal(drawExecs(herdr).length, 1);
+  herdr.hold = null;
+  herdr.files[PLAN] = "# Plan, no diagrams";
+  watchesOf(herdr, "/home/test/docs")[0].settle([PLAN]);
+  await settle();
+  release();
+  await settle();
+  assert.equal(drawExecs(herdr).length, 1);
+  view.close();
+});
+
+test("a theme switched away and back before the redraw runs still redraws on the next switch", async () => {
+  const herdr = fakeHerdr({ files: { [PLAN]: DIAGRAMS }, store: { "argus-markdown.files": { t1: PLAN } } });
+  herdr.mmdc = true;
+  const { view, cx } = await openPane(herdr);
+  herdr.background = "#ffffff";
+  view.render(cx);
+  herdr.background = "#000000";
+  view.render(cx);
+  await settle();
+  const lightDraws = () => drawExecs(herdr).filter(([, args]) => args[args.indexOf("-t") + 1] === "default").length;
+  assert.equal(lightDraws(), 0);
+  herdr.background = "#ffffff";
+  view.render(cx);
+  await settle();
+  assert.equal(lightDraws(), 2);
   view.close();
 });
 

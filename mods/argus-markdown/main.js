@@ -16,6 +16,8 @@ import { MOD, FILES_KEY, diagramFile, fileName, fitSize, folderOf, isDarkColor, 
 
 /** How long the copy button shows its check after a copy. */
 const COPIED_MS = 1500;
+/** How long the pane waits before it looks for `mmdc` again after finding none. */
+const RETRY_MS = 60000;
 /** The scroll area's padding and the frame's border on both sides, taken off the width a diagram may use. */
 const SIDE_PADDING = 32;
 const BORDER = 2;
@@ -117,13 +119,14 @@ export default class MarkdownPane extends View {
 
   /**
    * Draws the Mermaid blocks of `text` not drawn yet, one at a time. Asks for
-   * `mmdc` first; without it nothing is drawn. Stops when the path changes or
-   * a newer loop starts, after a reload or a theme switch.
+   * `mmdc` first; without it nothing is drawn and the loop starts again after
+   * a minute. Stops when the path changes or a newer loop starts, after a
+   * reload or a theme switch.
    */
   startDrawing(text, seq, cx) {
     const sources = splitDoc(text).filter((part) => part.kind === "mermaid").map((part) => part.source);
-    if (sources.length === 0) return;
     const run = ++this.drawRun;
+    if (sources.length === 0) return;
     const stale = () => seq !== this.seq || run !== this.drawRun;
     cx.spawn(async (cx) => {
       await cx.sleep(0);
@@ -132,9 +135,14 @@ export default class MarkdownPane extends View {
       this.mmdc = command;
       if (command === null) {
         cx.notify();
+        cx.timer.after(RETRY_MS, (cx) => {
+          if (stale() || this.state?.kind !== "doc") return;
+          this.startDrawing(this.state.text, this.seq, cx);
+        });
         return;
       }
       const dark = isDarkColor(theme().background);
+      this.redrawFor = null;
       if (dark !== this.dark) {
         this.dark = dark;
         this.drawn.clear();
