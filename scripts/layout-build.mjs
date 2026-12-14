@@ -90,6 +90,26 @@ export function panelsFromManifests(entries) {
 }
 
 /**
+ * The mods the layout's root `link_handlers` lists, in order: the names the
+ * current layout already lists whose mod is installed, then each installed Argus
+ * mod whose mod.json declares `link_handlers`, A to Z. A rebuild keeps a link
+ * mod that Herdr or the person added.
+ *
+ * @param {unknown} existing The current layout's `link_handlers`.
+ * @param {{ name: string, manifest: { link_handlers?: unknown } }[]} entries The installed mods.
+ * @returns {string[]}
+ */
+export function linkHandlersFor(existing, entries) {
+  const installed = new Set(entries.map(({ name }) => name));
+  const names = Array.isArray(existing) ? existing.filter((name) => typeof name === "string" && installed.has(name)) : [];
+  const own = entries
+    .filter(({ name, manifest }) => name.startsWith("argus-") && Array.isArray(manifest?.link_handlers) && manifest.link_handlers.length > 0)
+    .map(({ name }) => name)
+    .sort(compareNames);
+  return [...new Set([...names, ...own])];
+}
+
+/**
  * The layout with the toolbar told to use the tab row's shared width (`tabRoom`). The build
  * calls it only when the tab row copy has the width hook, so the toolbar never reads a width
  * that nothing writes.
