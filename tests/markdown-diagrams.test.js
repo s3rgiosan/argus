@@ -1,0 +1,139 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createDiagrams } from "../mods/argus-markdown/diagrams.js";
+import { diagramFile } from "../mods/argus-markdown/preview.js";
+
+const APP = "/home/test/.config/herdr-app";
+const DIR = `${APP}/argus-cache/markdown`;
+const SVG = '<svg viewBox="0 0 400 200" xmlns="http://www.w3.org/2000/svg"></svg>';
+
+/**
+ * A made-up host: files in a map, and `exec` answered by `run(command, args)`.
+ * By default `mmdc` writes SVG to its `-o` path.
+ */
+function fakeHost({ run } = {}) {
+  const host = {
+    files: new Map(),
+    calls: [],
+    appHome: () => APP,
+    home: () => "/home/test",
+    readTextFile: async (path) => host.files.get(path) ?? null,
+    writeTextFile: async (path, text, expected) => {
+      if ((host.files.get(path) ?? null) !== expected) throw new Error("stale");
+      host.files.set(path, text);
+      return null;
+    },
+    exec: async (command, args = [], options = {}) => {
+      host.calls.push([command, args, options]);
+      if (run) return run(command, args);
+      if (args[0] === "--version") return { code: 0, stdout: "11.0.0", stderr: "" };
+      if (command === "mkdir") return { code: 0, stdout: "", stderr: "" };
+      host.files.set(args[args.indexOf("-o") + 1], SVG);
+      return { code: 0, stdout: "", stderr: "" };
+    },
+  };
+  return host;
+}
+
+const draws = (host) => host.calls.filter(([, args]) => args.includes("-i"));
+
+test("find returns the first candidate whose --version exits 0", async () => {
+  const host = fakeHost({
+    run: async (command) => {
+      if (command === "mmdc") throw new Error("not found");
+      return { code: command === "/opt/homebrew/bin/mmdc" ? 0 : 1, stdout: "", stderr: "" };
+    },
+  });
+  const diagrams = createDiagrams(host);
+  assert.equal(await diagrams.find(), "/opt/homebrew/bin/mmdc");
+  const calls = host.calls.length;
+  assert.equal(await diagrams.find(), "/opt/homebrew/bin/mmdc");
+  assert.equal(host.calls.length, calls);
+  assert.deepEqual(host.calls[0][1], ["--version"]);
+  assert.equal(host.calls[0][2].timeout, 10000);
+});
+
+test("find returns null when no candidate runs", async () => {
+  const host = fakeHost({ run: async () => { throw new Error("not found"); } });
+  assert.equal(await createDiagrams(host).find(), null);
+});
+
+test("draw runs mmdc and returns the picture", async () => {
+  const host = fakeHost();
+  const name = diagramFile("graph TD", true);
+  const result = await createDiagrams(host).draw("graph TD", true);
+  assert.deepEqual(result, { kind: "ready", path: `argus-cache/markdown/${name}`, size: { w: 400, h: 200 } });
+  const [command, args, options] = draws(host)[0];
+  assert.equal(command, "mmdc");
+  assert.deepEqual(args, ["-i", `${DIR}/${name.replace(/\.svg$/, ".mmd")}`, "-o", `${DIR}/${name}`, "-t", "dark", "-b", "transparent"]);
+  assert.equal(options.timeout, 60000);
+  assert.equal(host.files.get(`${DIR}/${name.replace(/\.svg$/, ".mmd")}`), "graph TD");
+  assert.ok(host.calls.some(([cmd, a]) => cmd === "mkdir" && a[0] === "-p" && a[1] === DIR));
+});
+
+test("draw uses the default theme for a light background", async () => {
+  const host = fakeHost();
+  await createDiagrams(host).draw("graph TD", false);
+  assert.equal(draws(host)[0][1][5], "default");
+});
+
+test("a drawn diagram on disk is reused", async () => {
+  const host = fakeHost();
+  host.files.set(`${DIR}/${diagramFile("graph TD", true)}`, SVG);
+  const result = await createDiagrams(host).draw("graph TD", true);
+  assert.equal(result.kind, "ready");
+  assert.deepEqual(draws(host), []);
+});
+
+test("an input file from before is replaced", async () => {
+  const host = fakeHost();
+  host.files.set(`${DIR}/${diagramFile("graph TD", true).replace(/\.svg$/, ".mmd")}`, "old");
+  assert.equal((await createDiagrams(host).draw("graph TD", true)).kind, "ready");
+});
+
+for (const [label, run] of [
+  ["exit 0 with no SVG", async (command, args) => ({ code: 0, stdout: args[0] === "--version" ? "11" : "", stderr: "" })],
+  ["an SVG with no viewBox", async (command, args) => {
+    if (args.includes("-o")) hostRef.files.set(args[args.indexOf("-o") + 1], "<svg></svg>");
+    return { code: 0, stdout: "", stderr: "" };
+  }],
+  ["exit 1", async (command, args) => ({ code: args.includes("-o") ? 1 : 0, stdout: "", stderr: "Parse error" })],
+  ["an exec that throws", async (command, args) => {
+    if (args.includes("-o")) throw new Error("timeout");
+    return { code: 0, stdout: "", stderr: "" };
+  }],
+]) {
+  test(`draw fails for ${label}`, async () => {
+    const host = fakeHost({ run });
+    hostRef = host;
+    assert.deepEqual(await createDiagrams(host).draw("graph TD", true), { kind: "failed" });
+  });
+}
+/** The host of the running failure test, for the runs that write files. */
+let hostRef = null;
+
+test("draws run one at a time", async () => {
+  const host = fakeHost();
+  const release = [];
+  const order = [];
+  host.exec = async (command, args = []) => {
+    host.calls.push([command, args, {}]);
+    if (!args.includes("-o")) return { code: 0, stdout: "", stderr: "" };
+    order.push(`start ${args[1]}`);
+    await new Promise((resolve) => release.push(resolve));
+    host.files.set(args[args.indexOf("-o") + 1], SVG);
+    order.push(`end ${args[1]}`);
+    return { code: 0, stdout: "", stderr: "" };
+  };
+  const diagrams = createDiagrams(host);
+  const first = diagrams.draw("graph A", true);
+  const second = diagrams.draw("graph B", true);
+  for (let i = 0; i < 20 && release.length === 0; i += 1) await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(release.length, 1);
+  release.shift()();
+  await first;
+  for (let i = 0; i < 20 && release.length === 0; i += 1) await new Promise((resolve) => setImmediate(resolve));
+  release.shift()();
+  await second;
+  assert.deepEqual(order.map((entry) => entry.split(" ")[0]), ["start", "end", "start", "end"]);
+});
