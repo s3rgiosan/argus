@@ -1,6 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createDiagrams, newestFirst, withOwnPath } from "../mods/argus-markdown/diagrams.js";
+import { execFileSync } from "node:child_process";
+import { chmodSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { MANAGER_LIST, createDiagrams, newestFirst, newestPerFolder, withOwnPath } from "../mods/argus-markdown/diagrams.js";
 import { diagramFile } from "../mods/argus-markdown/preview.js";
 
 const APP = "/home/test/.config/herdr-app";
@@ -214,6 +216,106 @@ test("two drawers that both create the config file both draw", async () => {
 
 test("newestFirst sorts nvm paths by Node version", () => {
   assert.deepEqual(newestFirst([NVM("v9.9.9"), NVM("v24.2.1"), NVM("v20.11.0"), NVM("v24.10.0")]), [NVM("v24.10.0"), NVM("v24.2.1"), NVM("v20.11.0"), NVM("v9.9.9")]);
+});
+
+for (const [label, make] of [
+  ["fnm", (v) => `/home/test/.local/share/fnm/node-versions/${v}/installation/bin/mmdc`, "v"],
+  ["asdf", (v) => `/home/test/.asdf/installs/nodejs/${v}/bin/mmdc`, ""],
+  ["mise", (v) => `/home/test/.local/share/mise/installs/node/${v}/bin/mmdc`, ""],
+  ["nodenv", (v) => `/home/test/.nodenv/versions/${v}/bin/mmdc`, ""],
+].map(([label, make, prefix]) => [label, (v) => make(`${prefix}${v}`)])) {
+  test(`newestFirst reads the Node version in the ${label} layout`, () => {
+    assert.deepEqual(newestFirst([make("9.9.9"), make("24.2.1"), make("20.11.0"), make("24.10.0")]), [make("24.10.0"), make("24.2.1"), make("20.11.0"), make("9.9.9")]);
+  });
+}
+
+const FAKE_HOME = "/private/tmp/claude-501/s/848971418109/scratchpad/fix3/home/with space";
+
+function stub(path, mode = 0o755) {
+  mkdirSync(path.slice(0, path.lastIndexOf("/")), { recursive: true });
+  writeFileSync(path, "#!/bin/sh\n");
+  chmodSync(path, mode);
+}
+
+/** Runs the manager script under a fake HOME and returns what it prints. */
+function listManagers(env = {}) {
+  const output = execFileSync("/bin/sh", ["-c", MANAGER_LIST], { env: { PATH: "/usr/bin:/bin", HOME: FAKE_HOME, ...env }, encoding: "utf8" });
+  return output.split("\n").filter(Boolean);
+}
+
+test("the manager script prints every manager's mmdc in group order", () => {
+  rmSync(FAKE_HOME, { recursive: true, force: true });
+  const h = FAKE_HOME;
+  const expected = [
+    `${h}/.volta/bin/mmdc`,
+    `${h}/.nvm/versions/node/v20.1.0/bin/mmdc`,
+    `${h}/.nvm/versions/node/v24.2.0/bin/mmdc`,
+    `${h}/.local/share/fnm/node-versions/v22.0.0/installation/bin/mmdc`,
+    `${h}/Library/Application Support/fnm/node-versions/v18.0.0/installation/bin/mmdc`,
+    `${h}/.fnm/node-versions/v16.0.0/installation/bin/mmdc`,
+    `${h}/.asdf/installs/nodejs/20.0.0/bin/mmdc`,
+    `${h}/.local/share/mise/installs/node/22.1.0/bin/mmdc`,
+    `${h}/.nodenv/versions/20.5.0/bin/mmdc`,
+    `${h}/Library/pnpm/bin/mmdc`,
+    `${h}/Library/pnpm/mmdc`,
+    `${h}/.local/share/pnpm/bin/mmdc`,
+    `${h}/.local/share/pnpm/mmdc`,
+    `${h}/.bun/bin/mmdc`,
+    `${h}/.npm-global/bin/mmdc`,
+    `${h}/.npm-packages/bin/mmdc`,
+    `${h}/n/bin/mmdc`,
+  ];
+  for (const path of expected) stub(path);
+  stub(`${h}/.nvm/versions/node/v26.0.0/bin/mmdc`, 0o644);
+  stub(`${h}/.asdf/shims/mmdc`);
+  stub(`${h}/.local/share/mise/shims/mmdc`);
+  stub(`${h}/.nodenv/shims/mmdc`);
+  const listed = listManagers();
+  assert.deepEqual(listed, expected);
+  assert.deepEqual(newestPerFolder(listed).filter((path) => path.includes("/.nvm/")), [`${h}/.nvm/versions/node/v24.2.0/bin/mmdc`, `${h}/.nvm/versions/node/v20.1.0/bin/mmdc`]);
+  rmSync(FAKE_HOME, { recursive: true, force: true });
+});
+
+test("the manager script follows the manager variables and PNPM_HOME", () => {
+  rmSync(FAKE_HOME, { recursive: true, force: true });
+  const h = FAKE_HOME;
+  const own = `${h}/own`;
+  const expected = [
+    `${own}/volta/bin/mmdc`,
+    `${own}/nvm/versions/node/v20.0.0/bin/mmdc`,
+    `${own}/fnm/node-versions/v20.0.0/installation/bin/mmdc`,
+    `${own}/asdf/installs/nodejs/20.0.0/bin/mmdc`,
+    `${own}/mise/installs/node/20.0.0/bin/mmdc`,
+    `${own}/nodenv/versions/20.0.0/bin/mmdc`,
+    `${own}/pnpm/bin/mmdc`,
+    `${own}/pnpm/mmdc`,
+    `${own}/bun/bin/mmdc`,
+  ];
+  for (const path of expected) stub(path);
+  stub(`${h}/Library/pnpm/bin/mmdc`);
+  const env = { VOLTA_HOME: `${own}/volta`, NVM_DIR: `${own}/nvm`, FNM_DIR: `${own}/fnm`, ASDF_DATA_DIR: `${own}/asdf`, MISE_DATA_DIR: `${own}/mise`, NODENV_ROOT: `${own}/nodenv`, PNPM_HOME: `${own}/pnpm`, BUN_INSTALL: `${own}/bun` };
+  assert.deepEqual(listManagers(env), expected);
+  rmSync(FAKE_HOME, { recursive: true, force: true });
+});
+
+test("the manager script prints nothing and exits 0 when no manager has mmdc", () => {
+  rmSync(FAKE_HOME, { recursive: true, force: true });
+  mkdirSync(FAKE_HOME, { recursive: true });
+  assert.deepEqual(listManagers(), []);
+  rmSync(FAKE_HOME, { recursive: true, force: true });
+});
+
+test("find probes a manager's mmdc after the usual folders", async () => {
+  const host = fakeHost({
+    run: async (command, args) => {
+      if (command === "/bin/sh") return { code: 0, stdout: "/home/test/.volta/bin/mmdc\n/home/test/.asdf/installs/nodejs/20.0.0/bin/mmdc\n/home/test/.asdf/installs/nodejs/22.0.0/bin/mmdc\n/home/test/.asdf/installs/nodejs/22.0.0/bin/mmdc\n", stderr: "" };
+      if (command !== "env") throw new Error("not found");
+      return { code: args[1] === "/home/test/.asdf/installs/nodejs/22.0.0/bin/mmdc" ? 0 : 1, stdout: "", stderr: "" };
+    },
+  });
+  assert.equal(await createDiagrams(host).find(), "/home/test/.asdf/installs/nodejs/22.0.0/bin/mmdc");
+  const probed = host.calls.filter(([command]) => command === "env").map(([, args]) => args[1]).filter((path) => path.includes("/.volta/") || path.includes("/.asdf/"));
+  assert.deepEqual(probed, ["/home/test/.volta/bin/mmdc", "/home/test/.asdf/installs/nodejs/22.0.0/bin/mmdc"]);
 });
 
 test("withOwnPath puts a path's folder first on PATH and leaves a bare name alone", () => {

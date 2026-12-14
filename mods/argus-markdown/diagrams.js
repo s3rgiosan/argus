@@ -18,18 +18,47 @@ const HEAD_BYTES = 65536;
 const MISSING_TTL = 60000;
 /** The folders after a found `mmdc`'s own on its PATH. */
 const BASE_PATH = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin";
-// nvm keeps each Node version's global programs in its own folder, outside the
-// PATH that Herdr's exec gets when nvm loads lazily in the shell.
-const NVM_LIST = 'for f in "${NVM_DIR:-$HOME/.nvm}"/versions/node/*/bin/mmdc; do [ -x "$f" ] && printf "%s\\n" "$f"; done; exit 0';
+// Node version managers keep each version's global programs in their own folder,
+// outside the PATH that Herdr's exec gets when the manager loads lazily in the
+// shell. This prints every executable `mmdc` in those folders, one per line, in
+// the order the managers are listed. The asdf, mise and nodenv `shims/` folders
+// are left out: a shim calls its manager by name and needs a version for the
+// folder it runs in, which `exec` does not give.
+const MANAGER_LINES = [
+  'found() { for f in "$@"; do [ -f "$f" ] && [ -x "$f" ] && printf "%s\\n" "$f"; done; }',
+  'found "${VOLTA_HOME:-$HOME/.volta}/bin/mmdc"',
+  'found "${NVM_DIR:-$HOME/.nvm}"/versions/node/*/bin/mmdc',
+  'found "${FNM_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/fnm}"/node-versions/*/installation/bin/mmdc',
+  'found "$HOME/Library/Application Support/fnm"/node-versions/*/installation/bin/mmdc',
+  'found "$HOME/.fnm"/node-versions/*/installation/bin/mmdc',
+  'found "${ASDF_DATA_DIR:-$HOME/.asdf}"/installs/nodejs/*/bin/mmdc',
+  'found "${MISE_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/mise}"/installs/node/*/bin/mmdc',
+  'found "${NODENV_ROOT:-$HOME/.nodenv}"/versions/*/bin/mmdc',
+  'if [ -n "$PNPM_HOME" ]; then',
+  '  found "$PNPM_HOME/bin/mmdc" "$PNPM_HOME/mmdc"',
+  'else',
+  '  found "$HOME/Library/pnpm/bin/mmdc" "$HOME/Library/pnpm/mmdc"',
+  '  found "${XDG_DATA_HOME:-$HOME/.local/share}/pnpm/bin/mmdc" "${XDG_DATA_HOME:-$HOME/.local/share}/pnpm/mmdc"',
+  'fi',
+  'found "${BUN_INSTALL:-$HOME/.bun}/bin/mmdc"',
+  'found "$HOME/.npm-global/bin/mmdc" "$HOME/.npm-packages/bin/mmdc" "$HOME/n/bin/mmdc"',
+  'exit 0',
+];
+export const MANAGER_LIST = MANAGER_LINES.join("\n");
 
-/** The Node version in an nvm path, for sorting; [] when it has none. */
+// The folder before the version, and the Node version, in a manager's path:
+// `/node/v24.1.0/` (nvm), `/node-versions/v24.1.0/` (fnm), `/nodejs/24.1.0/` (asdf),
+// `/node/24.1.0/` (mise) and `/versions/24.1.0/` (nodenv).
+const VERSION_FOLDER = /^(.*\/(?:node|node-versions|nodejs|versions)\/)v?(\d+)(?:\.(\d+))?(?:\.(\d+))?\//;
+
+/** The Node version in a manager's path, for sorting; [] when it has none. */
 function nodeVersion(path) {
-  const match = /\/node\/v(\d+)\.(\d+)\.(\d+)\//.exec(path);
-  return match ? match.slice(1).map(Number) : [];
+  const match = VERSION_FOLDER.exec(path);
+  return match ? match.slice(2).filter((part) => part !== undefined).map(Number) : [];
 }
 
 /**
- * nvm `mmdc` paths, newest Node version first.
+ * `mmdc` paths from one manager's versions folder, newest Node version first.
  *
  * @param {string[]} paths
  * @returns {string[]}
@@ -42,6 +71,24 @@ export function newestFirst(paths) {
     }
     return 0;
   });
+}
+
+/**
+ * Sorts each run of paths that share a versions folder newest first, keeps the
+ * order of the folders, and drops a path seen before.
+ *
+ * @param {string[]} paths
+ * @returns {string[]}
+ */
+export function newestPerFolder(paths) {
+  const runs = [];
+  for (const path of paths) {
+    const folder = VERSION_FOLDER.exec(path)?.[1] ?? null;
+    const last = runs.at(-1);
+    if (folder !== null && last && last.folder === folder) last.paths.push(path);
+    else runs.push({ folder, paths: [path] });
+  }
+  return [...new Set(runs.flatMap((run) => newestFirst(run.paths)))];
 }
 
 /**
@@ -82,11 +129,11 @@ export function createDiagrams(host) {
   const id = Math.random().toString(36).slice(2, 10);
   let drawCount = 0;
 
-  /** The `mmdc` paths in nvm's Node folders, newest first. */
-  async function nvmCandidates() {
+  /** The `mmdc` paths in the Node version managers' folders, newest version first in each. */
+  async function managerCandidates() {
     try {
-      const reply = await host.exec("/bin/sh", ["-c", NVM_LIST], { timeout: PROBE_TIMEOUT });
-      return newestFirst(String(reply.stdout ?? "").split("\n").filter((line) => line.startsWith("/")));
+      const reply = await host.exec("/bin/sh", ["-c", MANAGER_LIST], { timeout: PROBE_TIMEOUT });
+      return newestPerFolder(String(reply.stdout ?? "").split("\n").filter((line) => line.startsWith("/")));
     } catch {
       return [];
     }
@@ -103,7 +150,7 @@ export function createDiagrams(host) {
 
   /**
    * The first `mmdc` that answers `--version`, or null: on the PATH, in the
-   * usual install folders, then in nvm's Node folders. A found one is kept; a
+   * usual install folders, then in the Node version managers' folders. A found one is kept; a
    * "not found" answer is asked again after a minute.
    */
   function find() {
@@ -115,7 +162,7 @@ export function createDiagrams(host) {
       for (const command of commandCandidates("", "mmdc", host.home())) {
         if (await answers(command)) return command;
       }
-      for (const command of await nvmCandidates()) {
+      for (const command of await managerCandidates()) {
         if (await answers(command)) return command;
       }
       return null;
