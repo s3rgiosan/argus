@@ -10,13 +10,15 @@ import { openInBrowser } from "./pane.js";
 import { iconResolver, probeIcons } from "./icons.js";
 import { createModSwitch, POLL_MS, SETTLE_MS } from "./mod-switch.js";
 import { isObject } from "./values.js";
+import { zoom } from "./tab-width.js";
 import { createDiagrams } from "./diagrams.js";
 import { MOD, FILES_KEY, diagramFile, fileName, fitSize, folderOf, isDarkColor, resolveDocLink, readState, splitDoc, touchesDoc, withFile } from "./preview.js";
 
 /** How long the copy button shows its check after a copy. */
 const COPIED_MS = 1500;
-/** The scroll area's padding on both sides, taken off the width a diagram may use. */
+/** The scroll area's padding and the frame's border on both sides, taken off the width a diagram may use. */
 const SIDE_PADDING = 32;
+const BORDER = 2;
 
 export default class MarkdownPane extends View {
   init(_props, cx) {
@@ -40,6 +42,10 @@ export default class MarkdownPane extends View {
     this.partsOf = null;
     this.parts = [];
     this.width = 0;
+    // Bumped by every draw loop, so an older loop stops when a newer one starts.
+    this.drawRun = 0;
+    // The theme a redraw was started for, so a render starts it only once.
+    this.redrawFor = null;
     this.copied = false;
     this.copyTimer = null;
     this.found = new Set();
@@ -111,15 +117,18 @@ export default class MarkdownPane extends View {
 
   /**
    * Draws the Mermaid blocks of `text` not drawn yet, one at a time. Asks for
-   * `mmdc` first; without it nothing is drawn. Stops when the path changes.
+   * `mmdc` first; without it nothing is drawn. Stops when the path changes or
+   * a newer loop starts, after a reload or a theme switch.
    */
   startDrawing(text, seq, cx) {
     const sources = splitDoc(text).filter((part) => part.kind === "mermaid").map((part) => part.source);
     if (sources.length === 0) return;
+    const run = ++this.drawRun;
+    const stale = () => seq !== this.seq || run !== this.drawRun;
     cx.spawn(async (cx) => {
       await cx.sleep(0);
       const command = await this.diagrams.find();
-      if (seq !== this.seq) return;
+      if (stale()) return;
       this.mmdc = command;
       if (command === null) {
         cx.notify();
@@ -134,7 +143,7 @@ export default class MarkdownPane extends View {
         const name = diagramFile(source, dark);
         if (this.drawn.has(name)) continue;
         const result = await this.diagrams.draw(source, dark);
-        if (seq !== this.seq) return;
+        if (stale()) return;
         this.drawn.set(name, result);
         cx.notify();
       }
@@ -228,6 +237,11 @@ export default class MarkdownPane extends View {
     if (wanted !== this.path && !checking()) this.show(wanted, cx);
 
     const t = theme();
+    const dark = isDarkColor(t.background);
+    if (dark !== this.dark && this.redrawFor !== dark && this.mmdc && this.state?.kind === "doc" && !checking()) {
+      this.redrawFor = dark;
+      this.startDrawing(this.state.text, this.seq, cx);
+    }
     const note = (text) => div().text_color(t.dim).child(text);
     let body;
     if (this.path === null || this.path === undefined) body = note("No file");
@@ -242,7 +256,8 @@ export default class MarkdownPane extends View {
   }
 
   resized(size, cx) {
-    const width = Math.max(0, Math.floor(size.width) - SIDE_PADDING);
+    // Size events come in window px; the layout uses script px.
+    const width = Math.max(0, Math.floor(size.width / zoom()) - SIDE_PADDING - BORDER);
     if (width === this.width) return;
     this.width = width;
     cx.notify();

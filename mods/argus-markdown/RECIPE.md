@@ -21,20 +21,21 @@ A terminal link handler and a pane, with a copy button and Mermaid diagrams draw
 - A `:line` suffix is ignored: Herdr gives the path without it in `link.path`.
 - `openLink`: `resolveDocLink` drops `#…` and `?…`, decodes `%xx`, takes `file://` paths, and resolves a relative path against the shown file's folder. `http` and `https` go to `openInBrowser`. A Markdown path is written to the tab's entry in `argus-markdown.files`, and the next render shows it.
 - Copy: `copy(cx)` calls `cx.write_to_clipboard` with the raw text and starts `cx.timer.after(1500)` to put the copy icon back.
-- Diagrams: after a load gives a document with Mermaid blocks (`splitDoc`), `startDrawing` asks `diagrams.find()` once per pane copy, then draws each block not in `drawn` (a `Map` by `diagramFile` name) with `dark = isDarkColor(theme().background)`. A result that comes after the path changed is dropped and the loop stops. `show` clears `drawn`.
-- `diagrams.js` (`createDiagrams`): `find` probes `commandCandidates("", "mmdc", home())` with `--version` (10 s) and keeps the answer. `draw` runs one at a time through a promise chain: an SVG already in `<appHome>/argus-cache/markdown/` with a `viewBox` is reused; otherwise `mkdir -p`, the source to `<hash>-<theme>.mmd` with `writeTextFile`, and `mmdc -i <in> -o <out> -t dark|default -b transparent` (60 s). A throw, a non-zero exit, no SVG or no `viewBox` gives `failed`.
+- Diagrams: after a load gives a document with Mermaid blocks (`splitDoc`), `startDrawing` asks `diagrams.find()` once per pane copy, then draws each block not in `drawn` (a `Map` by `diagramFile` name) with `dark = isDarkColor(theme().background)`. Each loop takes a number from `drawRun`; a result that comes after the path changed or a newer loop started (a reload, a theme switch) is dropped and the loop stops. `show` clears `drawn`. When `render` sees `isDarkColor(theme().background)` differ from `dark`, it starts one new loop (`redrawFor` keeps it to one), which clears `drawn` and draws in the new theme.
+- The diagram width: `on_size_change` gives window px, so `resized` divides by `zoom()` (`lib/tab-width.js`), then takes off the 32 px padding and the 2 px frame border.
+- `diagrams.js` (`createDiagrams`): `find` probes `commandCandidates("", "mmdc", home())` with `--version` (10 s) and keeps the answer. `draw` runs one at a time through a promise chain: an SVG already in `<appHome>/argus-cache/markdown/` with a `viewBox` is reused; otherwise `mkdir -p`, the source to `<hash>-<theme>.mmd` with `writeTextFile`, `mermaid-config.json` (`htmlLabels: false` at the root and under `flowchart`), and `mmdc -i <in> -o <out> -t dark|default -b transparent -c <config>` (60 s). Herdr draws SVG with resvg, which skips `<foreignObject>`, where Mermaid puts HTML labels by default. A throw, a non-zero exit, no SVG or no `viewBox` gives `failed`.
 - Off switch: `createModSwitch` follows `mods.disabled`. Turned off, the pane stops its read and watch and draws nothing. Turned on, the next render loads the path again.
 
 ## Built from
 
 - `mod.json`: `{ "place": "none", "title": "Markdown preview", "link_handlers": [{ "kind": "file", "pattern": "(?i)\\.(md|markdown)$" }] }`.
-- `preview.js`: `MOD`, `FILES_KEY`, the notes, `isMarkdownPath`, `clickTarget`, `withFile`, `fileName`, `folderOf`, `touchesDoc`, `resolveDocLink`, `readState`, `CACHE_DIR`, `splitDoc` (CommonMark fences; only a block whose info string starts with `mermaid` splits), `diagramFile` (FNV-1a of theme and source), `isDarkColor`, `svgSize`, `fitSize`. No Herdr imports; tested in `tests/markdown-preview.test.js`.
+- `preview.js`: `MOD`, `FILES_KEY`, the notes, `isMarkdownPath`, `clickTarget`, `withFile`, `fileName`, `folderOf`, `touchesDoc`, `resolveDocLink`, `readState`, `CACHE_DIR`, `splitDoc` (CommonMark fences; only a block whose info string starts with `mermaid` splits), `diagramFile` (FNV-1a of the drawing settings version, the theme and the source), `isDarkColor`, `svgSize`, `fitSize`. No Herdr imports; tested in `tests/markdown-preview.test.js`.
 - `diagrams.js`: tested in `tests/markdown-diagrams.test.js`.
 - `link.js`: tested in `tests/markdown-link.test.js`. `main.js`: tested in `tests/markdown-pane.test.js`.
-- `lib/` copies: `ui.js` (`frame`, `scrollArea`, `markdown`, `iconButton`) with `menu.js`, `icons.js` (`probeIcons`, `iconResolver`), `forge-cli.js` (`commandCandidates`), `pane.js` (`openInBrowser`), `mod-switch.js` with `argus-file.js` and `paths.js`, and `values.js`.
-- `herdr`: `appHome`, `checking`, `exec`, `home`, `panes`, `props`, `readTextFile`, `run`, `setShared`, `shared`, `theme`, `watchFolder`, `writeTextFile`.
+- `lib/` copies: `ui.js` (`frame`, `scrollArea`, `markdown`, `iconButton`) with `menu.js`, `icons.js` (`probeIcons`, `iconResolver`), `forge-cli.js` (`commandCandidates`), `tab-width.js` (`zoom`), `pane.js` (`openInBrowser`), `mod-switch.js` with `argus-file.js` and `paths.js`, and `values.js`.
+- `herdr`: `appHome`, `checking`, `exec`, `home`, `panes`, `props`, `readTextFile`, `run`, `settings` (through `tab-width.js`), `setShared`, `shared`, `theme`, `watchFolder`, `writeTextFile`. Commands: `pane.split`, `pane.focus`, `pane.rename`.
 - `icons/copy.svg`, `icons/check.svg` (Lucide) and `icons/LICENSE-Lucide.txt`.
-- `scripts/uninstall.sh` removes `argus-cache`. Commands: `pane.split`, `pane.focus`, `pane.rename`.
+- `scripts/uninstall.sh` removes `argus-cache`.
 - `scripts/build-layout.mjs` writes the layout's root `link_handlers` with `linkHandlersFor` (`scripts/layout-build.mjs`): the names the current layout lists whose mod is installed, then each installed Argus mod whose `mod.json` has `link_handlers`.
 
 ## Watch out
@@ -47,5 +48,6 @@ A terminal link handler and a pane, with a copy button and Mermaid diagrams draw
 - Herdr adds a link mod to a personal layout only the first time it sees it. Without `linkHandlersFor`, a layout rebuild drops the handler for good.
 - Never write the cache inside the mod folder: Herdr reloads a mod when a file in its folder is saved. `data/` belongs to Herdr.
 - `exec` has no stdin, so the diagram source goes to a file first.
+- Keep `htmlLabels` off: with HTML labels, flowcharts draw in Herdr with no text. A change to the drawing settings bumps `DRAWING` in `preview.js`, so cached SVGs drawn the old way are not reused.
 - Mermaid cannot run in the mod: it draws through a browser page, and Herdr's mod runtime has no DOM.
 - The mod runs in Herdr, not Node: `preview.js` joins and normalizes paths by hand, with no `node:path`.

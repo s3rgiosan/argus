@@ -144,6 +144,8 @@ export function readState(text, error) {
 
 /** Where drawn diagrams are kept, relative to Herdr's app folder. */
 export const CACHE_DIR = "argus-cache/markdown";
+/** The version of the drawing settings; a new one keeps older drawings from being reused. */
+const DRAWING = "2";
 
 const FENCE_OPEN = /^ {0,3}(`{3,}|~{3,})(.*)$/;
 const FENCE_CLOSE = /^ {0,3}(`{3,}|~{3,})[ \t]*$/;
@@ -210,7 +212,8 @@ function hash(text) {
 }
 
 /**
- * The cache file name of a drawn diagram: a hash of the theme and the source.
+ * The cache file name of a drawn diagram: a hash of the drawing settings
+ * version, the theme and the source.
  *
  * @param {string} source
  * @param {boolean} dark
@@ -218,7 +221,7 @@ function hash(text) {
  */
 export function diagramFile(source, dark) {
   const theme = dark ? "dark" : "default";
-  return `${hash(`${theme}\n${source}`)}-${theme}.svg`;
+  return `${hash(`${DRAWING}\n${theme}\n${source}`)}-${theme}.svg`;
 }
 
 /**

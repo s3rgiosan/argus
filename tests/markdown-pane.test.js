@@ -22,7 +22,10 @@ function fakeHerdr({ files = {}, store = {}, disabled } = {}) {
     appHome: () => DIR,
     checking: () => false,
     props: () => ({ tab: "t1" }),
-    theme: () => ({}),
+    background: "#000000",
+    zoom: 1,
+    theme: () => ({ background: herdr.background }),
+    settings: () => ({ zoom: herdr.zoom }),
     readTextFile: async (path) => {
       herdr.reads.push(path);
       herdr.log.push(`read ${path}`);
@@ -51,6 +54,8 @@ function fakeHerdr({ files = {}, store = {}, disabled } = {}) {
     run: (name, args) => herdr.commands.push([name, args]),
     home: () => "/home/test",
     execs: [],
+    // The input file of each mmdc run, in order.
+    drawn: [],
     // No mmdc unless a test sets `draw`: every probe fails.
     exec: async (command, args = []) => {
       herdr.execs.push([command, args]);
@@ -59,6 +64,7 @@ function fakeHerdr({ files = {}, store = {}, disabled } = {}) {
         throw new Error("not found");
       }
       if (command === "mkdir") return { code: 0, stdout: "", stderr: "" };
+      herdr.drawn.push(args[args.indexOf("-i") + 1]);
       await herdr.hold?.();
       herdr.files[args[args.indexOf("-o") + 1]] = '<svg viewBox="0 0 400 200"></svg>';
       return { code: 0, stdout: "", stderr: "" };
@@ -227,5 +233,59 @@ test("switching files stops drawing the old one", async () => {
   await settle();
   assert.equal(view.drawn.size, 0);
   assert.equal(drawExecs(herdr).length, 1);
+  view.close();
+});
+
+const THREE = (b) => `\`\`\`mermaid\ngraph A\n\`\`\`\n\n\`\`\`mermaid\n${b}\n\`\`\`\n\n\`\`\`mermaid\ngraph C\n\`\`\`\n`;
+
+test("a reload with one of three diagrams changed draws only that one", async () => {
+  const herdr = fakeHerdr({ files: { [PLAN]: THREE("graph B") }, store: { "argus-markdown.files": { t1: PLAN } } });
+  herdr.mmdc = true;
+  const { view } = await openPane(herdr);
+  assert.equal(drawExecs(herdr).length, 3);
+  herdr.files[PLAN] = THREE("graph B2");
+  watchesOf(herdr, "/home/test/docs")[0].settle([PLAN]);
+  await settle();
+  assert.equal(drawExecs(herdr).length, 4);
+  view.close();
+});
+
+test("a reload stops the draw loop of the older text", async () => {
+  const herdr = fakeHerdr({ files: { [PLAN]: THREE("graph B") }, store: { "argus-markdown.files": { t1: PLAN } } });
+  herdr.mmdc = true;
+  let release;
+  herdr.hold = () => new Promise((resolve) => (release = resolve));
+  const { view } = await openPane(herdr);
+  assert.equal(drawExecs(herdr).length, 1);
+  herdr.hold = null;
+  herdr.files[PLAN] = "# Plan\n\n```mermaid\ngraph Z\n```\n";
+  watchesOf(herdr, "/home/test/docs")[0].settle([PLAN]);
+  await settle();
+  release();
+  await settle();
+  // The held "graph A" run ends; "graph B" and "graph C" of the older text are not drawn.
+  assert.equal(drawExecs(herdr).length, 2);
+  view.close();
+});
+
+test("a theme switch draws the diagrams again in the new theme", async () => {
+  const herdr = fakeHerdr({ files: { [PLAN]: DIAGRAMS }, store: { "argus-markdown.files": { t1: PLAN } } });
+  herdr.mmdc = true;
+  const { view, cx } = await openPane(herdr);
+  assert.ok(drawExecs(herdr).every(([, args]) => args[args.indexOf("-t") + 1] === "dark"));
+  herdr.background = "#ffffff";
+  view.render(cx);
+  await settle();
+  const light = drawExecs(herdr).filter(([, args]) => args[args.indexOf("-t") + 1] === "default");
+  assert.equal(light.length, 2);
+  view.close();
+});
+
+test("the diagram width follows the zoom and leaves out the padding and border", async () => {
+  const herdr = fakeHerdr({ files: { [PLAN]: "# Plan" }, store: { "argus-markdown.files": { t1: PLAN } } });
+  herdr.zoom = 2;
+  const { view, cx } = await openPane(herdr);
+  view.resized({ width: 832, height: 600 }, cx);
+  assert.equal(view.width, 382);
   view.close();
 });

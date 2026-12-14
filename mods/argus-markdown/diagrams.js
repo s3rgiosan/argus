@@ -6,6 +6,9 @@ import { commandCandidates } from "./forge-cli.js";
 import { CACHE_DIR, diagramFile, svgSize } from "./preview.js";
 
 const PROBE_TIMEOUT = 10000;
+// Herdr draws SVG with resvg, which skips <foreignObject>. Mermaid puts HTML
+// labels there by default, so the labels are drawn as SVG text.
+const CONFIG = `${JSON.stringify({ htmlLabels: false, flowchart: { htmlLabels: false } }, null, 2)}\n`;
 const DRAW_TIMEOUT = 60000;
 
 /**
@@ -48,6 +51,11 @@ export function createDiagrams(host) {
     }
   }
 
+  async function writeIfChanged(path, text) {
+    const before = await host.readTextFile(path);
+    if (before !== text) await host.writeTextFile(path, text, before);
+  }
+
   async function drawNow(source, dark) {
     const name = diagramFile(source, dark);
     const dir = `${host.appHome()}/${CACHE_DIR}`;
@@ -61,9 +69,10 @@ export function createDiagrams(host) {
     const input = `${dir}/${name.replace(/\.svg$/, ".mmd")}`;
     try {
       await host.exec("mkdir", ["-p", dir], { timeout: PROBE_TIMEOUT });
-      const before = await host.readTextFile(input);
-      if (before !== source) await host.writeTextFile(input, source, before);
-      const reply = await host.exec(command, ["-i", input, "-o", out, "-t", dark ? "dark" : "default", "-b", "transparent"], { timeout: DRAW_TIMEOUT });
+      await writeIfChanged(input, source);
+      const config = `${dir}/mermaid-config.json`;
+      await writeIfChanged(config, CONFIG);
+      const reply = await host.exec(command, ["-i", input, "-o", out, "-t", dark ? "dark" : "default", "-b", "transparent", "-c", config], { timeout: DRAW_TIMEOUT });
       if (reply.code !== 0) return { kind: "failed" };
     } catch {
       return { kind: "failed" };

@@ -164,3 +164,7 @@ test("fitSize scales down to the width and never up", () => {
   assert.deepEqual(fitSize({ w: 300, h: 100 }, 400), { w: 300, h: 100 });
   assert.deepEqual(fitSize({ w: 300, h: 100 }, 0), { w: 300, h: 100 });
 });
+
+test("diagramFile hashes the drawing settings version, so older drawings are not reused", () => {
+  assert.equal(diagramFile("graph TD", true), "1d7e7815-dark.svg");
+});

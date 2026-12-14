@@ -65,7 +65,7 @@ test("draw runs mmdc and returns the picture", async () => {
   assert.deepEqual(result, { kind: "ready", path: `argus-cache/markdown/${name}`, size: { w: 400, h: 200 } });
   const [command, args, options] = draws(host)[0];
   assert.equal(command, "mmdc");
-  assert.deepEqual(args, ["-i", `${DIR}/${name.replace(/\.svg$/, ".mmd")}`, "-o", `${DIR}/${name}`, "-t", "dark", "-b", "transparent"]);
+  assert.deepEqual(args, ["-i", `${DIR}/${name.replace(/\.svg$/, ".mmd")}`, "-o", `${DIR}/${name}`, "-t", "dark", "-b", "transparent", "-c", `${DIR}/mermaid-config.json`]);
   assert.equal(options.timeout, 60000);
   assert.equal(host.files.get(`${DIR}/${name.replace(/\.svg$/, ".mmd")}`), "graph TD");
   assert.ok(host.calls.some(([cmd, a]) => cmd === "mkdir" && a[0] === "-p" && a[1] === DIR));
@@ -136,4 +136,12 @@ test("draws run one at a time", async () => {
   release.shift()();
   await second;
   assert.deepEqual(order.map((entry) => entry.split(" ")[0]), ["start", "end", "start", "end"]);
+});
+
+test("draw turns off HTML labels, which Herdr's SVG renderer does not draw", async () => {
+  const host = fakeHost();
+  await createDiagrams(host).draw("graph TD", true);
+  const config = JSON.parse(host.files.get(`${DIR}/mermaid-config.json`));
+  assert.equal(config.htmlLabels, false);
+  assert.equal(config.flowchart.htmlLabels, false);
 });
