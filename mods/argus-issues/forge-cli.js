@@ -67,10 +67,11 @@ export function forgeNeedsWrite(stored, current, next) {
 }
 
 /**
- * The commands to try for `gh` or `glab`, in order: the command setting, the
- * bare name on the PATH, then the install locations. Each appears once.
+ * The commands to try for a program such as `gh`, `glab` or `mmdc`, in order:
+ * the command setting, the bare name on the PATH, then the install locations.
+ * Each appears once.
  * @param {string} setting
- * @param {"gh" | "glab"} name
+ * @param {string} name
  * @param {string} home
  * @returns {string[]}
  */

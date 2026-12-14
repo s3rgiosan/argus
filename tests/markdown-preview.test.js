@@ -14,6 +14,12 @@ import {
   resolveDocLink,
   readState,
   touchesDoc,
+  CACHE_DIR,
+  splitDoc,
+  diagramFile,
+  isDarkColor,
+  svgSize,
+  fitSize,
 } from "../mods/argus-markdown/preview.js";
 
 const click = (link = {}, source = {}) => ({
@@ -100,4 +106,61 @@ test("touchesDoc matches the file by name, also under a resolved folder path", (
   assert.equal(touchesDoc(["/private/tmp/docs/"], path), true);
   assert.equal(touchesDoc(["/private/tmp/docs/other.md"], path), false);
   assert.equal(touchesDoc(["/"], "/plan.md"), true);
+});
+
+test("the diagram cache folder", () => {
+  assert.equal(CACHE_DIR, "argus-cache/markdown");
+});
+
+test("splitDoc cuts Mermaid blocks out of the document", () => {
+  assert.deepEqual(splitDoc("# A\n\n```mermaid\ngraph TD\nA-->B\n```\n\nEnd\n"), [
+    { kind: "md", text: "# A\n\n" },
+    { kind: "mermaid", source: "graph TD\nA-->B", fence: "```mermaid\ngraph TD\nA-->B\n```\n" },
+    { kind: "md", text: "\nEnd\n" },
+  ]);
+});
+
+test("splitDoc takes any case, extra words and tilde fences", () => {
+  assert.deepEqual(splitDoc("```Mermaid title\nflowchart LR\n```\n").map((part) => part.kind), ["mermaid"]);
+  assert.deepEqual(splitDoc("~~~mermaid\nflowchart LR\n~~~\n"), [{ kind: "mermaid", source: "flowchart LR", fence: "~~~mermaid\nflowchart LR\n~~~\n" }]);
+});
+
+test("splitDoc leaves a Mermaid example inside a longer fence alone", () => {
+  const text = "````markdown\n```mermaid\ngraph TD\n```\n````\n";
+  assert.deepEqual(splitDoc(text), [{ kind: "md", text }]);
+});
+
+test("splitDoc keeps an unclosed Mermaid fence as Markdown", () => {
+  const text = "Text\n```mermaid\ngraph TD\n";
+  assert.deepEqual(splitDoc(text), [{ kind: "md", text }]);
+});
+
+test("splitDoc gives the whole text without Mermaid, and drops blank parts between diagrams", () => {
+  assert.deepEqual(splitDoc("# Plan\n\n```js\nx\n```\n"), [{ kind: "md", text: "# Plan\n\n```js\nx\n```\n" }]);
+  assert.deepEqual(splitDoc("```mermaid\na\n```\n\n```mermaid\nb\n```\n").map((part) => part.kind), ["mermaid", "mermaid"]);
+});
+
+test("diagramFile names a picture by theme and source", () => {
+  assert.match(diagramFile("graph TD", true), /^[0-9a-f]{8}-dark\.svg$/);
+  assert.equal(diagramFile("graph TD", true), diagramFile("graph TD", true));
+  assert.match(diagramFile("graph TD", false), /-default\.svg$/);
+  assert.notEqual(diagramFile("graph TD", true).slice(0, 8), diagramFile("graph LR", true).slice(0, 8));
+});
+
+test("isDarkColor reads the theme background", () => {
+  for (const color of ["#000", "#1e1e2e", "#1e1e2eff", "nope"]) assert.equal(isDarkColor(color), true, color);
+  for (const color of ["#fff", "#f5f5f5"]) assert.equal(isDarkColor(color), false, color);
+});
+
+test("svgSize reads the root viewBox", () => {
+  assert.deepEqual(svgSize('<svg viewBox="0 0 400 200" xmlns="http://www.w3.org/2000/svg">'), { w: 400, h: 200 });
+  assert.deepEqual(svgSize('<svg id="m" viewBox="-8 -8 416.5 216">'), { w: 416.5, h: 216 });
+  assert.equal(svgSize("<svg width=\"10\">"), null);
+  assert.equal(svgSize('<svg viewBox="0 0 0 10">'), null);
+});
+
+test("fitSize scales down to the width and never up", () => {
+  assert.deepEqual(fitSize({ w: 800, h: 400 }, 400), { w: 400, h: 200 });
+  assert.deepEqual(fitSize({ w: 300, h: 100 }, 400), { w: 300, h: 100 });
+  assert.deepEqual(fitSize({ w: 300, h: 100 }, 0), { w: 300, h: 100 });
 });

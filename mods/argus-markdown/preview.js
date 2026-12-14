@@ -141,3 +141,129 @@ export function readState(text, error) {
   if (text === null) return { kind: "note", text: NOT_FOUND };
   return { kind: "doc", text };
 }
+
+/** Where drawn diagrams are kept, relative to Herdr's app folder. */
+export const CACHE_DIR = "argus-cache/markdown";
+
+const FENCE_OPEN = /^ {0,3}(`{3,}|~{3,})(.*)$/;
+const FENCE_CLOSE = /^ {0,3}(`{3,}|~{3,})[ \t]*$/;
+
+/**
+ * The document cut into Markdown parts and Mermaid blocks. Fences follow
+ * CommonMark: a block closes on a line of the same fence character, at least as
+ * long. Other fenced blocks stay whole inside the Markdown, so a Mermaid
+ * example inside a longer fence is not cut out, and an unclosed fence runs to
+ * the end. Blank Markdown parts are dropped.
+ *
+ * @param {string} text
+ * @returns {({ kind: "md", text: string } | { kind: "mermaid", source: string, fence: string })[]}
+ */
+export function splitDoc(text) {
+  const lines = text.match(/[^\n]*\n|[^\n]+$/g) ?? [];
+  /** @type {({ kind: "md", text: string } | { kind: "mermaid", source: string, fence: string })[]} */
+  const parts = [];
+  let md = "";
+  let i = 0;
+  while (i < lines.length) {
+    const open = FENCE_OPEN.exec(lines[i].replace(/\n$/, ""));
+    const marker = open?.[1] ?? "";
+    if (!open || (marker[0] === "`" && open[2].includes("`"))) {
+      md += lines[i];
+      i += 1;
+      continue;
+    }
+    let close = -1;
+    for (let j = i + 1; j < lines.length; j += 1) {
+      const end = FENCE_CLOSE.exec(lines[j].replace(/\n$/, ""));
+      if (end && end[1][0] === marker[0] && end[1].length >= marker.length) {
+        close = j;
+        break;
+      }
+    }
+    if (close === -1) {
+      md += lines.slice(i).join("");
+      break;
+    }
+    const block = lines.slice(i, close + 1).join("");
+    const info = open[2].trim().split(/\s+/)[0].toLowerCase();
+    if (info === "mermaid") {
+      if (md.trim() !== "") parts.push({ kind: "md", text: md });
+      md = "";
+      parts.push({ kind: "mermaid", source: lines.slice(i + 1, close).join("").replace(/\n$/, ""), fence: block });
+    } else {
+      md += block;
+    }
+    i = close + 1;
+  }
+  if (md.trim() !== "") parts.push({ kind: "md", text: md });
+  return parts.length > 0 ? parts : [{ kind: "md", text }];
+}
+
+/** FNV-1a, 32 bits, as 8 hex digits. */
+function hash(text) {
+  let value = 0x811c9dc5;
+  for (let i = 0; i < text.length; i += 1) {
+    value ^= text.charCodeAt(i);
+    value = Math.imul(value, 0x01000193) >>> 0;
+  }
+  return value.toString(16).padStart(8, "0");
+}
+
+/**
+ * The cache file name of a drawn diagram: a hash of the theme and the source.
+ *
+ * @param {string} source
+ * @param {boolean} dark
+ * @returns {string}
+ */
+export function diagramFile(source, dark) {
+  const theme = dark ? "dark" : "default";
+  return `${hash(`${theme}\n${source}`)}-${theme}.svg`;
+}
+
+/**
+ * True for a dark color: relative luminance below 0.5. A color it cannot read
+ * counts as dark.
+ *
+ * @param {string} color `#rgb`, `#rrggbb` or `#rrggbbaa`.
+ * @returns {boolean}
+ */
+export function isDarkColor(color) {
+  const match = /^#([0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i.exec(String(color));
+  if (!match) return true;
+  const hex = match[1].length === 3 ? [...match[1]].map((digit) => digit + digit).join("") : match[1].slice(0, 6);
+  const [r, g, b] = [0, 2, 4].map((at) => {
+    const channel = parseInt(hex.slice(at, at + 2), 16) / 255;
+    return channel <= 0.03928 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+  });
+  const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  return luminance < 0.5;
+}
+
+/**
+ * The size of an SVG from its root `viewBox`, or null.
+ *
+ * @param {string} svg
+ * @returns {{ w: number, h: number } | null}
+ */
+export function svgSize(svg) {
+  const root = /<svg\b[^>]*>/i.exec(svg)?.[0] ?? "";
+  const box = /\bviewBox\s*=\s*["']([^"']*)["']/i.exec(root)?.[1];
+  if (!box) return null;
+  const numbers = box.trim().split(/[\s,]+/).map(Number);
+  if (numbers.length !== 4 || numbers.some((n) => !Number.isFinite(n))) return null;
+  const [, , w, h] = numbers;
+  return w > 0 && h > 0 ? { w, h } : null;
+}
+
+/**
+ * A size scaled down to fit `maxW`, keeping its ratio; never scaled up.
+ *
+ * @param {{ w: number, h: number }} size
+ * @param {number} maxW
+ * @returns {{ w: number, h: number }}
+ */
+export function fitSize(size, maxW) {
+  if (!(maxW > 0) || size.w <= maxW) return size;
+  return { w: maxW, h: (size.h * maxW) / size.w };
+}
