@@ -375,6 +375,16 @@ test("the diagram width follows the zoom and leaves out the padding and border",
   herdr.zoom = 2;
   const { view, cx } = await openPane(herdr);
   view.resized({ width: 832, height: 600 }, cx);
-  assert.equal(view.width, 382);
+  assert.equal(view.diagramWidth(), 382);
+  view.close();
+});
+
+test("the diagram width follows a zoom change that sends no size event", async () => {
+  const herdr = fakeHerdr({ files: { [PLAN]: "# Plan" }, store: { "argus-markdown.files": { t1: PLAN } } });
+  const { view, cx } = await openPane(herdr);
+  view.resized({ width: 832, height: 600 }, cx);
+  assert.equal(view.diagramWidth(), 798);
+  herdr.zoom = 2;
+  assert.equal(view.diagramWidth(), 382);
   view.close();
 });

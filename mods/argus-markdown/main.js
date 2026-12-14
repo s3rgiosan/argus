@@ -43,7 +43,8 @@ export default class MarkdownPane extends View {
     // The document text that `parts` was cut from.
     this.partsOf = null;
     this.parts = [];
-    this.width = 0;
+    // The root's width in window px, as the last size event gave it.
+    this.windowWidth = 0;
     // Bumped by every draw loop, so an older loop stops when a newer one starts.
     this.drawRun = 0;
     // The theme a redraw was started for, so a render starts it only once.
@@ -264,11 +265,14 @@ export default class MarkdownPane extends View {
   }
 
   resized(size, cx) {
-    // Size events come in window px; the layout uses script px.
-    const width = Math.max(0, Math.floor(size.width / zoom()) - SIDE_PADDING - BORDER);
-    if (width === this.width) return;
-    this.width = width;
+    if (size.width === this.windowWidth) return;
+    this.windowWidth = size.width;
     cx.notify();
+  }
+
+  /** The width a diagram may use, in script px: size events come in window px, the layout uses script px. */
+  diagramWidth() {
+    return Math.max(0, Math.floor(this.windowWidth / zoom()) - SIDE_PADDING - BORDER);
   }
 
   copyBar(t) {
@@ -292,7 +296,7 @@ export default class MarkdownPane extends View {
       if (part.kind === "md") return markdown(t, id, part.text, onLink);
       const drawn = this.drawn.get(diagramFile(part.source, this.dark));
       if (drawn?.kind === "ready") {
-        const size = fitSize(drawn.size, this.width);
+        const size = fitSize(drawn.size, this.diagramWidth());
         return image(drawn.path).w(size.w).h(size.h);
       }
       const code = markdown(t, id, part.fence, onLink);
