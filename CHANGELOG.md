@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- The Settings window shows which Argus version runs. Its Mods tab has a Version group with the installed version and commit, the mods installed from another version, and whether a newer release exists, with the `update.sh` command to run. `install.sh` now records the version, commit, local changes and clone path in each copied mod's `.installed-from-argus` file. Mods installed before this release have no record until the next install.
+
 ## [1.25.1] - 2026-12-14
 
 ### Fixed

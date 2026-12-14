@@ -243,3 +243,42 @@ test("--prune removes a link to a repo mod that no longer exists, and keeps othe
   assert.ok(lstatSync(join(mods, "away")).isSymbolicLink());
   assert.ok(existsSync(elsewhere));
 });
+
+test("a copied mod records the version, commit, local changes and clone path", () => {
+  const { root, run } = sandbox();
+  const repo = join(root, "repo");
+  writeFileSync(join(repo, "package.json"), '{\n  "name": "argus",\n  "version": "1.2.0",\n  "private": true\n}\n');
+  const git = (...args) => spawnSync("git", ["-C", repo, "-c", "user.name=Test", "-c", "user.email=test@example.com", ...args], { encoding: "utf8" });
+  git("init", "-q");
+  git("add", "-A");
+  git("commit", "-q", "-m", "init");
+  const commit = git("rev-parse", "--short", "HEAD").stdout.trim();
+  assert.equal(run("demo").status, 0);
+  const record = () => JSON.parse(readFileSync(join(root, "app/mods/demo/.installed-from-argus"), "utf8"));
+  assert.deepEqual(record(), { version: "1.2.0", commit, changes: false, repo });
+  writeFileSync(join(repo, "mods/demo/main.js"), "export default 2;\n");
+  assert.equal(run("demo").status, 0);
+  assert.equal(record().changes, true);
+});
+
+test("a clone without git or package.json records empty fields", () => {
+  const { root, run } = sandbox();
+  assert.equal(run("demo").status, 0);
+  const record = JSON.parse(readFileSync(join(root, "app/mods/demo/.installed-from-argus"), "utf8"));
+  assert.deepEqual(record, { version: "", commit: "", changes: false, repo: join(root, "repo") });
+});
+
+test("the record escapes a clone path with quotes and backslashes", () => {
+  const root = mkdtempSync(join(tmpdir(), "argus-install-"));
+  const repo = join(root, 'my "argus" \\ clone');
+  mkdirSync(join(repo, "scripts"), { recursive: true });
+  mkdirSync(join(repo, "mods/demo"), { recursive: true });
+  copyFileSync(script, join(repo, "scripts/install.sh"));
+  writeFileSync(join(repo, "mods/demo/main.js"), "export default 1;\n");
+  const r = spawnSync("sh", [join(repo, "scripts/install.sh"), "demo"], {
+    env: { PATH: "/usr/bin:/bin", HOME: root, HERDR_APP_HOME: join(root, "app") },
+    encoding: "utf8",
+  });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(JSON.parse(readFileSync(join(root, "app/mods/demo/.installed-from-argus"), "utf8")).repo, repo);
+});

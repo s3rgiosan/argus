@@ -1,10 +1,17 @@
 # Argus settings
 
-A Settings window for the Argus mods. The Mods tab turns each Argus mod on and off. The `argus.json` tab shows `~/.config/herdr-app/argus.json` in Herdr's code editor, so you can change the Argus settings without leaving Herdr.
+A Settings window for the Argus mods. The Mods tab shows the installed Argus version and turns each Argus mod on and off. The `argus.json` tab shows `~/.config/herdr-app/argus.json` in Herdr's code editor, so you can change the Argus settings without leaving Herdr.
 
 ## Mods tab
 
-The window opens on the Mods tab. It has one switch per installed Argus mod, in the look of Herdr's Settings. A switch saves at once: it writes `mods.disabled` in `argus.json`, and the mods follow within a second.
+The window opens on the Mods tab. A Version group comes first:
+
+- **Argus** shows the version and commit that `install.sh` recorded when it copied this window's mod, with a note when the clone had local changes.
+- **Mods on another version** lists the installed Argus mods whose record differs, for example after `sh scripts/install.sh argus-tsk` installed one mod from a newer clone.
+- **Updates** lists the release tags of the clone's `origin` (`git ls-remote --tags --refs origin`) and compares the highest X.Y.Z tag. When a newer release exists, it shows the command to run: `sh <clone>/scripts/update.sh`. When git cannot reach `origin`, it shows the reason.
+- A mod installed before Argus 1.26.0, or linked with `--link`, has no record. The group then asks you to run `update.sh` once.
+
+Below the Version group is one switch per installed Argus mod, in the look of Herdr's Settings. A switch saves at once: it writes `mods.disabled` in `argus.json`, and the mods follow within a second.
 
 - A mod that is off draws nothing and stops its work. The [README](../../README.md#settings-file) lists what stays.
 - `argus-toolbar` and this window have no switch. They always stay on, so you can always turn the other mods back on.

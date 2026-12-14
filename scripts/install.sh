@@ -56,6 +56,24 @@ fi
 
 mkdir -p "$target"
 
+# Escapes a value for a JSON string.
+json_string() {
+  printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'
+}
+
+# The record that each copied mod keeps in its .installed-from-argus file: the
+# version in package.json, the commit, whether the clone had local changes,
+# and the clone's path. The Settings window reads it to show the version and
+# to check for a newer release.
+version=$(sed -n 's/^  "version": "\([^"]*\)",*$/\1/p' "$repo/package.json" 2>/dev/null | head -n 1)
+commit=$(git -C "$repo" rev-parse --short HEAD 2>/dev/null || true)
+changes=false
+if [ -n "$commit" ] && [ -n "$(git -C "$repo" status --porcelain 2>/dev/null)" ]; then
+  changes=true
+fi
+record=$(printf '{"version":"%s","commit":"%s","changes":%s,"repo":"%s"}' \
+  "$(json_string "$version")" "$(json_string "$commit")" "$changes" "$(json_string "$repo")")
+
 # Copies the files of a mod folder into a new folder. A failing find fails the copy.
 copy_mod() {
   list=$(mktemp "${TMPDIR:-/tmp}/argus-files.XXXXXX") || return 1
@@ -137,7 +155,7 @@ for name in "$@"; do
     # The old folder stays until the copy is whole.
     new=$(mktemp -d "${target%/*}/.argus-install.XXXXXX") || exit 1
     trap 'rm -rf "$new"' EXIT
-    : > "$new/.installed-from-argus"
+    printf '%s\n' "$record" > "$new/.installed-from-argus"
     if ! copy_mod "$src" "$new"; then
       echo "install.sh: could not copy $name; $dest is unchanged" >&2
       exit 1

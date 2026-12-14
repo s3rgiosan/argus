@@ -119,6 +119,8 @@ sh scripts/update.sh
 
 `update.sh` pulls the clone and runs `install.sh`, with any options you give it. It stops when the clone has local changes.
 
+To see which version runs, open **Argus settings** from the command palette. The Mods tab shows the installed version, any mods on another version, and whether a newer release exists. `install.sh` records the version, commit, local changes and clone path in each copied mod's `.installed-from-argus` file. The Settings window reads that record and lists the release tags of the clone's `origin` with `git ls-remote`. Mods installed before Argus 1.26.0 have no record until the next install.
+
 Run `update.sh` again after a Herdr update too: it rebuilds from Herdr's new `main`, so Herdr's changes reach the layout. Do not edit `Argus.json` by hand; the next build replaces it. The script never overwrites a layout it did not write, and it writes nothing if Herdr's `main` no longer has the blocks it attaches to.
 
 ## Uninstall
