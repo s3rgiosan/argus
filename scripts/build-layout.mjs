@@ -21,7 +21,7 @@ import { STYLE_FILES, StyleError, addStyleMarks, addStyleMenu, withMarksLabel } 
 import { SERVER_DOT_FILES, ServerDotError, addServerDots } from "./space-servers.mjs";
 import { SHEET_PANE, SHEET_SIDE, SHEET_TABS, SHIPPED_SHEET_PANE, SHIPPED_SHEET_SIDE, SHIPPED_SHEET_TABS, SKIPPED_FILES, SheetCopyError, copyManifest, ownsCopy, renameCopy, useCopy } from "./sheet-copies.mjs";
 import { TAB_ROW_FILES, TAB_WIDTH_FILES, TabRowError, TabWidthError, addTabAccountHooks, addTabWidthHook } from "./tab-row.mjs";
-import { buildLayout, withTabRoom, panelsFromManifests, planLayoutFile, planStateFile, ArgusBlocksError, LAYOUT_NAME, LEGACY_NAME } from "./layout-build.mjs";
+import { buildLayout, withTabRoom, linkHandlersFor, panelsFromManifests, planLayoutFile, planStateFile, ArgusBlocksError, LAYOUT_NAME, LEGACY_NAME } from "./layout-build.mjs";
 
 const MARKER = "argus";
 
@@ -443,6 +443,16 @@ for (const { spec, use } of copies) {
   for (const warning of result.warnings) console.error(`build-layout: ${warning}`);
   if (result.written) layout = use(layout, result.applied);
 }
+
+// Herdr adds a link mod to a personal layout only once, so the rebuild carries the current list over.
+let currentLinks;
+try {
+  currentLinks = JSON.parse(readFileSync(target, "utf8"))?.link_handlers;
+} catch {
+  currentLinks = undefined;
+}
+const links = linkHandlersFor(currentLinks, entries);
+if (links.length > 0) layout = { ...layout, link_handlers: links };
 
 const preview = `layouts/${name}.svg`;
 writeAtomic(join(layouts, `${name}.svg`), readFileSync(join(repoRoot, "layouts", "Argus.svg"), "utf8"));

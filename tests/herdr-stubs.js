@@ -18,7 +18,7 @@ const element = () => new Proxy(function () {}, { get: (_t, key) => (key === "th
 const SOURCES = {
   herdr: HERDR.map((name) => `export const ${name} = (...args) => globalThis.herdrStub[${JSON.stringify(name)}](...args);`).join("\n"),
   "gpui-kit": `${ELEMENT}export class View {}\nexport const div = element, svg = element, image = element;`,
-  "gpui-base": `${ELEMENT}export const h_flex = element, v_flex = element, Input = element, Textarea = element, Scrollbar = element, TextView = element, Editor = element;\nexport const EditorState = { new: element }, InputState = { new: element }, TextareaState = { new: element };`,
+  "gpui-base": `${ELEMENT}export const h_flex = element, v_flex = element, Input = element, Textarea = element, Scrollbar = element(), TextView = element(), Editor = element;\nexport const EditorState = { new: element }, InputState = { new: element }, TextareaState = { new: element };`,
 };
 
 const hooks = `

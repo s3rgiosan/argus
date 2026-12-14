@@ -342,6 +342,7 @@ export const SWITCHABLE_MODS = [
   "argus-dev-servers",
   "argus-issues",
   "argus-jobs",
+  "argus-markdown",
   "argus-pull-requests",
   "argus-space-groups",
   "argus-space-style",

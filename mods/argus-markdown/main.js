@@ -1,0 +1,309 @@
+// The Markdown preview pane: the file the tab's last Cmd-click chose, rendered,
+// and read again when it changes. Mermaid blocks draw as pictures when `mmdc`
+// is installed. Props: { tab }, the tab the pane opened in.
+
+import { View, div, image } from "gpui-kit";
+import { h_flex, v_flex } from "gpui-base";
+import { props, shared, setShared, panes, run, readTextFile, writeTextFile, watchFolder, exec, home, theme, appHome, checking } from "herdr";
+import { frame, scrollArea, markdown, iconButton } from "./ui.js";
+import { openInBrowser } from "./pane.js";
+import { iconResolver, probeIcons } from "./icons.js";
+import { createModSwitch, POLL_MS, SETTLE_MS } from "./mod-switch.js";
+import { isObject } from "./values.js";
+import { zoom } from "./tab-width.js";
+import { createDiagrams } from "./diagrams.js";
+import { MOD, FILES_KEY, diagramFile, fileName, fitSize, folderOf, isDarkColor, resolveDocLink, readState, splitDoc, touchesDoc, withFile } from "./preview.js";
+
+/** How long the copy button shows its check after a copy. */
+const COPIED_MS = 1500;
+/** How long the pane waits before it looks for `mmdc` again after finding none. */
+const RETRY_MS = 60000;
+/** The scroll area's padding and the frame's border on both sides, taken off the width a diagram may use. */
+const SIDE_PADDING = 32;
+const BORDER = 2;
+
+export default class MarkdownPane extends View {
+  init(_props, cx) {
+    this.tab = props()?.tab ?? null;
+    // The path this pane shows; undefined until the first render picks one.
+    this.path = undefined;
+    // What the last read gave: readState's result, or null while loading.
+    this.state = null;
+    // The path the pane was last named after, so a reload does not rename it again.
+    this.named = null;
+    this.watch = null;
+    // Bumped on every new path, so a read or watch of an older path ends.
+    this.seq = 0;
+    this.diagrams = createDiagrams({ exec, readTextFile, writeTextFile, appHome, home });
+    // The `mmdc` command; undefined until asked, null when none is installed.
+    this.mmdc = undefined;
+    // Drawn diagrams of the shown file by cache file name, for the theme in `dark`.
+    this.drawn = new Map();
+    this.dark = isDarkColor(theme().background);
+    // The document text that `parts` was cut from.
+    this.partsOf = null;
+    this.parts = [];
+    // The root's width in window px, as the last size event gave it.
+    this.windowWidth = 0;
+    // Bumped by every draw loop, so an older loop stops when a newer one starts.
+    this.drawRun = 0;
+    // The theme a redraw was started for, so a render starts it only once.
+    this.redrawFor = null;
+    this.copied = false;
+    this.copyTimer = null;
+    this.found = new Set();
+    this.modSwitch = createModSwitch(MOD, { appHome, readTextFile, watchFolder, shared, setShared, checking });
+    this.modSwitch.follow(cx, { off: (cx, off) => this.turned(off, cx) });
+    if (checking()) return;
+    cx.spawn(async (cx) => {
+      await cx.sleep(0);
+      this.found = await probeIcons(readTextFile, appHome());
+      cx.notify();
+    });
+  }
+
+  close() {
+    this.copyTimer?.cancel?.();
+    this.stop();
+    this.modSwitch.stop();
+  }
+
+  /** The path the shared state gives this pane's tab, or null. */
+  wanted() {
+    const files = shared(FILES_KEY);
+    const path = isObject(files) && this.tab ? files[this.tab] : null;
+    return typeof path === "string" ? path : null;
+  }
+
+  /** Ends the read and watch of the shown path. */
+  stop() {
+    this.seq += 1;
+    this.watch?.cancel();
+    this.watch = null;
+  }
+
+  turned(off, cx) {
+    this.stop();
+    this.path = undefined;
+    this.state = null;
+    cx.notify();
+  }
+
+  /** Shows `path`: reads it, names the pane, and reads it again when its folder reports a change. */
+  show(path, cx) {
+    this.stop();
+    this.path = path;
+    this.state = null;
+    this.drawn.clear();
+    if (path === null) return;
+    const seq = this.seq;
+    cx.spawn(async (cx) => {
+      await cx.sleep(0);
+      await this.follow(path, seq, cx);
+    });
+  }
+
+  async load(path, seq, cx) {
+    let text = null;
+    let error = null;
+    try {
+      text = await readTextFile(path);
+    } catch (e) {
+      error = e;
+    }
+    if (seq !== this.seq) return;
+    this.state = readState(text, error);
+    if (this.named !== path) this.rename(path);
+    if (this.state.kind === "doc") this.startDrawing(this.state.text, seq, cx);
+    cx.notify();
+  }
+
+  /**
+   * Draws the Mermaid blocks of `text` not drawn yet, and those whose last drawing failed, one at a time. Asks for
+   * `mmdc` first; without it nothing is drawn and the loop starts again after
+   * a minute. Stops when the path changes or a newer loop starts, after a
+   * reload or a theme switch.
+   */
+  startDrawing(text, seq, cx) {
+    const sources = splitDoc(text).filter((part) => part.kind === "mermaid").map((part) => part.source);
+    const run = ++this.drawRun;
+    if (sources.length === 0) return;
+    const stale = () => seq !== this.seq || run !== this.drawRun;
+    cx.spawn(async (cx) => {
+      await cx.sleep(0);
+      const command = await this.diagrams.find();
+      if (stale()) return;
+      this.mmdc = command;
+      if (command === null) {
+        cx.notify();
+        cx.timer.after(RETRY_MS, (cx) => {
+          if (stale() || this.state?.kind !== "doc") return;
+          this.startDrawing(this.state.text, this.seq, cx);
+        });
+        return;
+      }
+      const dark = isDarkColor(theme().background);
+      this.redrawFor = null;
+      if (dark !== this.dark) {
+        this.dark = dark;
+        this.drawn.clear();
+      }
+      for (const source of sources) {
+        const name = diagramFile(source, dark);
+        const before = this.drawn.get(name);
+        if (before?.kind === "ready") continue;
+        const result = await this.diagrams.draw(source, dark);
+        if (stale()) return;
+        this.drawn.set(name, result);
+        cx.notify();
+      }
+    });
+  }
+
+  /** Copies the shown file's Markdown and shows the check for a moment. */
+  copy(cx) {
+    if (this.state?.kind !== "doc") return;
+    cx.write_to_clipboard(this.state.text);
+    this.copied = true;
+    cx.notify();
+    this.copyTimer?.cancel?.();
+    this.copyTimer = cx.timer.after(COPIED_MS, (cx) => {
+      this.copied = false;
+      cx.notify();
+    });
+  }
+
+  /** Names this pane after the file, so the pane header shows it. */
+  rename(path) {
+    const own = panes().find((pane) => pane.mod === MOD && pane.tab === this.tab);
+    if (!own) return;
+    this.named = path;
+    const name = fileName(path);
+    if (own.name !== name) run("pane.rename", { pane: own.pane, name });
+  }
+
+  /** Starts a watch of `dir`; null when Herdr refuses it. */
+  arm(dir) {
+    try {
+      this.watch = watchFolder(dir);
+    } catch {
+      this.watch = null;
+    }
+    return this.watch;
+  }
+
+  /**
+   * Reads the file, and again after each change. Each watch starts before the
+   * read it guards, so a write between the read and the watch is not missed.
+   * A batch that does not name the file starts a new watch with no read; an
+   * empty batch or a failed watch reads again after the poll wait.
+   */
+  async follow(path, seq, cx) {
+    const dir = folderOf(path);
+    let wait = 0;
+    while (seq === this.seq) {
+      let watch = this.arm(dir);
+      if (wait > 0) await cx.sleep(wait);
+      if (seq !== this.seq) return;
+      await this.load(path, seq, cx);
+      for (;;) {
+        let changed = [];
+        try {
+          if (watch) changed = await watch;
+        } catch {
+          // A failed watch counts as an empty batch.
+        }
+        if (seq !== this.seq) return;
+        if (changed.length === 0) {
+          wait = POLL_MS;
+          break;
+        }
+        if (touchesDoc(changed, path)) {
+          wait = SETTLE_MS;
+          break;
+        }
+        watch = this.arm(dir);
+      }
+    }
+  }
+
+  /** A link in the document: web pages open in the browser, Markdown files show in this pane. */
+  openLink(url, cx) {
+    const target = resolveDocLink(url, this.path ?? "/");
+    if (!target || !this.tab) return;
+    if (target.kind === "web") {
+      openInBrowser(cx, target.url);
+      return;
+    }
+    const liveTabs = new Set(panes().filter((pane) => pane.mod === MOD).map((pane) => pane.tab));
+    liveTabs.add(this.tab);
+    setShared(FILES_KEY, withFile(shared(FILES_KEY), this.tab, target.path, liveTabs));
+    cx.notify();
+  }
+
+  render(cx) {
+    if (this.modSwitch.off) return div();
+    const wanted = this.wanted();
+    if (wanted !== this.path && !checking()) this.show(wanted, cx);
+
+    const t = theme();
+    const dark = isDarkColor(t.background);
+    if (dark !== this.dark && this.redrawFor !== dark && this.mmdc && this.state?.kind === "doc" && !checking()) {
+      this.redrawFor = dark;
+      this.startDrawing(this.state.text, this.seq, cx);
+    }
+    const note = (text) => div().text_color(t.dim).child(text);
+    let body;
+    if (this.path === null || this.path === undefined) body = note("No file");
+    else if (this.state === null) body = note("Loading…");
+    else if (this.state.kind === "note") body = note(this.state.text);
+    else body = this.docBody(t);
+    const copyBar = this.state?.kind === "doc" ? this.copyBar(t) : null;
+    return frame(t, "argus-markdown")
+      .on_size_change((size, cx) => this.resized(size, cx))
+      .when(copyBar !== null, (el) => el.child(copyBar))
+      .child(scrollArea("argus-markdown-scroll", [body], { padding: 16 }));
+  }
+
+  resized(size, cx) {
+    if (size.width === this.windowWidth) return;
+    this.windowWidth = size.width;
+    cx.notify();
+  }
+
+  /** The width a diagram may use, in script px: size events come in window px, the layout uses script px. */
+  diagramWidth() {
+    return Math.max(0, Math.floor(this.windowWidth / zoom()) - SIDE_PADDING - BORDER);
+  }
+
+  copyBar(t) {
+    const icon = this.copied ? iconResolver(MOD, this.found)("check") : `mods/${MOD}/icons/copy.svg`;
+    const button = iconButton(t, "argus-markdown-copy", icon, (_e, cx) => this.copy(cx), { tooltip: this.copied ? "Copied" : "Copy Markdown" });
+    return h_flex().flex_none().h(34).px(8).justify_end().items_center().child(button);
+  }
+
+  /** The document: one Markdown part, or Markdown parts and diagrams when `mmdc` is installed. */
+  docBody(t) {
+    const text = this.state.text;
+    const onLink = (url, cx) => this.openLink(url, cx);
+    if (!this.mmdc) return markdown(t, "argus-markdown-doc", text, onLink);
+    if (this.partsOf !== text) {
+      this.partsOf = text;
+      this.parts = splitDoc(text);
+    }
+    if (!this.parts.some((part) => part.kind === "mermaid")) return markdown(t, "argus-markdown-doc", text, onLink);
+    const shown = this.parts.map((part, i) => {
+      const id = `argus-markdown-doc-${i}`;
+      if (part.kind === "md") return markdown(t, id, part.text, onLink);
+      const drawn = this.drawn.get(diagramFile(part.source, this.dark));
+      if (drawn?.kind === "ready") {
+        const size = fitSize(drawn.size, this.diagramWidth());
+        return image(drawn.path).w(size.w).h(size.h);
+      }
+      const code = markdown(t, id, part.fence, onLink);
+      if (drawn?.kind !== "failed") return code;
+      return v_flex().gap(4).child(code).child(div().text_size(12).text_color(t.dim).child("Could not draw this diagram"));
+    });
+    return v_flex().gap(12).children(shown);
+  }
+}
