@@ -268,3 +268,58 @@ test("two panes drawing the same diagram at once both get the picture", async ()
   assert.deepEqual(results.map((result) => result.kind), ["ready", "ready"]);
   assert.equal(host.files.get(`${DIR}/${diagramFile("graph TD", true)}`), SVG);
 });
+
+const callsTo = (host, command) => host.calls.filter(([name]) => name === command);
+
+test("the input file is removed after a successful run", async () => {
+  const host = fakeHost();
+  const input = `${DIR}/${diagramFile("graph TD", true).replace(/\.svg$/, ".mmd")}`;
+  await createDiagrams(host).draw("graph TD", true);
+  assert.ok(callsTo(host, "rm").some(([, args]) => args.join(" ") === `-f ${input}`));
+});
+
+test("the input file is removed after a failed run", async () => {
+  const host = fakeHost({ run: async (command, args) => ({ code: args.includes("-o") ? 1 : 0, stdout: "", stderr: "" }) });
+  const input = `${DIR}/${diagramFile("graph TD", true).replace(/\.svg$/, ".mmd")}`;
+  assert.deepEqual(await createDiagrams(host).draw("graph TD", true), { kind: "failed" });
+  assert.ok(callsTo(host, "rm").some(([, args]) => args.join(" ") === `-f ${input}`));
+});
+
+test("the first draw prunes drawings older than 30 days, once", async () => {
+  const host = fakeHost();
+  const diagrams = createDiagrams(host);
+  await diagrams.draw("graph A", true);
+  await diagrams.draw("graph B", true);
+  const prunes = callsTo(host, "find");
+  assert.equal(prunes.length, 1);
+  assert.deepEqual(prunes[0][1], [DIR, "-type", "f", "-mtime", "+30", "-delete"]);
+  assert.equal(prunes[0][2].timeout, 10000);
+  assert.equal(callsTo(host, "find").length, 1);
+});
+
+test("a reused drawing gets its time refreshed", async () => {
+  const host = fakeHost();
+  const out = `${DIR}/${diagramFile("graph TD", true)}`;
+  host.files.set(out, SVG);
+  await createDiagrams(host).draw("graph TD", true);
+  const touches = callsTo(host, "touch");
+  assert.equal(touches.length, 1);
+  assert.deepEqual(touches[0][1], [out]);
+  assert.equal(touches[0][2].timeout, 10000);
+});
+
+test("a failing rm, find or touch does not change the result", async () => {
+  const host = fakeHost();
+  const exec = host.exec;
+  host.exec = async (command, args = [], options = {}) => {
+    if (["rm", "find", "touch"].includes(command)) {
+      host.calls.push([command, args, options]);
+      throw new Error("denied");
+    }
+    return exec(command, args, options);
+  };
+  const diagrams = createDiagrams(host);
+  assert.equal((await diagrams.draw("graph TD", true)).kind, "ready");
+  assert.equal((await diagrams.draw("graph TD", true)).kind, "ready");
+  assert.ok(callsTo(host, "rm").length > 0 && callsTo(host, "find").length > 0 && callsTo(host, "touch").length > 0);
+});

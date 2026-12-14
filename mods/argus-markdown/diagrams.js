@@ -10,6 +10,8 @@ const PROBE_TIMEOUT = 10000;
 // labels there by default, so the labels are drawn as SVG text.
 const CONFIG = `${JSON.stringify({ htmlLabels: false, flowchart: { htmlLabels: false } }, null, 2)}\n`;
 const DRAW_TIMEOUT = 60000;
+/** Drawings not used for this many days are deleted. */
+const PRUNE_DAYS = 30;
 /** How much of an SVG's start holds its root element. */
 const HEAD_BYTES = 65536;
 /** How long a "not found" answer stands before `find` looks again. */
@@ -72,6 +74,8 @@ export function createDiagrams(host) {
   /** When `find` last found nothing, or null. */
   let missingAt = null;
   const now = host.now ?? Date.now;
+  // Whether this copy has pruned old drawings yet.
+  let pruned = false;
   // Each draw waits for the one before it: every mmdc run starts a browser.
   let queue = Promise.resolve();
 
@@ -139,6 +143,15 @@ export function createDiagrams(host) {
     }
   }
 
+  /** Runs a housekeeping command; a failure changes nothing. */
+  async function quietly(command, args) {
+    try {
+      await host.exec(command, args, { timeout: PROBE_TIMEOUT });
+    } catch {
+      // The cache is only tidied; the drawing does not depend on it.
+    }
+  }
+
   async function writeIfChanged(path, text) {
     const before = await host.readTextFile(path);
     if (before === text) return;
@@ -156,8 +169,16 @@ export function createDiagrams(host) {
     const dir = `${host.appHome()}/${CACHE_DIR}`;
     const out = `${dir}/${name}`;
     const ready = (size) => ({ kind: "ready", path: `${CACHE_DIR}/${name}`, size });
+    if (!pruned) {
+      pruned = true;
+      await quietly("find", [dir, "-type", "f", "-mtime", `+${PRUNE_DAYS}`, "-delete"]);
+    }
     const cached = await readSize(out);
-    if (cached) return ready(cached);
+    if (cached) {
+      // A newer time keeps a drawing in use from being pruned.
+      await quietly("touch", [out]);
+      return ready(cached);
+    }
 
     const command = await find();
     if (command === null) return { kind: "failed" };
@@ -172,6 +193,8 @@ export function createDiagrams(host) {
       if (reply.code !== 0) return { kind: "failed" };
     } catch {
       return { kind: "failed" };
+    } finally {
+      await quietly("rm", ["-f", input]);
     }
     const size = await readSize(out);
     return size ? ready(size) : { kind: "failed" };
