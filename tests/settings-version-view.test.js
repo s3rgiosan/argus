@@ -26,6 +26,7 @@ function fakeHerdr({ files, exec }) {
     setShared: () => {},
     theme: () => ({}),
     settings: () => ({}),
+    props: () => ({}),
     exec: async (command, args, options) => {
       herdr.calls.push([command, args, options]);
       return exec();
@@ -63,7 +64,7 @@ test("Settings reads the install records and checks the clone's origin for a new
   assert.equal(view.own.version, "1.2.0");
   assert.deepEqual([...view.records.keys()].sort(), ["argus-toolbar", "argus-tsk"]);
   assert.equal(view.records.get("argus-tsk").version, "1.1.0");
-  assert.deepEqual(herdr.calls, [["git", ["-C", REPO, "ls-remote", "--tags", "--refs", "origin"], { timeout: 15_000 }]]);
+  assert.deepEqual(herdr.calls, [["env", ["GIT_TERMINAL_PROMPT=0", "git", "-C", REPO, "ls-remote", "--tags", "--refs", "origin"], { timeout: 15_000 }]]);
   assert.deepEqual(view.check, { latest: "1.3.0" });
 });
 
@@ -93,4 +94,35 @@ test("Settings runs no check without a record of its own install", async () => {
   assert.equal(view.own, null);
   assert.deepEqual(herdr.calls, []);
   assert.equal(view.check, null);
+});
+
+test("Settings draws the Mods tab with the Version group, before and after the check", async () => {
+  const herdr = fakeHerdr({
+    files: { "mods/argus-settings/.installed-from-argus": record() },
+    exec: () => ({ code: 0, stdout: "aaa\trefs/tags/1.3.0\n", stderr: "" }),
+  });
+  const View = await loadView("argus-settings");
+  const view = new View();
+  view.init({}, fakeCx());
+  await settle();
+  assert.notEqual(view.own, undefined);
+  assert.doesNotThrow(() => view.render());
+  view.check = null;
+  assert.doesNotThrow(() => view.render());
+  view.close();
+});
+
+test("Settings runs no check for a record without a version", async () => {
+  const herdr = fakeHerdr({ files: { "mods/argus-settings/.installed-from-argus": record({ version: "" }) }, exec: () => ({ code: 0, stdout: "", stderr: "" }) });
+  const view = await open(herdr);
+  assert.equal(view.own.commit, "abc1234");
+  assert.deepEqual(herdr.calls, []);
+});
+
+test("Settings shows nothing of the version while Herdr checks the mod", async () => {
+  const herdr = fakeHerdr({ files: {}, exec: () => ({ code: 0, stdout: "", stderr: "" }) });
+  herdr.checking = () => true;
+  const view = await open(herdr);
+  assert.equal(view.own, undefined);
+  assert.deepEqual(herdr.calls, []);
 });

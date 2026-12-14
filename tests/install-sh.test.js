@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, writeFileSync, copyFileSync, existsSync, lstatSync, symlinkSync, readFileSync, readdirSync, chmodSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const script = fileURLToPath(new URL("../scripts/install.sh", import.meta.url));
@@ -163,7 +163,15 @@ function nodeShim(root) {
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, "node"), `#!/bin/sh\necho "$*" >> "${join(root, "node.log")}"\ncase "$1" in *"$FAIL_SCRIPT"*) [ -n "$FAIL_SCRIPT" ] && { echo "refused" >&2; exit 1; } ;; esac\nexit 0\n`);
   chmodSync(join(dir, "node"), 0o755);
-  const log = () => (existsSync(join(root, "node.log")) ? readFileSync(join(root, "node.log"), "utf8").trim().split("\n").map((line) => line.replace(`${root}/repo/`, "")) : []);
+  // The call that writes the install record is left out: the record tests cover it.
+  const log = () =>
+    existsSync(join(root, "node.log"))
+      ? readFileSync(join(root, "node.log"), "utf8")
+          .trim()
+          .split("\n")
+          .map((line) => line.replace(`${root}/repo/`, ""))
+          .filter((line) => !line.startsWith("scripts/install-record.mjs"))
+      : [];
   const run = (env, ...args) =>
     spawnSync("sh", [join(root, "repo/scripts/install.sh"), ...args], {
       env: { PATH: `${dir}:/usr/bin:/bin`, HOME: root, HERDR_APP_HOME: join(root, "app"), FAIL_SCRIPT: "", ...env },
@@ -281,4 +289,83 @@ test("the record escapes a clone path with quotes and backslashes", () => {
   });
   assert.equal(r.status, 0, r.stderr);
   assert.equal(JSON.parse(readFileSync(join(root, "app/mods/demo/.installed-from-argus"), "utf8")).repo, repo);
+});
+
+/** A clone at `<root>/<name>` with one mod, run with or without node on PATH. */
+function clone(name = "repo", { packageJson = null } = {}) {
+  const root = mkdtempSync(join(tmpdir(), "argus-install-"));
+  const repo = join(root, name);
+  mkdirSync(join(repo, "scripts"), { recursive: true });
+  mkdirSync(join(repo, "mods/demo"), { recursive: true });
+  copyFileSync(script, join(repo, "scripts/install.sh"));
+  copyFileSync(join(dirname(script), "install-record.mjs"), join(repo, "scripts/install-record.mjs"));
+  writeFileSync(join(repo, "mods/demo/main.js"), "export default 1;\n");
+  if (packageJson !== null) writeFileSync(join(repo, "package.json"), packageJson);
+  // With node, a node on PATH runs only the record script and passes every other call (the Herdr check, the layout).
+  const shim = join(root, "shim");
+  mkdirSync(shim);
+  writeFileSync(join(shim, "node"), `#!/bin/sh\ncase "$1" in *install-record.mjs) exec "${process.execPath}" "$@" ;; esac\nexit 0\n`);
+  chmodSync(join(shim, "node"), 0o755);
+  const install = ({ node = false } = {}) => {
+    const path = node ? `${shim}:/usr/bin:/bin` : "/usr/bin:/bin";
+    const r = spawnSync("sh", [join(repo, "scripts/install.sh"), "demo"], {
+      env: { PATH: path, HOME: root, HERDR_APP_HOME: join(root, "app") },
+      encoding: "utf8",
+    });
+    assert.equal(r.status, 0, r.stderr);
+    return JSON.parse(readFileSync(join(root, "app/mods/demo/.installed-from-argus"), "utf8"));
+  };
+  return { root, repo, install };
+}
+
+const gitIn = (dir, ...args) => spawnSync("git", ["-C", dir, "-c", "user.name=Test", "-c", "user.email=test@example.com", ...args], { encoding: "utf8" });
+
+test("a plain folder inside another git repository records no commit and no changes", () => {
+  const { root, install } = clone("outer/clone");
+  const outer = join(root, "outer");
+  gitIn(outer, "init", "-q");
+  gitIn(outer, "commit", "-q", "--allow-empty", "-m", "init");
+  writeFileSync(join(outer, "untracked"), "x\n");
+  for (const node of [false, true]) {
+    const record = install({ node });
+    assert.equal(record.commit, "", `node: ${node}`);
+    assert.equal(record.changes, false, `node: ${node}`);
+  }
+});
+
+test("an untracked file counts as a local change", () => {
+  const { repo, install } = clone("repo", { packageJson: '{\n  "version": "1.2.0"\n}\n' });
+  gitIn(repo, "init", "-q");
+  gitIn(repo, "add", "-A");
+  gitIn(repo, "commit", "-q", "-m", "init");
+  assert.equal(install().changes, false);
+  writeFileSync(join(repo, "new-file"), "x\n");
+  assert.equal(install().changes, true);
+});
+
+test("the version is read from package.json in any layout", () => {
+  const layouts = {
+    "4 spaces": '{\n    "name": "argus",\n    "version": "1.2.0"\n}\n',
+    tab: '{\n\t"version": "1.2.0",\n\t"private": true\n}\n',
+    "no space": '{\n  "version":"1.2.0",\n  "private": true\n}\n',
+    CRLF: '{\r\n  "version": "1.2.0",\r\n  "private": true\r\n}\r\n',
+  };
+  for (const [name, text] of Object.entries(layouts)) {
+    const { install } = clone("repo", { packageJson: text });
+    assert.equal(install().version, "1.2.0", `${name}, without node`);
+    assert.equal(install({ node: true }).version, "1.2.0", `${name}, with node`);
+  }
+});
+
+test("with node, the version is the top-level key of package.json, even on one line", () => {
+  const { install } = clone("repo", { packageJson: '{"engines":{"version":"0.0.1"},"version":"1.2.0"}' });
+  assert.equal(install({ node: true }).version, "1.2.0");
+});
+
+test("a clone path with a tab or a newline gives a valid record", () => {
+  for (const name of ["tab\there", "new\nline"]) {
+    const { repo, install } = clone(name);
+    assert.equal(install({ node: true }).repo, repo, `${JSON.stringify(name)}, with node`);
+    assert.equal(install().repo, "", `${JSON.stringify(name)}, without node`);
+  }
 });

@@ -13,7 +13,7 @@ import { DISABLED_KEY, POLL_MS, waitAfter } from "./mod-switch.js";
 import { tildePath } from "./paths.js";
 import { frame, header, footer, button, note, scrollArea, segmented, settingRow, settingsGroup, toggle } from "./ui.js";
 import { MODS_CONFLICT, TEMPLATE, isDirty, modRows, revertStep, saveFailure, statusText, switchText, takesDiskText } from "./settings-logic.js";
-import { CHECK_TIMEOUT, RECORD_FILE, latestTag, parseRecord, tagArgs, versionRows } from "./version.js";
+import { CHECK_TIMEOUT, RECORD_FILE, checkResult, parseRecord, tagCommand, versionRows } from "./version.js";
 
 const FILE = "argus.json";
 const TABS = [
@@ -185,8 +185,8 @@ export default class ArgusSettings extends View {
   async checkUpdates(repo, cx) {
     let check;
     try {
-      const reply = await exec("git", tagArgs(repo), { timeout: CHECK_TIMEOUT });
-      check = reply.code === 0 ? { latest: latestTag(reply.stdout) } : { error: reply.stderr.trim().split("\n")[0] || `git exited with ${reply.code}` };
+      const { command, args } = tagCommand(repo);
+      check = checkResult(await exec(command, args, { timeout: CHECK_TIMEOUT }));
     } catch (error) {
       check = { error: error instanceof Error ? error.message : String(error) };
     }

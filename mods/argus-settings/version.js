@@ -49,9 +49,31 @@ export function compareVersions(a, b) {
   return 0;
 }
 
-/** The arguments of the git call that lists the release tags of the clone's `origin`. */
-export function tagArgs(repo) {
-  return ["-C", repo, "ls-remote", "--tags", "--refs", "origin"];
+/**
+ * The call that lists the release tags of the clone's `origin`. It runs git through `env` with
+ * `GIT_TERMINAL_PROMPT=0`, so a remote that asks for a password fails at once.
+ */
+export function tagCommand(repo) {
+  return { command: "env", args: ["GIT_TERMINAL_PROMPT=0", "git", "-C", repo, "ls-remote", "--tags", "--refs", "origin"] };
+}
+
+/** The result of the tag list: the latest tag, or the first line of git's error. */
+export function checkResult(reply) {
+  if (reply.code === 0) return { latest: latestTag(reply.stdout) };
+  const line = String(reply.stderr ?? "").trim().split("\n")[0];
+  if (line) return { error: line };
+  return { error: typeof reply.code === "number" ? `git exited with ${reply.code}` : "git stopped without an exit code" };
+}
+
+/**
+ * A command that runs `scripts/update.sh` in the clone at `repo`, with the home folder as `~`.
+ * A path with characters that the shell reads is put in single quotes, after the `~/`.
+ */
+export function updateCommand(repo, home) {
+  const path = tildePath(`${repo}/scripts/update.sh`, home);
+  if (/^[\w@%+=:,./~-]+$/.test(path)) return `sh ${path}`;
+  const quote = (text) => `'${text.replaceAll("'", "'\\''")}'`;
+  return path.startsWith("~/") ? `sh ~/${quote(path.slice(2))}` : `sh ${quote(path)}`;
 }
 
 /** The highest X.Y.Z tag in the output of `git ls-remote --tags --refs`, or null when there is none. */
@@ -67,15 +89,15 @@ export function latestTag(stdout) {
 
 /** The version of one record as people read it: "1.25.1 (1234f92)", with a note for local changes. */
 export function versionLabel(record) {
-  if (record === null || record.version === null) return "no record";
+  if (record === null) return "no record";
   const commit = record.commit ? ` (${record.commit})` : "";
-  return `${record.version}${commit}${record.changes ? ", with local changes" : ""}`;
+  return `${record.version ?? "unknown version"}${commit}${record.changes ? ", with local changes" : ""}`;
 }
 
-/** True when two records name different installs: by commit when both have one, else by version. */
+/** True when two records name different installs: by commit when either has one, else by version. */
 function differs(a, b) {
   if (a === null || b === null) return a !== b;
-  if (a.commit && b.commit) return a.commit !== b.commit || a.changes !== b.changes;
+  if (a.commit !== null || b.commit !== null) return a.commit !== b.commit || a.changes !== b.changes;
   return a.version !== b.version;
 }
 
@@ -90,9 +112,9 @@ function differs(a, b) {
  * @returns {{title: string, about: string}[]}
  */
 export function versionRows({ own, mods, check }, home) {
-  const update = own?.repo ? `sh ${tildePath(`${own.repo}/scripts/update.sh`, home)}` : "sh scripts/update.sh in your Argus clone";
+  const update = own?.repo ? updateCommand(own.repo, home) : "sh scripts/update.sh in your Argus clone";
   const rows = [];
-  if (own === null || own.version === null) {
+  if (own === null) {
     rows.push({ title: "Argus", about: `Not recorded. Mods installed before Argus 1.26.0, or linked with --link, have no version record. To record it, run ${update}.` });
     return rows;
   }
@@ -110,6 +132,7 @@ export function versionRows({ own, mods, check }, home) {
 
 function updateText(own, check, update) {
   if (own.repo === null) return `No clone is recorded, so the check cannot run. Run ${update}.`;
+  if (own.version === null) return `No version is recorded, so the check cannot compare. To record it, run ${update}.`;
   if (check === null) return "Checking for a newer release…";
   if ("error" in check) return `Could not check for a newer release (${check.error}).`;
   if (check.latest === null) return "The clone's origin has no release tags.";
