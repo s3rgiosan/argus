@@ -59,11 +59,11 @@ function fakeHerdr({ files = {}, store = {}, disabled } = {}) {
     // No mmdc unless a test sets `draw`: every probe fails.
     exec: async (command, args = []) => {
       herdr.execs.push([command, args]);
-      if (args[0] === "--version") {
+      if (args.includes("--version")) {
         if (herdr.mmdc && command === "mmdc") return { code: 0, stdout: "11", stderr: "" };
         throw new Error("not found");
       }
-      if (command === "mkdir") return { code: 0, stdout: "", stderr: "" };
+      if (command === "mkdir" || command === "/bin/sh") return { code: 0, stdout: "", stderr: "" };
       herdr.drawn.push(args[args.indexOf("-i") + 1]);
       await herdr.hold?.();
       herdr.files[args[args.indexOf("-o") + 1]] = '<svg viewBox="0 0 400 200"></svg>';

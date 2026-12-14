@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createDiagrams } from "../mods/argus-markdown/diagrams.js";
+import { createDiagrams, newestFirst, withOwnPath } from "../mods/argus-markdown/diagrams.js";
 import { diagramFile } from "../mods/argus-markdown/preview.js";
 
 const APP = "/home/test/.config/herdr-app";
@@ -17,6 +17,8 @@ function fakeHost({ run } = {}) {
     calls: [],
     appHome: () => APP,
     home: () => "/home/test",
+    clock: 0,
+    now: () => host.clock,
     readTextFile: async (path) => host.files.get(path) ?? null,
     writeTextFile: async (path, text, expected) => {
       if ((host.files.get(path) ?? null) !== expected) throw new Error("stale");
@@ -39,9 +41,9 @@ const draws = (host) => host.calls.filter(([, args]) => args.includes("-i"));
 
 test("find returns the first candidate whose --version exits 0", async () => {
   const host = fakeHost({
-    run: async (command) => {
+    run: async (command, args) => {
       if (command === "mmdc") throw new Error("not found");
-      return { code: command === "/opt/homebrew/bin/mmdc" ? 0 : 1, stdout: "", stderr: "" };
+      return { code: command === "env" && args[1] === "/opt/homebrew/bin/mmdc" ? 0 : 1, stdout: "", stderr: "" };
     },
   });
   const diagrams = createDiagrams(host);
@@ -144,4 +146,52 @@ test("draw turns off HTML labels, which Herdr's SVG renderer does not draw", asy
   const config = JSON.parse(host.files.get(`${DIR}/mermaid-config.json`));
   assert.equal(config.htmlLabels, false);
   assert.equal(config.flowchart.htmlLabels, false);
+});
+
+const NVM = (version) => `/home/test/.nvm/versions/node/${version}/bin/mmdc`;
+
+test("find looks in nvm's node folders, newest first, and runs mmdc with its folder first on PATH", async () => {
+  const host = fakeHost({
+    run: async (command, args) => {
+      if (command === "/bin/sh") return { code: 0, stdout: `${NVM("v20.11.0")}\n${NVM("v24.2.1")}\n${NVM("v9.9.9")}\n`, stderr: "" };
+      if (command === "mkdir") return { code: 0, stdout: "", stderr: "" };
+      if (command !== "env") throw new Error("not found");
+      if (args[2] === "--version") return { code: args[1] === NVM("v24.2.1") ? 0 : 1, stdout: "", stderr: "" };
+      host.files.set(args[args.indexOf("-o") + 1], SVG);
+      return { code: 0, stdout: "", stderr: "" };
+    },
+  });
+  const diagrams = createDiagrams(host);
+  assert.equal(await diagrams.find(), NVM("v24.2.1"));
+  const probes = host.calls.filter(([command, args]) => command === "env" && args[2] === "--version").map(([, args]) => args[1]).filter((path) => path.includes("/.nvm/"));
+  assert.deepEqual(probes, [NVM("v24.2.1")]);
+  assert.equal((await diagrams.draw("graph TD", true)).kind, "ready");
+  const [command, args] = draws(host).at(-1);
+  assert.equal(command, "env");
+  assert.match(args[0], /^PATH=\/home\/test\/\.nvm\/versions\/node\/v24\.2\.1\/bin:/);
+  assert.equal(args[1], NVM("v24.2.1"));
+});
+
+test("find asks again a minute after it found nothing", async () => {
+  const host = fakeHost({ run: async () => { throw new Error("not found"); } });
+  const diagrams = createDiagrams(host);
+  assert.equal(await diagrams.find(), null);
+  const calls = host.calls.length;
+  assert.equal(await diagrams.find(), null);
+  assert.equal(host.calls.length, calls);
+  host.clock = 60001;
+  assert.equal(await diagrams.find(), null);
+  assert.ok(host.calls.length > calls);
+});
+
+test("newestFirst sorts nvm paths by Node version", () => {
+  assert.deepEqual(newestFirst([NVM("v9.9.9"), NVM("v24.2.1"), NVM("v20.11.0"), NVM("v24.10.0")]), [NVM("v24.10.0"), NVM("v24.2.1"), NVM("v20.11.0"), NVM("v9.9.9")]);
+});
+
+test("withOwnPath puts a path's folder first on PATH and leaves a bare name alone", () => {
+  assert.deepEqual(withOwnPath("mmdc", ["--version"]), ["mmdc", ["--version"]]);
+  const [command, args] = withOwnPath("/home/test/bin/mmdc", ["--version"]);
+  assert.equal(command, "env");
+  assert.deepEqual(args.slice(1), ["/home/test/bin/mmdc", "--version"]);
+  assert.match(args[0], /^PATH=\/home\/test\/bin:\/opt\/homebrew\/bin:/);
 });

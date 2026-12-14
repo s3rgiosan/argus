@@ -10,6 +10,49 @@ const PROBE_TIMEOUT = 10000;
 // labels there by default, so the labels are drawn as SVG text.
 const CONFIG = `${JSON.stringify({ htmlLabels: false, flowchart: { htmlLabels: false } }, null, 2)}\n`;
 const DRAW_TIMEOUT = 60000;
+/** How long a "not found" answer stands before `find` looks again. */
+const MISSING_TTL = 60000;
+/** The folders after a found `mmdc`'s own on its PATH. */
+const BASE_PATH = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin";
+// nvm keeps each Node version's global programs in its own folder, outside the
+// PATH that Herdr's exec gets when nvm loads lazily in the shell.
+const NVM_LIST = 'for f in "${NVM_DIR:-$HOME/.nvm}"/versions/node/*/bin/mmdc; do [ -x "$f" ] && printf "%s\\n" "$f"; done; exit 0';
+
+/** The Node version in an nvm path, for sorting; [] when it has none. */
+function nodeVersion(path) {
+  const match = /\/node\/v(\d+)\.(\d+)\.(\d+)\//.exec(path);
+  return match ? match.slice(1).map(Number) : [];
+}
+
+/**
+ * nvm `mmdc` paths, newest Node version first.
+ *
+ * @param {string[]} paths
+ * @returns {string[]}
+ */
+export function newestFirst(paths) {
+  return [...paths].sort((a, b) => {
+    const [x, y] = [nodeVersion(a), nodeVersion(b)];
+    for (let i = 0; i < 3; i += 1) {
+      if ((x[i] ?? -1) !== (y[i] ?? -1)) return (y[i] ?? -1) - (x[i] ?? -1);
+    }
+    return 0;
+  });
+}
+
+/**
+ * The command and args that run `command`. A path runs with its own folder
+ * first on the PATH, so `#!/usr/bin/env node` finds the Node it was installed with.
+ *
+ * @param {string} command
+ * @param {string[]} args
+ * @returns {[string, string[]]}
+ */
+export function withOwnPath(command, args) {
+  const at = command.lastIndexOf("/");
+  if (at <= 0) return [command, args];
+  return ["env", [`PATH=${command.slice(0, at)}:${BASE_PATH}`, command, ...args]];
+}
 
 /**
  * @param {{
@@ -18,27 +61,56 @@ const DRAW_TIMEOUT = 60000;
  *   writeTextFile: (path: string, text: string, expected: string | null) => Promise<null>,
  *   appHome: () => string,
  *   home: () => string,
+ *   now?: () => number,
  * }} host
  */
 export function createDiagrams(host) {
   /** @type {Promise<string | null> | null} */
   let found = null;
+  /** When `find` last found nothing, or null. */
+  let missingAt = null;
+  const now = host.now ?? Date.now;
   // Each draw waits for the one before it: every mmdc run starts a browser.
   let queue = Promise.resolve();
 
-  /** The first `mmdc` that answers `--version`, or null. Asked once. */
+  /** The `mmdc` paths in nvm's Node folders, newest first. */
+  async function nvmCandidates() {
+    try {
+      const reply = await host.exec("/bin/sh", ["-c", NVM_LIST], { timeout: PROBE_TIMEOUT });
+      return newestFirst(String(reply.stdout ?? "").split("\n").filter((line) => line.startsWith("/")));
+    } catch {
+      return [];
+    }
+  }
+
+  async function answers(command) {
+    try {
+      const reply = await host.exec(...withOwnPath(command, ["--version"]), { timeout: PROBE_TIMEOUT });
+      return reply.code === 0;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * The first `mmdc` that answers `--version`, or null: on the PATH, in the
+   * usual install folders, then in nvm's Node folders. A found one is kept; a
+   * "not found" answer is asked again after a minute.
+   */
   function find() {
+    if (found !== null && missingAt !== null && now() - missingAt >= MISSING_TTL) found = null;
     found ??= (async () => {
       for (const command of commandCandidates("", "mmdc", host.home())) {
-        try {
-          const reply = await host.exec(command, ["--version"], { timeout: PROBE_TIMEOUT });
-          if (reply.code === 0) return command;
-        } catch {
-          continue;
-        }
+        if (await answers(command)) return command;
+      }
+      for (const command of await nvmCandidates()) {
+        if (await answers(command)) return command;
       }
       return null;
-    })();
+    })().then((command) => {
+      missingAt = command === null ? now() : null;
+      return command;
+    });
     return found;
   }
 
@@ -72,7 +144,8 @@ export function createDiagrams(host) {
       await writeIfChanged(input, source);
       const config = `${dir}/mermaid-config.json`;
       await writeIfChanged(config, CONFIG);
-      const reply = await host.exec(command, ["-i", input, "-o", out, "-t", dark ? "dark" : "default", "-b", "transparent", "-c", config], { timeout: DRAW_TIMEOUT });
+      const args = ["-i", input, "-o", out, "-t", dark ? "dark" : "default", "-b", "transparent", "-c", config];
+      const reply = await host.exec(...withOwnPath(command, args), { timeout: DRAW_TIMEOUT });
       if (reply.code !== 0) return { kind: "failed" };
     } catch {
       return { kind: "failed" };
