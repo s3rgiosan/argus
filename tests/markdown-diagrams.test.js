@@ -28,6 +28,15 @@ function fakeHost({ run } = {}) {
     exec: async (command, args = [], options = {}) => {
       host.calls.push([command, args, options]);
       if (run) return run(command, args);
+      if (command === "mv") {
+        host.files.set(args[2], host.files.get(args[1]));
+        host.files.delete(args[1]);
+        return { code: 0, stdout: "", stderr: "" };
+      }
+      if (command === "rm") {
+        for (const path of args.slice(1)) host.files.delete(path);
+        return { code: 0, stdout: "", stderr: "" };
+      }
       if (args[0] === "--version") return { code: 0, stdout: "11.0.0", stderr: "" };
       if (!args.includes("-o")) return { code: 0, stdout: "", stderr: "" };
       host.files.set(args[args.indexOf("-o") + 1], SVG);
@@ -67,9 +76,14 @@ test("draw runs mmdc and returns the picture", async () => {
   assert.deepEqual(result, { kind: "ready", path: `argus-cache/markdown/${name}`, size: { w: 400, h: 200 } });
   const [command, args, options] = draws(host)[0];
   assert.equal(command, "mmdc");
-  assert.deepEqual(args, ["-i", `${DIR}/${name.replace(/\.svg$/, ".mmd")}`, "-o", `${DIR}/${name}`, "-t", "dark", "-b", "transparent", "-c", `${DIR}/mermaid-config.json`]);
+  const stem = `${DIR}/${name.replace(/\.svg$/, "")}`;
+  const own = args[1].slice(stem.length + 1).replace(/\.mmd$/, "");
+  assert.match(own, /^[a-z0-9]+-\d+$/);
+  assert.deepEqual(args, ["-i", `${stem}.${own}.mmd`, "-o", `${stem}.${own}.svg`, "-t", "dark", "-b", "transparent", "-c", `${DIR}/mermaid-config.json`]);
   assert.equal(options.timeout, 60000);
-  assert.equal(host.files.get(`${DIR}/${name.replace(/\.svg$/, ".mmd")}`), "graph TD");
+  assert.equal(host.files.get(`${DIR}/${name}`), SVG);
+  const move = callsTo(host, "mv")[0];
+  assert.deepEqual(move[1], ["-f", `${stem}.${own}.svg`, `${DIR}/${name}`]);
   assert.ok(host.calls.some(([cmd, a]) => cmd === "mkdir" && a[0] === "-p" && a[1] === DIR));
 });
 
@@ -85,12 +99,6 @@ test("a drawn diagram on disk is reused", async () => {
   const result = await createDiagrams(host).draw("graph TD", true);
   assert.equal(result.kind, "ready");
   assert.deepEqual(draws(host), []);
-});
-
-test("an input file from before is replaced", async () => {
-  const host = fakeHost();
-  host.files.set(`${DIR}/${diagramFile("graph TD", true).replace(/\.svg$/, ".mmd")}`, "old");
-  assert.equal((await createDiagrams(host).draw("graph TD", true)).kind, "ready");
 });
 
 for (const [label, run] of [
@@ -154,7 +162,7 @@ test("find looks in nvm's node folders, newest first, and runs mmdc with its fol
   const host = fakeHost({
     run: async (command, args) => {
       if (command === "/bin/sh") return { code: 0, stdout: `${NVM("v20.11.0")}\n${NVM("v24.2.1")}\n${NVM("v9.9.9")}\n`, stderr: "" };
-      if (command === "mkdir") return { code: 0, stdout: "", stderr: "" };
+      if (command === "mkdir" || command === "mv") return { code: 0, stdout: "", stderr: "" };
       if (command !== "env") throw new Error("not found");
       if (args[2] === "--version") return { code: args[1] === NVM("v24.2.1") ? 0 : 1, stdout: "", stderr: "" };
       host.files.set(args[args.indexOf("-o") + 1], SVG);
@@ -222,7 +230,7 @@ test("an SVG over 1 MiB is sized from its start and reused", async () => {
   const out = `${DIR}/${name}`;
   const read = host.readTextFile;
   host.readTextFile = async (path) => {
-    if (path === out && host.files.has(out)) throw new Error("Text file exceeds 1 MiB");
+    if (path.endsWith(".svg") && host.files.has(path)) throw new Error("Text file exceeds 1 MiB");
     return read(path);
   };
   const exec = host.exec;
@@ -236,15 +244,15 @@ test("an SVG over 1 MiB is sized from its start and reused", async () => {
   const diagrams = createDiagrams(host);
   const first = await diagrams.draw("graph TD", true);
   assert.deepEqual(first, { kind: "ready", path: `argus-cache/markdown/${name}`, size: { w: 400, h: 200 } });
-  const head = host.calls.find(([command]) => command === "head");
-  assert.deepEqual(head.slice(0, 2), ["head", ["-c", "65536", out]]);
-  assert.equal(head[2].timeout, 10000);
   assert.equal(draws(host).length, 1);
   assert.equal((await diagrams.draw("graph TD", true)).kind, "ready");
   assert.equal(draws(host).length, 1);
+  const head = callsTo(host, "head").at(-1);
+  assert.deepEqual(head.slice(0, 2), ["head", ["-c", "65536", out]]);
+  assert.equal(head[2].timeout, 10000);
 });
 
-test("two panes drawing the same diagram at once both get the picture", async () => {
+test("two panes drawing the same diagram at once use their own files and both get the picture", async () => {
   const host = fakeHost();
   let open;
   const gate = new Promise((resolve) => (open = resolve));
@@ -253,7 +261,7 @@ test("two panes drawing the same diagram at once both get the picture", async ()
   host.exec = async (command, args = [], options = {}) => {
     if (!args.includes("-o")) return exec(command, args, options);
     host.calls.push([command, args, options]);
-    waiting.push(args[args.indexOf("-i") + 1]);
+    waiting.push([args[args.indexOf("-i") + 1], args[args.indexOf("-o") + 1]]);
     await gate;
     host.files.set(args[args.indexOf("-o") + 1], SVG);
     return { code: 0, stdout: "", stderr: "" };
@@ -262,27 +270,39 @@ test("two panes drawing the same diagram at once both get the picture", async ()
   const second = createDiagrams(host).draw("graph TD", true);
   for (let i = 0; i < 50 && waiting.length < 2; i += 1) await new Promise((resolve) => setImmediate(resolve));
   assert.equal(waiting.length, 2);
-  assert.equal(waiting[0], waiting[1]);
+  assert.notEqual(waiting[0][0], waiting[1][0]);
+  assert.notEqual(waiting[0][1], waiting[1][1]);
   open();
   const results = await Promise.all([first, second]);
   assert.deepEqual(results.map((result) => result.kind), ["ready", "ready"]);
-  assert.equal(host.files.get(`${DIR}/${diagramFile("graph TD", true)}`), SVG);
+  const final = `${DIR}/${diagramFile("graph TD", true)}`;
+  assert.equal(host.files.get(final), SVG);
+  assert.deepEqual([...host.files.keys()].filter((path) => path.endsWith(".mmd") || (path.endsWith(".svg") && path !== final)), []);
+});
+
+test("one pane's draws each use their own files", async () => {
+  const host = fakeHost();
+  const diagrams = createDiagrams(host);
+  await diagrams.draw("graph A", true);
+  await diagrams.draw("graph B", true);
+  const inputs = draws(host).map(([, args]) => args[1]);
+  assert.equal(new Set(inputs).size, 2);
 });
 
 const callsTo = (host, command) => host.calls.filter(([name]) => name === command);
 
-test("the input file is removed after a successful run", async () => {
+test("the input and temp files are removed after a successful run", async () => {
   const host = fakeHost();
-  const input = `${DIR}/${diagramFile("graph TD", true).replace(/\.svg$/, ".mmd")}`;
   await createDiagrams(host).draw("graph TD", true);
-  assert.ok(callsTo(host, "rm").some(([, args]) => args.join(" ") === `-f ${input}`));
+  const [, args] = draws(host)[0];
+  assert.ok(callsTo(host, "rm").some(([, rm]) => rm.join(" ") === `-f ${args[1]} ${args[3]}`));
 });
 
-test("the input file is removed after a failed run", async () => {
+test("the input and temp files are removed after a failed run", async () => {
   const host = fakeHost({ run: async (command, args) => ({ code: args.includes("-o") ? 1 : 0, stdout: "", stderr: "" }) });
-  const input = `${DIR}/${diagramFile("graph TD", true).replace(/\.svg$/, ".mmd")}`;
   assert.deepEqual(await createDiagrams(host).draw("graph TD", true), { kind: "failed" });
-  assert.ok(callsTo(host, "rm").some(([, args]) => args.join(" ") === `-f ${input}`));
+  const rm = callsTo(host, "rm").at(-1);
+  assert.match(rm[1].join(" "), /^-f \S+\.mmd \S+\.svg$/);
 });
 
 test("the first draw prunes drawings older than 30 days, once", async () => {

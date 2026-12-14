@@ -78,6 +78,9 @@ export function createDiagrams(host) {
   let pruned = false;
   // Each draw waits for the one before it: every mmdc run starts a browser.
   let queue = Promise.resolve();
+  // Names this copy's files, so another pane's draw of the same diagram never shares them.
+  const id = Math.random().toString(36).slice(2, 10);
+  let drawCount = 0;
 
   /** The `mmdc` paths in nvm's Node folders, newest first. */
   async function nvmCandidates() {
@@ -182,22 +185,28 @@ export function createDiagrams(host) {
 
     const command = await find();
     if (command === null) return { kind: "failed" };
-    const input = `${dir}/${name.replace(/\.svg$/, ".mmd")}`;
+    drawCount += 1;
+    const own = `${dir}/${name.replace(/\.svg$/, "")}.${id}-${drawCount}`;
+    const input = `${own}.mmd`;
+    const temp = `${own}.svg`;
     try {
       await host.exec("mkdir", ["-p", dir], { timeout: PROBE_TIMEOUT });
-      await writeIfChanged(input, source);
+      await host.writeTextFile(input, source, null);
       const config = `${dir}/mermaid-config.json`;
       await writeIfChanged(config, CONFIG);
-      const args = ["-i", input, "-o", out, "-t", dark ? "dark" : "default", "-b", "transparent", "-c", config];
+      const args = ["-i", input, "-o", temp, "-t", dark ? "dark" : "default", "-b", "transparent", "-c", config];
       const reply = await host.exec(...withOwnPath(command, args), { timeout: DRAW_TIMEOUT });
       if (reply.code !== 0) return { kind: "failed" };
+      const size = await readSize(temp);
+      if (!size) return { kind: "failed" };
+      // A move inside one folder is atomic, so a reader never sees a half-written drawing.
+      const moved = await host.exec("mv", ["-f", temp, out], { timeout: PROBE_TIMEOUT });
+      return moved.code === 0 ? ready(size) : { kind: "failed" };
     } catch {
       return { kind: "failed" };
     } finally {
-      await quietly("rm", ["-f", input]);
+      await quietly("rm", ["-f", input, temp]);
     }
-    const size = await readSize(out);
-    return size ? ready(size) : { kind: "failed" };
   }
 
   /**

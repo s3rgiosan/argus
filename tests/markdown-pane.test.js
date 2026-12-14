@@ -63,7 +63,7 @@ function fakeHerdr({ files = {}, store = {}, disabled } = {}) {
         if (herdr.mmdc && command === "mmdc") return { code: 0, stdout: "11", stderr: "" };
         throw new Error("not found");
       }
-      if (["mkdir", "/bin/sh", "rm", "find", "touch", "head"].includes(command)) return { code: 0, stdout: "", stderr: "" };
+      if (["mkdir", "/bin/sh", "rm", "find", "touch", "head", "mv"].includes(command)) return { code: 0, stdout: "", stderr: "" };
       herdr.drawn.push(args[args.indexOf("-i") + 1]);
       await herdr.hold?.();
       if (herdr.failDraw) return { code: 1, stdout: "", stderr: "Parse error" };
