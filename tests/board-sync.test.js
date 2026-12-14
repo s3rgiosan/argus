@@ -191,3 +191,73 @@ test("a paused sync starts no read and no folder probe", async () => {
   await h.settle();
   assert.equal(reads, 1);
 });
+
+/** A promise with its resolve and reject, for a read that answers when the test says so. */
+function deferred() {
+  let resolve;
+  let reject;
+  const promise = new Promise((yes, no) => {
+    resolve = yes;
+    reject = no;
+  });
+  return { promise, resolve, reject };
+}
+
+/** Lets the spawned tasks run up to their next wait. */
+const tick = () => new Promise((resolve) => setImmediate(resolve));
+
+test("a read that stops answering is dropped once its lock ends, and the next sync reads again", async () => {
+  const answers = [deferred(), deferred()];
+  let reads = 0;
+  const h = harness({ read: () => answers[reads++].promise });
+  h.sync.start(h.cx);
+  await tick();
+  assert.equal(reads, 1);
+  assert.equal(h.sync.reading, true);
+
+  // While the lock is live, a refresh waits for the read that runs.
+  h.sync.refresh(h.cx);
+  await tick();
+  assert.equal(reads, 1);
+
+  // The lock ends with no renewal: the read counts as stopped.
+  h.store.set(LOCK, { owner: "me", until: Date.now() - 1 });
+  assert.equal(h.sync.reading, false);
+  h.sync.start(h.cx);
+  await tick();
+  assert.equal(reads, 2);
+  assert.equal(h.sync.reading, true);
+  assert.deepEqual(h.readBoard().notes, ["Could not read the items: the last read did not finish"]);
+
+  // The stopped read answers late: its board and its lock release are dropped.
+  answers[0].resolve(board({ notes: ["late"] }));
+  await tick();
+  assert.deepEqual(h.readBoard().notes, ["Could not read the items: the last read did not finish"]);
+  assert.ok(h.store.get(LOCK).until > Date.now());
+  assert.equal(h.sync.reading, true);
+
+  answers[1].resolve(board({ notes: ["fresh"] }));
+  await h.settle();
+  assert.deepEqual(h.readBoard().notes, ["fresh"]);
+  assert.equal(h.store.get(LOCK).until, 0);
+  assert.equal(h.sync.reading, false);
+  assert.equal(reads, 2);
+});
+
+test("a stopped read that fails late leaves no note", async () => {
+  const answers = [deferred(), deferred()];
+  let reads = 0;
+  const h = harness({ read: () => answers[reads++].promise });
+  h.sync.start(h.cx);
+  await tick();
+  h.store.set(LOCK, { owner: "me", until: Date.now() - 1 });
+  h.sync.start(h.cx);
+  await tick();
+  assert.equal(reads, 2);
+  answers[1].resolve(board({ notes: ["fresh"] }));
+  await tick();
+  answers[0].reject(new Error("boom"));
+  await h.settle();
+  assert.deepEqual(h.readBoard().notes, ["fresh"]);
+  assert.equal(h.sync.reading, false);
+});

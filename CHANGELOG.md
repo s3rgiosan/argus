@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- The Pull requests and Issues boards no longer keep their refresh icon turning forever when a read never finishes, for example when the computer sleeps during it. After 2 minutes without progress the read counts as stopped, the board says that the last read did not finish, and it reads again within seconds.
+
 ## [1.25.0] - 2026-12-14
 
 ### Added
