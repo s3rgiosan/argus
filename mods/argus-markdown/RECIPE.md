@@ -1,10 +1,12 @@
 # Argus Markdown preview
 
-A terminal link handler and a pane. A Cmd-click on a local `.md` or `.markdown` path stores the path for the clicked tab and opens or focuses that tab's one preview pane, split to the right of the clicked terminal. The pane renders the file with `markdown()` from `lib/ui.js`, names itself after the file, and reads the file again when its folder reports a change.
+A terminal link handler and a pane, with a copy button and Mermaid diagrams drawn by the person's own `mmdc`. A Cmd-click on a local `.md` or `.markdown` path stores the path for the clicked tab and opens or focuses that tab's one preview pane, split to the right of the clicked terminal. The pane renders the file with `markdown()` from `lib/ui.js`, names itself after the file, and reads the file again when its folder reports a change.
 
 ## What you see
 
 - The pane: `frame(t, "argus-markdown")` with `scrollArea("argus-markdown-scroll", [body], { padding: 16 })` from `lib/ui.js`.
+- A 34 px bar above the scroll area, only for a document, with one `iconButton` at its right: `icons/copy.svg` (Lucide `copy`) with the tooltip `Copy Markdown`, or for 1500 ms after a click the `check` icon (Herdr's file through `iconResolver`, else `icons/check.svg`) with the tooltip `Copied`.
+- Diagrams, when `mmdc` is found and the document has a Mermaid block: a 12 px gap column of parts. Markdown parts through `markdown()` with ids `argus-markdown-doc-<i>`; a drawn diagram as `image(path)` sized by `fitSize(size, width)`, where the width is the root's `on_size_change` width less 32 px; a diagram not drawn yet as `markdown()` of its fence; a failed one as its fence and `Could not draw this diagram` in `dim` 12 px.
 - The body: the document through `markdown(t, "argus-markdown-doc", text, onLink)`, or a note in `dim`: `No file`, `Loading…`, `File not found`, `File too large to preview (over 1 MiB)` or `Cannot read this file`.
 - The pane header (Argus's `argus-sheet-pane` copy) shows the pane's own name, set with `pane.rename` to the file name, for example `plan.md`.
 - While the mod is off, the pane is an empty `div`.
@@ -18,15 +20,21 @@ A terminal link handler and a pane. A Cmd-click on a local `.md` or `.markdown` 
 - The watch loop starts each `watchFolder` on the file's folder before the read it guards, as `herdr.d.ts` asks ("reload when starting a watch"). `touchesDoc` matches a batch by the last part of each path, ignoring case, because macOS reports paths with symbolic links resolved (`/tmp` as `/private/tmp`) and in the case on disk. A batch that names the file or its folder reads again after 300 ms (`SETTLE_MS`). An empty batch or a failed watch reads again after 5 s (`POLL_MS`). Any other batch starts a new watch with no read. A sequence number ends the read and the watch of an older path; `stop` also cancels the watch.
 - A `:line` suffix is ignored: Herdr gives the path without it in `link.path`.
 - `openLink`: `resolveDocLink` drops `#…` and `?…`, decodes `%xx`, takes `file://` paths, and resolves a relative path against the shown file's folder. `http` and `https` go to `openInBrowser`. A Markdown path is written to the tab's entry in `argus-markdown.files`, and the next render shows it.
+- Copy: `copy(cx)` calls `cx.write_to_clipboard` with the raw text and starts `cx.timer.after(1500)` to put the copy icon back.
+- Diagrams: after a load gives a document with Mermaid blocks (`splitDoc`), `startDrawing` asks `diagrams.find()` once per pane copy, then draws each block not in `drawn` (a `Map` by `diagramFile` name) with `dark = isDarkColor(theme().background)`. A result that comes after the path changed is dropped and the loop stops. `show` clears `drawn`.
+- `diagrams.js` (`createDiagrams`): `find` probes `commandCandidates("", "mmdc", home())` with `--version` (10 s) and keeps the answer. `draw` runs one at a time through a promise chain: an SVG already in `<appHome>/argus-cache/markdown/` with a `viewBox` is reused; otherwise `mkdir -p`, the source to `<hash>-<theme>.mmd` with `writeTextFile`, and `mmdc -i <in> -o <out> -t dark|default -b transparent` (60 s). A throw, a non-zero exit, no SVG or no `viewBox` gives `failed`.
 - Off switch: `createModSwitch` follows `mods.disabled`. Turned off, the pane stops its read and watch and draws nothing. Turned on, the next render loads the path again.
 
 ## Built from
 
 - `mod.json`: `{ "place": "none", "title": "Markdown preview", "link_handlers": [{ "kind": "file", "pattern": "(?i)\\.(md|markdown)$" }] }`.
-- `preview.js`: `MOD`, `FILES_KEY`, the notes, `isMarkdownPath`, `clickTarget`, `withFile`, `fileName`, `folderOf`, `touchesDoc`, `resolveDocLink`, `readState`. No Herdr imports; tested in `tests/markdown-preview.test.js`.
+- `preview.js`: `MOD`, `FILES_KEY`, the notes, `isMarkdownPath`, `clickTarget`, `withFile`, `fileName`, `folderOf`, `touchesDoc`, `resolveDocLink`, `readState`, `CACHE_DIR`, `splitDoc` (CommonMark fences; only a block whose info string starts with `mermaid` splits), `diagramFile` (FNV-1a of theme and source), `isDarkColor`, `svgSize`, `fitSize`. No Herdr imports; tested in `tests/markdown-preview.test.js`.
+- `diagrams.js`: tested in `tests/markdown-diagrams.test.js`.
 - `link.js`: tested in `tests/markdown-link.test.js`. `main.js`: tested in `tests/markdown-pane.test.js`.
-- `lib/` copies: `ui.js` (`frame`, `scrollArea`, `markdown`) with `menu.js`, `pane.js` (`openInBrowser`), `mod-switch.js` with `argus-file.js` and `paths.js`, and `values.js`.
-- `herdr`: `appHome`, `checking`, `panes`, `props`, `readTextFile`, `run`, `setShared`, `shared`, `theme`, `watchFolder`. Commands: `pane.split`, `pane.focus`, `pane.rename`.
+- `lib/` copies: `ui.js` (`frame`, `scrollArea`, `markdown`, `iconButton`) with `menu.js`, `icons.js` (`probeIcons`, `iconResolver`), `forge-cli.js` (`commandCandidates`), `pane.js` (`openInBrowser`), `mod-switch.js` with `argus-file.js` and `paths.js`, and `values.js`.
+- `herdr`: `appHome`, `checking`, `exec`, `home`, `panes`, `props`, `readTextFile`, `run`, `setShared`, `shared`, `theme`, `watchFolder`, `writeTextFile`.
+- `icons/copy.svg`, `icons/check.svg` (Lucide) and `icons/LICENSE-Lucide.txt`.
+- `scripts/uninstall.sh` removes `argus-cache`. Commands: `pane.split`, `pane.focus`, `pane.rename`.
 - `scripts/build-layout.mjs` writes the layout's root `link_handlers` with `linkHandlersFor` (`scripts/layout-build.mjs`): the names the current layout lists whose mod is installed, then each installed Argus mod whose `mod.json` has `link_handlers`.
 
 ## Watch out
@@ -37,4 +45,7 @@ A terminal link handler and a pane. A Cmd-click on a local `.md` or `.markdown` 
 - Never compare watch paths in full: the paths in a batch can differ from the clicked path by a resolved symbolic link or by letter case.
 - `watchFolder` works on this computer only. Remote paths come with `link.path` null and pass.
 - Herdr adds a link mod to a personal layout only the first time it sees it. Without `linkHandlersFor`, a layout rebuild drops the handler for good.
+- Never write the cache inside the mod folder: Herdr reloads a mod when a file in its folder is saved. `data/` belongs to Herdr.
+- `exec` has no stdin, so the diagram source goes to a file first.
+- Mermaid cannot run in the mod: it draws through a browser page, and Herdr's mod runtime has no DOM.
 - The mod runs in Herdr, not Node: `preview.js` joins and normalizes paths by hand, with no `node:path`.
