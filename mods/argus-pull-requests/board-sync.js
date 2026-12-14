@@ -46,6 +46,9 @@ export function createBoardSync({ boardKey, lockKey, owner, mod, failure, shared
   let forceKeys = null;
   let probing = false;
   let reading = false;
+  // The number of the sync that runs now. Dropping a stopped read moves it on, so that read
+  // writes nothing when it answers late.
+  let run = 0;
   const holds = () => holdsLock(shared(lockKey), owner, Date.now());
 
   /** Starts a sync in a task. */
@@ -76,11 +79,29 @@ export function createBoardSync({ boardKey, lockKey, owner, mod, failure, shared
   }
 
   /**
+   * Drops a read whose lock ended with no renewal, for example when the computer slept during the
+   * read, or a command never answered. The gate opens again and the board gets one note.
+   */
+  function dropStoppedRead() {
+    run += 1;
+    reading = false;
+    gate.finish();
+    const text = `${failure}: the last read did not finish`;
+    console.log(`${mod}: ${text}`);
+    setShared(boardKey, withNote(readBoard(), text));
+  }
+
+  /**
    * Reads the board into shared state when it is older than the interval (or a read was
    * forced) and no other copy holds the lock. A read that throws leaves one note on the board.
    */
   async function sync(cx) {
-    if (checking() || paused() || !gate.start()) return;
+    if (checking() || paused()) return;
+    if (reading && !holds()) dropStoppedRead();
+    if (!gate.start()) return;
+    run += 1;
+    const mine = run;
+    const live = () => mine === run;
     let didRead = false;
     try {
       // Another copy may have read the project that asked for this force.
@@ -106,21 +127,26 @@ export function createBoardSync({ boardKey, lockKey, owner, mod, failure, shared
 
       const folderedBefore = new Set(readBoard().folders);
       const next = await read(startedAt);
-      if (!holds()) return;
+      if (!live() || !holds()) return;
       const current = readBoard();
       // Folders that the folder watch added to the board during the read stay on it.
       const added = current.folders.filter((folder) => !folderedBefore.has(folder));
       setShared(boardKey, withFolders(merge(next, current, startedAt), added));
     } catch (caught) {
-      const text = `${failure}: ${caught?.message ?? String(caught)}`;
-      console.log(`${mod}: ${text}`);
-      if (didRead && holds()) setShared(boardKey, withNote(readBoard(), text));
+      if (live()) {
+        const text = `${failure}: ${caught?.message ?? String(caught)}`;
+        console.log(`${mod}: ${text}`);
+        if (didRead && holds()) setShared(boardKey, withNote(readBoard(), text));
+      }
     } finally {
-      reading = false;
-      release();
-      const again = gate.finish();
-      if (didRead) cx.notify();
-      if (again) start(cx);
+      // A dropped read leaves the reading state, the lock and the gate to the sync that runs now.
+      if (live()) {
+        reading = false;
+        release();
+        const again = gate.finish();
+        if (didRead) cx.notify();
+        if (again) start(cx);
+      }
     }
   }
 
@@ -167,9 +193,9 @@ export function createBoardSync({ boardKey, lockKey, owner, mod, failure, shared
     release,
     renew,
     watchFolders,
-    /** Whether this copy is reading the board now. */
+    /** Whether this copy is reading the board now. A read whose lock ended counts as stopped. */
     get reading() {
-      return reading;
+      return reading && holds();
     },
   };
 }
