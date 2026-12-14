@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.25.1] - 2026-12-14
+
 ### Fixed
 
 - The Pull requests and Issues boards no longer keep their refresh icon turning forever when a read never finishes, for example when the computer sleeps during it. After 2 minutes without progress the read counts as stopped, the board says that the last read did not finish, and it reads again within seconds.
@@ -617,7 +619,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `scripts/install.sh` copies the mods into Herdr's mods folder.
 - `lib/ui.js` holds shared building blocks in the sizes of Herdr's own panels, and `argus-claude-usage` uses Lucide icons.
 
-[Unreleased]: https://github.com/s3rgiosan/argus/compare/1.25.0...HEAD
+[Unreleased]: https://github.com/s3rgiosan/argus/compare/1.25.1...HEAD
+[1.25.1]: https://github.com/s3rgiosan/argus/compare/1.25.0...1.25.1
 [1.25.0]: https://github.com/s3rgiosan/argus/compare/1.24.1...1.25.0
 [1.24.1]: https://github.com/s3rgiosan/argus/compare/1.24.0...1.24.1
 [1.24.0]: https://github.com/s3rgiosan/argus/compare/1.23.2...1.24.0
