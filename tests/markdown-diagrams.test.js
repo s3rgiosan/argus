@@ -243,3 +243,28 @@ test("an SVG over 1 MiB is sized from its start and reused", async () => {
   assert.equal((await diagrams.draw("graph TD", true)).kind, "ready");
   assert.equal(draws(host).length, 1);
 });
+
+test("two panes drawing the same diagram at once both get the picture", async () => {
+  const host = fakeHost();
+  let open;
+  const gate = new Promise((resolve) => (open = resolve));
+  const waiting = [];
+  const exec = host.exec;
+  host.exec = async (command, args = [], options = {}) => {
+    if (!args.includes("-o")) return exec(command, args, options);
+    host.calls.push([command, args, options]);
+    waiting.push(args[args.indexOf("-i") + 1]);
+    await gate;
+    host.files.set(args[args.indexOf("-o") + 1], SVG);
+    return { code: 0, stdout: "", stderr: "" };
+  };
+  const first = createDiagrams(host).draw("graph TD", true);
+  const second = createDiagrams(host).draw("graph TD", true);
+  for (let i = 0; i < 50 && waiting.length < 2; i += 1) await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(waiting.length, 2);
+  assert.equal(waiting[0], waiting[1]);
+  open();
+  const results = await Promise.all([first, second]);
+  assert.deepEqual(results.map((result) => result.kind), ["ready", "ready"]);
+  assert.equal(host.files.get(`${DIR}/${diagramFile("graph TD", true)}`), SVG);
+});
