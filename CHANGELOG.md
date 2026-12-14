@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.25.0] - 2026-12-14
+
 ### Added
 
 - The new `argus-markdown` mod shows a Markdown file rendered in a pane beside the terminal when you Cmd-click its path. Each tab has one preview pane, the pane reads the file again when it changes, and links to other Markdown files open in the same pane. A button copies the file's raw Markdown, and Mermaid blocks draw as diagrams when `mmdc` (`@mermaid-js/mermaid-cli`) is installed.
@@ -611,7 +613,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `scripts/install.sh` copies the mods into Herdr's mods folder.
 - `lib/ui.js` holds shared building blocks in the sizes of Herdr's own panels, and `argus-claude-usage` uses Lucide icons.
 
-[Unreleased]: https://github.com/s3rgiosan/argus/compare/1.24.1...HEAD
+[Unreleased]: https://github.com/s3rgiosan/argus/compare/1.25.0...HEAD
+[1.25.0]: https://github.com/s3rgiosan/argus/compare/1.24.1...1.25.0
 [1.24.1]: https://github.com/s3rgiosan/argus/compare/1.24.0...1.24.1
 [1.24.0]: https://github.com/s3rgiosan/argus/compare/1.23.2...1.24.0
 [1.23.2]: https://github.com/s3rgiosan/argus/compare/1.23.1...1.23.2
