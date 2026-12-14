@@ -148,6 +148,8 @@ export const CACHE_DIR = "argus-cache/markdown";
 const DRAWING = "3";
 
 const FENCE_OPEN = /^ {0,3}(`{3,}|~{3,})(.*)$/;
+/** A one-line link reference definition, `[label]: url`; a footnote `[^label]:` is not one. */
+const LINK_DEFINITION = /^ {0,3}\[(?!\^)((?:[^\[\]\\]|\\.)+)\]:[ \t]*\S.*$/;
 const FENCE_CLOSE = /^ {0,3}(`{3,}|~{3,})[ \t]*$/;
 
 /**
@@ -157,6 +159,11 @@ const FENCE_CLOSE = /^ {0,3}(`{3,}|~{3,})[ \t]*$/;
  * example inside a longer fence is not cut out, and an unclosed fence runs to
  * the end. Blank Markdown parts are dropped.
  *
+ * Only a Mermaid fence at the start of a line splits the text; an indented one
+ * stays a code block, so a list item is not cut in two. Each Markdown part ends
+ * with the link definitions of the whole document, so a link in one part
+ * resolves to a definition in another.
+ *
  * @param {string} text
  * @returns {({ kind: "md", text: string } | { kind: "mermaid", source: string, fence: string })[]}
  */
@@ -165,12 +172,19 @@ export function splitDoc(text) {
   /** @type {({ kind: "md", text: string } | { kind: "mermaid", source: string, fence: string })[]} */
   const parts = [];
   let md = "";
+  // Link definitions outside fenced code, by label; the first one of a label counts.
+  const definitions = new Map();
   let i = 0;
   while (i < lines.length) {
     const open = FENCE_OPEN.exec(lines[i].replace(/\n$/, ""));
     const marker = open?.[1] ?? "";
     if (!open || (marker[0] === "`" && open[2].includes("`"))) {
       md += lines[i];
+      const label = LINK_DEFINITION.exec(lines[i].replace(/\n$/, ""))?.[1];
+      if (label !== undefined) {
+        const key = label.trim().replace(/\s+/g, " ").toLowerCase();
+        if (!definitions.has(key)) definitions.set(key, lines[i].endsWith("\n") ? lines[i] : `${lines[i]}\n`);
+      }
       i += 1;
       continue;
     }
@@ -188,7 +202,7 @@ export function splitDoc(text) {
     }
     const block = lines.slice(i, close + 1).join("");
     const info = open[2].trim().split(/\s+/)[0].toLowerCase();
-    if (info === "mermaid") {
+    if (info === "mermaid" && !lines[i].startsWith(" ")) {
       if (md.trim() !== "") parts.push({ kind: "md", text: md });
       md = "";
       parts.push({ kind: "mermaid", source: lines.slice(i + 1, close).join("").replace(/\n$/, ""), fence: block });
@@ -198,7 +212,15 @@ export function splitDoc(text) {
     i = close + 1;
   }
   if (md.trim() !== "") parts.push({ kind: "md", text: md });
-  return parts.length > 0 ? parts : [{ kind: "md", text }];
+  if (!parts.some((part) => part.kind === "mermaid")) return [{ kind: "md", text }];
+  for (const part of parts) {
+    if (part.kind !== "md") continue;
+    const own = new Set(part.text.match(/[^\n]*\n|[^\n]+$/g));
+    const missing = [...definitions.values()].filter((line) => !own.has(line));
+    if (missing.length === 0) continue;
+    part.text = `${part.text.endsWith("\n") ? part.text : `${part.text}\n`}\n${missing.join("")}`;
+  }
+  return parts;
 }
 
 /** cyrb53, a 53-bit hash, as 14 hex digits. */

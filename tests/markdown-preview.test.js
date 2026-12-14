@@ -168,3 +168,29 @@ test("fitSize scales down to the width and never up", () => {
 test("diagramFile hashes the drawing settings version, so older drawings are not reused", () => {
   assert.equal(diagramFile("graph TD", true), "183c43bdc95fc7-dark.svg");
 });
+
+test("splitDoc adds the link definitions of the whole document to every Markdown part", () => {
+  const text = "See [a][x].\n\n```mermaid\ngraph TD\n```\n\nMore [b][y].\n\n[x]: https://example.com\n  [y]: https://example.org \"Title\"\n";
+  const parts = splitDoc(text);
+  assert.deepEqual(parts.map((part) => part.kind), ["md", "mermaid", "md"]);
+  const defs = "[x]: https://example.com\n  [y]: https://example.org \"Title\"\n";
+  assert.equal(parts[0].text, `See [a][x].\n\n\n${defs}`);
+  assert.equal(parts[2].text, `\nMore [b][y].\n\n${defs}`);
+});
+
+test("splitDoc ignores link definitions inside fenced code and footnotes", () => {
+  const text = "A\n\n```md\n[z]: https://example.com\n```\n\n```mermaid\ngraph TD\n```\n\nB\n\n[^1]: Note\n";
+  const parts = splitDoc(text);
+  assert.equal(parts[0].text, "A\n\n```md\n[z]: https://example.com\n```\n\n");
+  assert.equal(parts[2].text, "\nB\n\n[^1]: Note\n");
+});
+
+test("splitDoc leaves the text alone when it has no Mermaid block", () => {
+  const text = "[x]: https://example.com\n\nSee [x].\n";
+  assert.deepEqual(splitDoc(text), [{ kind: "md", text }]);
+});
+
+test("splitDoc keeps an indented Mermaid fence inside its Markdown", () => {
+  const text = "- item\n\n  ```mermaid\n  graph TD\n  ```\n\n- next\n";
+  assert.deepEqual(splitDoc(text), [{ kind: "md", text }]);
+});
