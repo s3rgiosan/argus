@@ -141,10 +141,10 @@ test("splitDoc gives the whole text without Mermaid, and drops blank parts betwe
 });
 
 test("diagramFile names a picture by theme and source", () => {
-  assert.match(diagramFile("graph TD", true), /^[0-9a-f]{8}-dark\.svg$/);
+  assert.match(diagramFile("graph TD", true), /^[0-9a-f]{14}-dark\.svg$/);
   assert.equal(diagramFile("graph TD", true), diagramFile("graph TD", true));
   assert.match(diagramFile("graph TD", false), /-default\.svg$/);
-  assert.notEqual(diagramFile("graph TD", true).slice(0, 8), diagramFile("graph LR", true).slice(0, 8));
+  assert.notEqual(diagramFile("graph TD", true), diagramFile("graph LR", true));
 });
 
 test("isDarkColor reads the theme background", () => {
@@ -166,5 +166,5 @@ test("fitSize scales down to the width and never up", () => {
 });
 
 test("diagramFile hashes the drawing settings version, so older drawings are not reused", () => {
-  assert.equal(diagramFile("graph TD", true), "1d7e7815-dark.svg");
+  assert.equal(diagramFile("graph TD", true), "183c43bdc95fc7-dark.svg");
 });
