@@ -2,8 +2,9 @@
 # Removes Argus from the Herdr app: every mod folder install.sh made, every copy
 # of a Herdr mod and every layout that build-layout.mjs wrote. When an Argus
 # layout shows, Herdr switches to its main layout first. A layout stays when
-# herdr-app is missing, its status cannot be read, or the switch fails. argus.json
-# and the mods' saved state stay.
+# herdr-app is missing, its status cannot be read, or the switch fails. It also
+# removes the argus-cache folder (drawn diagrams). argus.json and the mods' saved
+# state stay.
 #
 # Usage: sh scripts/uninstall.sh
 
@@ -52,5 +53,10 @@ for file in "$app"/layouts/*.json; do
   rm -f "$file" "$app/layouts/$name.svg"
   echo "removed layouts/$name.json"
 done
+
+if [ -d "$app/argus-cache" ]; then
+  rm -rf "${app:?}/argus-cache"
+  echo "removed argus-cache"
+fi
 
 echo "argus.json stays in $app; delete it by hand if you no longer want it."

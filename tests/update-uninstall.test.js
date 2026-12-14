@@ -84,6 +84,16 @@ test("uninstall.sh removes Argus's mods, copies and layouts, and keeps the perso
   assert.match(r.stdout, /argus\.json stays/);
 });
 
+test("uninstall.sh removes the Argus cache folder", () => {
+  const { home, run } = app();
+  mkdirSync(join(home, "argus-cache", "markdown"), { recursive: true });
+  writeFileSync(join(home, "argus-cache", "markdown", "0a1b2c3d-dark.svg"), "<svg/>");
+  const r = run();
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(!existsSync(join(home, "argus-cache")));
+  assert.match(r.stdout, /removed argus-cache/);
+});
+
 /** A herdr-app shim: `status` prints `statusText` and exits `statusCode`; `do` exits `switchCode`. */
 function shimApp({ statusText = '{ "layout": "main" }', statusCode = 0, switchCode = 0 } = {}) {
   const ctx = app();
