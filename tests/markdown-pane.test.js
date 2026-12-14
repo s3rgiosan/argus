@@ -66,6 +66,7 @@ function fakeHerdr({ files = {}, store = {}, disabled } = {}) {
       if (["mkdir", "/bin/sh", "rm", "find", "touch", "head"].includes(command)) return { code: 0, stdout: "", stderr: "" };
       herdr.drawn.push(args[args.indexOf("-i") + 1]);
       await herdr.hold?.();
+      if (herdr.failDraw) return { code: 1, stdout: "", stderr: "Parse error" };
       herdr.files[args[args.indexOf("-o") + 1]] = '<svg viewBox="0 0 400 200"></svg>';
       return { code: 0, stdout: "", stderr: "" };
     },
@@ -386,5 +387,38 @@ test("the diagram width follows a zoom change that sends no size event", async (
   assert.equal(view.diagramWidth(), 798);
   herdr.zoom = 2;
   assert.equal(view.diagramWidth(), 382);
+  view.close();
+});
+
+test("a failed diagram is drawn again on the next reload", async () => {
+  const herdr = fakeHerdr({ files: { [PLAN]: THREE("graph B") }, store: { "argus-markdown.files": { t1: PLAN } } });
+  herdr.mmdc = true;
+  herdr.failDraw = true;
+  const { view } = await openPane(herdr);
+  assert.equal(drawExecs(herdr).length, 3);
+  assert.deepEqual([...view.drawn.values()].map((result) => result.kind), ["failed", "failed", "failed"]);
+  herdr.failDraw = false;
+  watchesOf(herdr, "/home/test/docs")[0].settle([PLAN]);
+  await settle();
+  assert.equal(drawExecs(herdr).length, 6);
+  assert.deepEqual([...view.drawn.values()].map((result) => result.kind), ["ready", "ready", "ready"]);
+  view.close();
+});
+
+test("a failed diagram stays shown until the new drawing arrives", async () => {
+  const herdr = fakeHerdr({ files: { [PLAN]: "```mermaid\ngraph A\n```\n" }, store: { "argus-markdown.files": { t1: PLAN } } });
+  herdr.mmdc = true;
+  herdr.failDraw = true;
+  const { view } = await openPane(herdr);
+  const name = [...view.drawn.keys()][0];
+  herdr.failDraw = false;
+  let release;
+  herdr.hold = () => new Promise((resolve) => (release = resolve));
+  watchesOf(herdr, "/home/test/docs")[0].settle([PLAN]);
+  await settle();
+  assert.equal(view.drawn.get(name).kind, "failed");
+  release();
+  await settle();
+  assert.equal(view.drawn.get(name).kind, "ready");
   view.close();
 });

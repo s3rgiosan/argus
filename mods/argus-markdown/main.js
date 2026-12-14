@@ -119,7 +119,7 @@ export default class MarkdownPane extends View {
   }
 
   /**
-   * Draws the Mermaid blocks of `text` not drawn yet, one at a time. Asks for
+   * Draws the Mermaid blocks of `text` not drawn yet, and those whose last drawing failed, one at a time. Asks for
    * `mmdc` first; without it nothing is drawn and the loop starts again after
    * a minute. Stops when the path changes or a newer loop starts, after a
    * reload or a theme switch.
@@ -150,7 +150,8 @@ export default class MarkdownPane extends View {
       }
       for (const source of sources) {
         const name = diagramFile(source, dark);
-        if (this.drawn.has(name)) continue;
+        const before = this.drawn.get(name);
+        if (before?.kind === "ready") continue;
         const result = await this.diagrams.draw(source, dark);
         if (stale()) return;
         this.drawn.set(name, result);
