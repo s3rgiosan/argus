@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- The new `argus-markdown` mod shows a Markdown file rendered in a pane beside the terminal when you Cmd-click its path. Each tab has one preview pane, the pane reads the file again when it changes, and links to other Markdown files open in the same pane.
+- `build-layout.mjs` now writes the layout's `link_handlers`, so a rebuild keeps the link mods that the layout already lists and adds the Argus mods that handle links.
+
 ## [1.24.1] - 2026-12-08
 
 ### Fixed
