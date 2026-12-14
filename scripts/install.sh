@@ -56,6 +56,43 @@ fi
 
 mkdir -p "$target"
 
+# Escapes a value for a JSON string. A value with a control character (a tab
+# or a newline in a folder name) cannot be written this way, so it becomes "".
+json_string() {
+  case $1 in
+    *[[:cntrl:]]*) return 0 ;;
+  esac
+  printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'
+}
+
+# The record that each copied mod keeps in its .installed-from-argus file: the
+# version in package.json, the commit, whether the clone had local changes,
+# and the clone's path. The Settings window reads it to show the version and
+# to check for a newer release.
+#
+# The commit and the changes come from git only when the clone is the top of
+# its own repository. A plain folder inside another repository gets none.
+commit=
+changes=false
+top=$(git -C "$repo" rev-parse --show-toplevel 2>/dev/null || true)
+if [ -n "$top" ] && [ "$top" = "$(cd "$repo" && pwd -P)" ]; then
+  commit=$(git -C "$repo" rev-parse --short HEAD 2>/dev/null || true)
+  if [ -n "$(git -C "$repo" status --porcelain 2>/dev/null)" ]; then
+    changes=true
+  fi
+fi
+# With node, scripts/install-record.mjs reads package.json as JSON and writes
+# the record. Without it, sed takes the first "version" key of the file.
+record=
+if command -v node >/dev/null 2>&1; then
+  record=$(node "$repo/scripts/install-record.mjs" "$repo/package.json" "$commit" "$changes" "$repo" 2>/dev/null) || record=
+fi
+if [ -z "$record" ]; then
+  version=$(tr -d '\r' < "$repo/package.json" 2>/dev/null | sed -n 's/^[[:space:]]*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)
+  record=$(printf '{"version":"%s","commit":"%s","changes":%s,"repo":"%s"}' \
+    "$(json_string "$version")" "$(json_string "$commit")" "$changes" "$(json_string "$repo")")
+fi
+
 # Copies the files of a mod folder into a new folder. A failing find fails the copy.
 copy_mod() {
   list=$(mktemp "${TMPDIR:-/tmp}/argus-files.XXXXXX") || return 1
@@ -137,7 +174,7 @@ for name in "$@"; do
     # The old folder stays until the copy is whole.
     new=$(mktemp -d "${target%/*}/.argus-install.XXXXXX") || exit 1
     trap 'rm -rf "$new"' EXIT
-    : > "$new/.installed-from-argus"
+    printf '%s\n' "$record" > "$new/.installed-from-argus"
     if ! copy_mod "$src" "$new"; then
       echo "install.sh: could not copy $name; $dest is unchanged" >&2
       exit 1

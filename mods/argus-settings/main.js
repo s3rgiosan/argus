@@ -1,4 +1,5 @@
-// The Settings window. The Mods tab turns Argus mods on and off; the `argus.json` tab
+// The Settings window. The Mods tab shows the installed Argus version and turns Argus
+// mods on and off; the `argus.json` tab
 // shows `argus.json` in Herdr's code editor. Save and the switches check the
 // text with the rules the mods use, and write only when the file on disk is
 // still the text the window last read. The window follows the file on disk
@@ -6,12 +7,13 @@
 
 import { View, div } from "gpui-kit";
 import { v_flex, Editor, EditorState } from "gpui-base";
-import { appHome, home, readTextFile, writeTextFile, settings, setShared, theme, checking, watchFolder } from "herdr";
-import { SWITCHABLE_MODS, checkArgusFile, modSwitches } from "./argus-file.js";
+import { appHome, exec, home, readTextFile, writeTextFile, settings, setShared, theme, checking, watchFolder } from "herdr";
+import { ALWAYS_ON, SWITCHABLE_MODS, checkArgusFile, modSwitches } from "./argus-file.js";
 import { DISABLED_KEY, POLL_MS, waitAfter } from "./mod-switch.js";
 import { tildePath } from "./paths.js";
 import { frame, header, footer, button, note, scrollArea, segmented, settingRow, settingsGroup, toggle } from "./ui.js";
 import { MODS_CONFLICT, TEMPLATE, isDirty, modRows, revertStep, saveFailure, statusText, switchText, takesDiskText } from "./settings-logic.js";
+import { CHECK_TIMEOUT, RECORD_FILE, checkResult, parseRecord, tagCommand, versionRows } from "./version.js";
 
 const FILE = "argus.json";
 const TABS = [
@@ -40,6 +42,12 @@ export default class ArgusSettings extends View {
     this.tab = "mods";
     // The switchable mods that are installed; null until read, or when no folder could be read.
     this.installed = null;
+    // The install record of this mod; undefined until read, null when it has none.
+    this.own = undefined;
+    // The install records of the other installed Argus mods, by name.
+    this.records = new Map();
+    // The check for a newer release: null while it runs, then its result or its failure.
+    this.check = null;
     // The text a switch is writing now, so its switch shows the new state at once.
     this.writing = null;
     // The pending watch of Herdr's app folder.
@@ -134,7 +142,10 @@ export default class ArgusSettings extends View {
     this.state.set_value(text ?? TEMPLATE);
   }
 
-  /** Reads which switchable mods are installed: a mod folder with a `mod.json`. */
+  /**
+   * Reads which switchable mods are installed (a mod folder with a `mod.json`) and the
+   * install record of each Argus mod, then starts the check for a newer release.
+   */
   findInstalled(cx) {
     if (checking()) return;
     cx.spawn(async (cx) => {
@@ -149,10 +160,39 @@ export default class ArgusSettings extends View {
           // A mod.json that cannot be read tells nothing.
         }
       }
+      const records = new Map();
+      for (const name of [...ALWAYS_ON, ...found]) records.set(name, await this.readRecord(name));
       if (this.closed) return;
       this.installed = read > 0 ? found : null;
+      this.own = records.get("argus-settings") ?? null;
+      records.delete("argus-settings");
+      this.records = records;
       cx.notify();
+      if (this.own?.repo && this.own.version) await this.checkUpdates(this.own.repo, cx);
     });
+  }
+
+  /** The install record of mod `name`, or null when it has none or it cannot be read. */
+  async readRecord(name) {
+    try {
+      return parseRecord(await readTextFile(`${appHome()}/mods/${name}/${RECORD_FILE}`));
+    } catch {
+      return null;
+    }
+  }
+
+  /** Lists the release tags of the clone's origin and keeps the latest, or the reason the list failed. */
+  async checkUpdates(repo, cx) {
+    let check;
+    try {
+      const { command, args } = tagCommand(repo);
+      check = checkResult(await exec(command, args, { timeout: CHECK_TIMEOUT }));
+    } catch (error) {
+      check = { error: error instanceof Error ? error.message : String(error) };
+    }
+    if (this.closed) return;
+    this.check = check;
+    cx.notify();
   }
 
   /** A JSON editor with the theme's syntax colors. An edit clears the ask and the old problems. */
@@ -293,7 +333,12 @@ export default class ArgusSettings extends View {
         }),
       ),
     );
-    return scrollArea("argus-settings-mods", [settingsGroup(t, "Mods", rows, CAPTION)], { padding: 22 });
+    const groups = [settingsGroup(t, "Mods", rows, CAPTION)];
+    if (this.own !== undefined) {
+      const version = versionRows({ own: this.own, mods: this.records, check: this.check }, home()).map((row) => settingRow(t, row.title, row.about, div()));
+      groups.unshift(settingsGroup(t, "Version", version));
+    }
+    return scrollArea("argus-settings-mods", groups, { padding: 22, gap: 22 });
   }
 
   /** The `argus.json` tab: the editor of `argus.json`. */
