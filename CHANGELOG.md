@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.26.0] - 2026-12-14
+
 ### Added
 
 - The Settings window shows which Argus version runs. Its Mods tab has a Version group with the installed version and commit, the mods installed from another version, and whether a newer release exists, with the `update.sh` command to run. `install.sh` now records the version, commit, local changes and clone path in each copied mod's `.installed-from-argus` file. Mods installed before this release have no record until the next install.
@@ -623,7 +625,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `scripts/install.sh` copies the mods into Herdr's mods folder.
 - `lib/ui.js` holds shared building blocks in the sizes of Herdr's own panels, and `argus-claude-usage` uses Lucide icons.
 
-[Unreleased]: https://github.com/s3rgiosan/argus/compare/1.25.1...HEAD
+[Unreleased]: https://github.com/s3rgiosan/argus/compare/1.26.0...HEAD
+[1.26.0]: https://github.com/s3rgiosan/argus/compare/1.25.1...1.26.0
 [1.25.1]: https://github.com/s3rgiosan/argus/compare/1.25.0...1.25.1
 [1.25.0]: https://github.com/s3rgiosan/argus/compare/1.24.1...1.25.0
 [1.24.1]: https://github.com/s3rgiosan/argus/compare/1.24.0...1.24.1
