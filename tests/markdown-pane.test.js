@@ -49,6 +49,24 @@ function fakeHerdr({ files = {}, store = {}, disabled } = {}) {
     },
     panes: () => [{ pane: "p9", terminal: null, mod: "argus-markdown", tab: "t1", name: null }],
     run: (name, args) => herdr.commands.push([name, args]),
+    home: () => "/home/test",
+    execs: [],
+    // No mmdc unless a test sets `draw`: every probe fails.
+    exec: async (command, args = []) => {
+      herdr.execs.push([command, args]);
+      if (args[0] === "--version") {
+        if (herdr.mmdc && command === "mmdc") return { code: 0, stdout: "11", stderr: "" };
+        throw new Error("not found");
+      }
+      if (command === "mkdir") return { code: 0, stdout: "", stderr: "" };
+      await herdr.hold?.();
+      herdr.files[args[args.indexOf("-o") + 1]] = '<svg viewBox="0 0 400 200"></svg>';
+      return { code: 0, stdout: "", stderr: "" };
+    },
+    writeTextFile: async (path, text) => {
+      herdr.files[path] = text;
+      return null;
+    },
   };
   globalThis.herdrStub = herdr;
   return herdr;
@@ -56,6 +74,8 @@ function fakeHerdr({ files = {}, store = {}, disabled } = {}) {
 
 function fakeCx() {
   const cx = {
+    clipboard: [],
+    write_to_clipboard: (text) => cx.clipboard.push(text),
     spawn: (body) => body(cx),
     sleep: () => Promise.resolve(),
     notify: () => {},
@@ -155,5 +175,57 @@ test("each watch starts before the read it guards", async () => {
   await settle();
   const own = herdr.log.filter((entry) => entry.endsWith("/home/test/docs") || entry.endsWith(PLAN));
   assert.deepEqual(own.slice(0, 4), ["watch /home/test/docs", `read ${PLAN}`, "watch /home/test/docs", `read ${PLAN}`]);
+  view.close();
+});
+
+const DIAGRAMS = "# Plan\n\n```mermaid\ngraph TD\nA-->B\n```\n\nText\n\n```mermaid\ngraph LR\nC-->D\n```\n";
+const drawExecs = (herdr) => herdr.execs.filter(([, args]) => args.includes("-o"));
+
+test("the copy button copies the raw Markdown", async () => {
+  const herdr = fakeHerdr({ files: { [PLAN]: "# Plan" }, store: { "argus-markdown.files": { t1: PLAN } } });
+  const { view, cx } = await openPane(herdr);
+  view.copy(cx);
+  assert.deepEqual(cx.clipboard, ["# Plan"]);
+  assert.equal(view.copied, true);
+  view.close();
+});
+
+test("without mmdc the pane draws nothing", async () => {
+  const herdr = fakeHerdr({ files: { [PLAN]: DIAGRAMS }, store: { "argus-markdown.files": { t1: PLAN } } });
+  const { view } = await openPane(herdr);
+  assert.deepEqual(drawExecs(herdr), []);
+  assert.equal(view.drawn.size, 0);
+  assert.equal(view.mmdc, null);
+  view.close();
+});
+
+test("with mmdc each diagram is drawn once", async () => {
+  const herdr = fakeHerdr({ files: { [PLAN]: DIAGRAMS }, store: { "argus-markdown.files": { t1: PLAN } } });
+  herdr.mmdc = true;
+  const { view } = await openPane(herdr);
+  assert.equal(drawExecs(herdr).length, 2);
+  assert.deepEqual([...view.drawn.values()].map((result) => result.kind), ["ready", "ready"]);
+  watchesOf(herdr, "/home/test/docs")[0].settle([PLAN]);
+  await settle();
+  assert.equal(drawExecs(herdr).length, 2);
+  view.close();
+});
+
+test("switching files stops drawing the old one", async () => {
+  const next = "/home/test/next.md";
+  const herdr = fakeHerdr({ files: { [PLAN]: DIAGRAMS, [next]: "# Next" }, store: { "argus-markdown.files": { t1: PLAN } } });
+  herdr.mmdc = true;
+  let release;
+  herdr.hold = () => new Promise((resolve) => (release = resolve));
+  const { view, cx } = await openPane(herdr);
+  assert.equal(drawExecs(herdr).length, 1);
+  herdr.hold = null;
+  herdr.store["argus-markdown.files"] = { t1: next };
+  view.render(cx);
+  await settle();
+  release();
+  await settle();
+  assert.equal(view.drawn.size, 0);
+  assert.equal(drawExecs(herdr).length, 1);
   view.close();
 });
