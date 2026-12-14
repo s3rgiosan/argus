@@ -29,7 +29,7 @@ function fakeHost({ run } = {}) {
       host.calls.push([command, args, options]);
       if (run) return run(command, args);
       if (args[0] === "--version") return { code: 0, stdout: "11.0.0", stderr: "" };
-      if (command === "mkdir") return { code: 0, stdout: "", stderr: "" };
+      if (!args.includes("-o")) return { code: 0, stdout: "", stderr: "" };
       host.files.set(args[args.indexOf("-o") + 1], SVG);
       return { code: 0, stdout: "", stderr: "" };
     },
@@ -214,4 +214,32 @@ test("withOwnPath puts a path's folder first on PATH and leaves a bare name alon
   assert.equal(command, "env");
   assert.deepEqual(args.slice(1), ["/home/test/bin/mmdc", "--version"]);
   assert.match(args[0], /^PATH=\/home\/test\/bin:\/opt\/homebrew\/bin:/);
+});
+
+test("an SVG over 1 MiB is sized from its start and reused", async () => {
+  const host = fakeHost();
+  const name = diagramFile("graph TD", true);
+  const out = `${DIR}/${name}`;
+  const read = host.readTextFile;
+  host.readTextFile = async (path) => {
+    if (path === out && host.files.has(out)) throw new Error("Text file exceeds 1 MiB");
+    return read(path);
+  };
+  const exec = host.exec;
+  host.exec = async (command, args = [], options = {}) => {
+    if (command === "head") {
+      host.calls.push([command, args, options]);
+      return { code: 0, stdout: host.files.get(args[2]) ?? "", stderr: "" };
+    }
+    return exec(command, args, options);
+  };
+  const diagrams = createDiagrams(host);
+  const first = await diagrams.draw("graph TD", true);
+  assert.deepEqual(first, { kind: "ready", path: `argus-cache/markdown/${name}`, size: { w: 400, h: 200 } });
+  const head = host.calls.find(([command]) => command === "head");
+  assert.deepEqual(head.slice(0, 2), ["head", ["-c", "65536", out]]);
+  assert.equal(head[2].timeout, 10000);
+  assert.equal(draws(host).length, 1);
+  assert.equal((await diagrams.draw("graph TD", true)).kind, "ready");
+  assert.equal(draws(host).length, 1);
 });

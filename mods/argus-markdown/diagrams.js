@@ -10,6 +10,8 @@ const PROBE_TIMEOUT = 10000;
 // labels there by default, so the labels are drawn as SVG text.
 const CONFIG = `${JSON.stringify({ htmlLabels: false, flowchart: { htmlLabels: false } }, null, 2)}\n`;
 const DRAW_TIMEOUT = 60000;
+/** How much of an SVG's start holds its root element. */
+const HEAD_BYTES = 65536;
 /** How long a "not found" answer stands before `find` looks again. */
 const MISSING_TTL = 60000;
 /** The folders after a found `mmdc`'s own on its PATH. */
@@ -117,12 +119,23 @@ export function createDiagrams(host) {
     return found;
   }
 
+  /** The size from the start of a file, where an SVG keeps its root element. */
+  async function headSize(path) {
+    try {
+      const reply = await host.exec("head", ["-c", String(HEAD_BYTES), path], { timeout: PROBE_TIMEOUT });
+      return reply.code === 0 ? svgSize(String(reply.stdout ?? "")) : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** The size of a drawn SVG, or null. A file over 1 MiB makes `readTextFile` throw, so its start is read. */
   async function readSize(path) {
     try {
       const svg = await host.readTextFile(path);
       return svg === null ? null : svgSize(svg);
     } catch {
-      return null;
+      return headSize(path);
     }
   }
 
