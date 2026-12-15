@@ -22,6 +22,7 @@ export const TRACKED = [
   { herdr: "defaults/mods/sheet-side/agents.js", argus: "mods/argus-agents/model.js, scripts/agent-list.mjs", why: "cleanTitle follows the title rule (clean) of Herdr's agents list; the account hooks of argus-sheet-side must still find their anchors." },
   { herdr: "defaults/mods/sheet-tabs/main.js", argus: "scripts/tab-row.mjs", why: "argus-sheet-tabs is a patched copy; the account hooks must still find their anchors." },
   { herdr: "defaults/mods/sheet-pane/main.js", argus: "scripts/pane-header.mjs", why: "argus-sheet-pane is a patched copy; the name line, the name element and the folder element must still match." },
+  { herdr: "defaults/mods/files/main.js", argus: "scripts/files-markdown.mjs", why: "argus-files is a patched copy; the herdr import, the under helper, the line in show() that reads this.root and this.on, and the file row's click must still match." },
 ];
 
 /**

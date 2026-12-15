@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - The Markdown preview has an open button beside the copy button. It opens the shown file in the app that the system sets for Markdown files, with `open` on macOS and `xdg-open` on Linux, and shows an error toast when that fails.
+- A click on a local Markdown file in Herdr's Files panel opens it in the Markdown preview pane, as a Cmd-click in a terminal does. `build-layout.mjs` makes `argus-files`, a copy of Herdr's Files panel with this one change, when `argus-markdown` is installed. The focus stays on the pane or terminal that had it, so the Files panel keeps its folder. Other files, and files in a space on another machine, show in the Files panel as before. When Herdr's Files panel changes so that the click change no longer fits, the build prints a warning and the layout uses Herdr's own panel.
 
 ## [1.26.0] - 2026-12-14
 

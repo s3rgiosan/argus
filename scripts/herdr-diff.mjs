@@ -16,6 +16,7 @@ import { existsSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { cacheFolder, changelogSections, compareVersions, plainVersion, syntaxError, trackedChanges } from "./herdr-diff-lib.mjs";
+import * as filesMarkdown from "./files-markdown.mjs";
 import * as paneHeader from "./pane-header.mjs";
 import * as sidebar from "./sidebar.mjs";
 import * as agentList from "./agent-list.mjs";
@@ -104,6 +105,7 @@ const patches = [
   { name: "argus-sheet-tabs (addTabAccountHooks)", file: "defaults/mods/sheet-tabs/main.js", apply: tabRow.addTabAccountHooks },
   { name: "argus-sheet-tabs (addTabWidthHook)", file: "defaults/mods/sheet-tabs/main.js", apply: tabRow.addTabWidthHook },
   { name: "argus-sheet-pane (patchPaneHeader + addFolderOption)", file: "defaults/mods/sheet-pane/main.js", apply: (source) => paneHeader.addFolderOption(paneHeader.patchPaneHeader(source)) },
+  { name: "argus-files (addMarkdownOpen)", file: "defaults/mods/files/main.js", apply: filesMarkdown.addMarkdownOpen },
 ];
 for (const patch of patches) {
   let result;

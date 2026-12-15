@@ -2,25 +2,13 @@
 // handles, the file of each tab, where a link inside a document leads, and the
 // note for a file it cannot show. No Herdr imports, so Node can test it.
 
-import { isObject } from "./values.js";
+import { isMarkdownPath } from "./markdown-target.js";
 
-export const MOD = "argus-markdown";
-/** Shared state: an object from tab id to the absolute path that tab's preview shows. */
-export const FILES_KEY = "argus-markdown.files";
+export { MOD, FILES_KEY, isMarkdownPath, withFile } from "./markdown-target.js";
 
 export const NOT_FOUND = "File not found";
 export const TOO_LARGE = "File too large to preview (over 1 MiB)";
 export const UNREADABLE = "Cannot read this file";
-
-const MARKDOWN = /\.(md|markdown)$/i;
-
-/**
- * @param {string} path
- * @returns {boolean}
- */
-export function isMarkdownPath(path) {
-  return MARKDOWN.test(path);
-}
 
 /**
  * The file, tab and pane of a terminal click the preview handles: a local
@@ -34,28 +22,6 @@ export function clickTarget({ link, source }) {
   if (source.machine !== null || !source.pane || !source.tab) return null;
   if (!isMarkdownPath(link.path)) return null;
   return { path: link.path, tab: source.tab, pane: source.pane };
-}
-
-/**
- * A new files object with `tab` set to `path`. It keeps only the entries of
- * tabs in `liveTabs`, so tabs whose preview pane closed drop out.
- *
- * @param {unknown} files `shared(FILES_KEY)`.
- * @param {string} tab
- * @param {string} path
- * @param {Set<string>} liveTabs The tabs that have a preview pane.
- * @returns {Record<string, string>}
- */
-export function withFile(files, tab, path, liveTabs) {
-  /** @type {Record<string, string>} */
-  const next = {};
-  if (isObject(files)) {
-    for (const [key, value] of Object.entries(files)) {
-      if (typeof value === "string" && liveTabs.has(key)) next[key] = value;
-    }
-  }
-  next[tab] = path;
-  return next;
 }
 
 /** The last part of a path. */

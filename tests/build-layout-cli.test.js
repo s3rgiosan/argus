@@ -566,3 +566,86 @@ test("an earlier copy that this script did not write, or a link with that name, 
   assert.equal(existsSync(join(target, "mod.json")), true);
   assert.doesNotMatch(r.stdout, /^removed mods\//m);
 });
+
+const FILES_MAIN = `import { View, div, svg } from "gpui-kit";
+import { panes, focused, readTextFile, theme, props } from "herdr";
+const under = (root, path) => \`\${root.endsWith("/") ? root : root + "/"}\${path}\`;
+export default class Files extends View {
+  show(path, cx) {
+    const context = this.context, root = this.root, on = this.on;
+  }
+  render() {
+    const entry = { dir: false }, path = "a.md";
+    return div()
+      .on_click((_e, cx) => entry.dir ? this.toggle(path, cx) : this.show(path, cx))
+      .child(svg(\`mods/files/file.svg\`));
+  }
+}
+`;
+const FILES_LAYOUT = {
+  ...MAIN,
+  children: [{ id: "files", type: "block", content: { mod: "files", props: { bare: true } } }, ...MAIN.children],
+};
+function withFiles({ markdown = true, main = FILES_MAIN } = {}) {
+  const dir = home({ main: FILES_LAYOUT });
+  if (markdown) writeMod(dir, "argus-markdown", { "mod.json": JSON.stringify({ place: "none" }), "main.js": "" });
+  writeMod(dir, "files", { "gpui-kit.d.ts": "// types", "mod.json": JSON.stringify({ place: "none" }), "main.js": main, "file.svg": "<svg/>" });
+  return dir;
+}
+
+test("files: with argus-markdown the Files panel is a copy whose file clicks open the Markdown preview", () => {
+  const dir = withFiles();
+  const r = run(dir);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stderr, "");
+  const main = copyText(dir, "argus-files", "main.js");
+  assert.match(main, /^import \{ argusOpenMarkdown \} from "\.\/markdown-open\.js";$/m);
+  assert.match(main, /: \(argusOpenMarkdown\(under\(this\.root, path\), this\.on\) \|\| this\.show\(path, cx\)\)\)$/m);
+  assert.match(main, /svg\(`mods\/argus-files\/file\.svg`\)/);
+  assert.equal(copyText(dir, "argus-files", "file.svg"), "<svg/>");
+  assert.equal(existsSync(join(dir, "mods", "argus-files", "gpui-kit.d.ts")), false);
+  for (const name of ["markdown-open.js", "markdown-target.js", "mod-switch.js", "argus-file.js", "paths.js", "values.js"]) {
+    assert.equal(copyText(dir, "argus-files", name), readFileSync(new URL(`../lib/${name}`, import.meta.url), "utf8"), name);
+  }
+  assert.deepEqual(JSON.parse(copyText(dir, "argus-files", "mod.json")), { place: "none", title: "Files (Argus)", generated_by: "argus" });
+  const files = blockMod(builtLayout(dir), "files");
+  assert.equal(files.mod, "argus-files");
+  assert.deepEqual(files.props, { bare: true });
+});
+
+test("files: without argus-markdown the layout keeps Herdr's Files panel", () => {
+  const dir = withFiles({ markdown: false });
+  assert.equal(run(dir).status, 0);
+  assert.equal(existsSync(join(dir, "mods", "argus-files")), false);
+  assert.equal(blockMod(builtLayout(dir), "files").mod, "files");
+});
+
+test("files: a Files panel whose click changed keeps Herdr's panel in the layout, with a warning", () => {
+  const dir = withFiles({ main: FILES_MAIN.replace("this.show(path, cx))", "this.open(path, cx))") });
+  const r = run(dir);
+  assert.equal(r.status, 0);
+  assert.match(r.stderr, /^build-layout: the Markdown preview hook does not apply \(.*\); the layout uses Herdr's Files panel$/m);
+  assert.doesNotMatch(copyText(dir, "argus-files", "main.js"), /argusOpenMarkdown/);
+  assert.equal(existsSync(join(dir, "mods", "argus-files", "markdown-open.js")), false);
+  assert.equal(blockMod(builtLayout(dir), "files").mod, "files");
+});
+
+test("files: without argus-markdown an earlier Files copy is removed when this script wrote it", () => {
+  const dir = withFiles();
+  assert.equal(run(dir).status, 0);
+  rmSync(join(dir, "mods", "argus-markdown"), { recursive: true });
+  const r = run(dir);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /^removed mods\/argus-files$/m);
+  assert.equal(existsSync(join(dir, "mods", "argus-files")), false);
+  assert.equal(blockMod(builtLayout(dir), "files").mod, "files");
+});
+
+test("files: a folder named argus-files that this script did not write stays", () => {
+  const dir = withFiles({ markdown: false });
+  writeMod(dir, "argus-files", { "mod.json": JSON.stringify({ title: "Mine" }), "main.js": "" });
+  const r = run(dir);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(existsSync(join(dir, "mods", "argus-files", "main.js")), true);
+  assert.doesNotMatch(r.stdout, /^removed mods\//m);
+});
