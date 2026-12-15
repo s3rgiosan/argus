@@ -5,19 +5,19 @@
 
 import { shared, setShared, panes, run, focused } from "herdr";
 import { DISABLED_KEY, isModOff } from "./mod-switch.js";
-import { MOD, FILES_KEY, filesTarget, focusBack, withFile } from "./markdown-target.js";
+import { MOD, FILES_KEY, filesTarget, focusBack, withFile, zoomedPane } from "./markdown-target.js";
 
 /**
- * Without `focus`, the preview pane gets the focus. `focus` holds the
- * `pane.focus` arguments for the pane or terminal that has the focus now, and
- * keeps the focus there. An open preview then takes the file with no
+ * Without `keepFocus`, the preview pane gets the focus. With `keepFocus`, the
+ * focus stays where it is: an open preview takes the file with no
  * `pane.focus`. A new preview pane takes the focus when `pane.split` makes it,
- * so `pane.focus` gives the focus back.
+ * so `pane.focus` gives the focus back to `focus`, the pane or terminal that
+ * had it. With no `focus`, nothing can take the focus back.
  *
  * @param {{ path: string, tab: string, pane: string }} target
- * @param {{ focus?: { pane: string } | { terminal: string } | null }} [options]
+ * @param {{ keepFocus?: boolean, focus?: { pane: string } | { terminal: string } | null }} [options]
  */
-export function openMarkdown(target, { focus = null } = {}) {
+export function openMarkdown(target, { keepFocus = false, focus = null } = {}) {
   const previews = panes().filter((pane) => pane.mod === MOD);
   const liveTabs = new Set(previews.map((pane) => pane.tab));
   liveTabs.add(target.tab);
@@ -25,11 +25,11 @@ export function openMarkdown(target, { focus = null } = {}) {
 
   const open = previews.find((pane) => pane.tab === target.tab);
   if (open) {
-    if (!focus) run("pane.focus", { pane: open.pane });
+    if (!keepFocus) run("pane.focus", { pane: open.pane });
     return;
   }
   run("pane.split", { pane: target.pane, direction: "right", mod: MOD, props: { tab: target.tab } });
-  if (focus) run("pane.focus", focus);
+  if (keepFocus && focus) run("pane.focus", focus);
 }
 
 /**
@@ -37,6 +37,8 @@ export function openMarkdown(target, { focus = null } = {}) {
  * and leaves the focus on the pane or terminal that had it. The Files panel
  * follows the focused pane's folder, and a preview pane has none, so a focus
  * on the preview would move the panel to the space's folder.
+ * A zoomed pane in the tab would hide the preview, so `pane.zoom` on that pane
+ * ends the zoom first; Herdr keeps the focus where it was.
  * False when the preview is off or does not take the file, so the panel shows
  * the file itself.
  *
@@ -47,8 +49,11 @@ export function openMarkdown(target, { focus = null } = {}) {
 export function argusOpenMarkdown(path, on) {
   if (isModOff(shared(DISABLED_KEY), MOD)) return false;
   const focus = focused();
-  const target = filesTarget(path, on, focus, panes());
+  const all = panes();
+  const target = filesTarget(path, on, focus, all);
   if (!target) return false;
-  openMarkdown(target, { focus: focusBack(focus) });
+  const zoomed = zoomedPane(target.tab, all);
+  if (zoomed) run("pane.zoom", { pane: zoomed });
+  openMarkdown(target, { keepFocus: true, focus: focusBack(focus) });
   return true;
 }

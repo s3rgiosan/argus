@@ -58,6 +58,33 @@ test("argusOpenMarkdown: an open preview takes the file and the focus stays wher
   assert.deepEqual(herdr.commands, []);
 });
 
+test("argusOpenMarkdown: with neither a focused pane nor a focused terminal, an open preview does not take the focus", () => {
+  const herdr = fakeHerdr({
+    panes: [{ pane: "p1", terminal: "1", tab: "t1" }, { pane: "p9", terminal: null, mod: "argus-markdown", tab: "t1" }],
+    focus: { space: "s1", tab: "t1", pane: null, terminal: null, cwd: "/home/test" },
+  });
+  assert.equal(argusOpenMarkdown("/home/test/plan.md", null), true);
+  assert.deepEqual(herdr.writes, [["argus-markdown.files", { t1: "/home/test/plan.md" }]]);
+  assert.deepEqual(herdr.commands, []);
+});
+
+test("argusOpenMarkdown: a zoomed pane in the tab is unzoomed first, so the preview shows", () => {
+  const herdr = fakeHerdr({ panes: [{ pane: "p1", terminal: "1", tab: "t1", zoomed: true }, { pane: "p2", terminal: "2", tab: "t1" }] });
+  assert.equal(argusOpenMarkdown("/home/test/plan.md", null), true);
+  assert.deepEqual(herdr.commands, [
+    ["pane.zoom", { pane: "p1" }],
+    ["pane.split", { pane: "p1", direction: "right", mod: "argus-markdown", props: { tab: "t1" } }],
+    ["pane.focus", { pane: "p1" }],
+  ]);
+});
+
+test("argusOpenMarkdown: a zoomed preview stays zoomed and takes the file", () => {
+  const herdr = fakeHerdr({ panes: [{ pane: "p1", terminal: "1", tab: "t1" }, { pane: "p9", terminal: null, mod: "argus-markdown", tab: "t1", zoomed: true }] });
+  assert.equal(argusOpenMarkdown("/home/test/plan.md", null), true);
+  assert.deepEqual(herdr.writes, [["argus-markdown.files", { t1: "/home/test/plan.md" }]]);
+  assert.deepEqual(herdr.commands, []);
+});
+
 test("argusOpenMarkdown: false, with no write, when the mod is off or the file is not the preview's", () => {
   for (const [path, on, store] of [
     ["/home/test/plan.md", null, { "argus.mods.disabled": ["argus-markdown"] }],

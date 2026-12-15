@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { filesTarget, focusBack } from "../lib/markdown-target.js";
+import { filesTarget, focusBack, zoomedPane } from "../lib/markdown-target.js";
 
 const PANES = [
   { pane: "p1", terminal: "1", tab: "t1" },
@@ -40,4 +40,11 @@ test("focusBack: the focused pane, else the focused terminal, else nothing", () 
   assert.deepEqual(focusBack(focus({ pane: null, terminal: "7" })), { terminal: "7" });
   assert.equal(focusBack(focus({ pane: null, terminal: null })), null);
   assert.equal(focusBack(null), null);
+});
+
+test("zoomedPane: the zoomed pane of the tab, but not a zoomed preview or a pane of another tab", () => {
+  assert.equal(zoomedPane("t1", PANES), null);
+  assert.equal(zoomedPane("t1", [...PANES, { pane: "p3", tab: "t1", zoomed: true }]), "p3");
+  assert.equal(zoomedPane("t1", [...PANES, { pane: "p9", tab: "t1", mod: "argus-markdown", zoomed: true }]), null);
+  assert.equal(zoomedPane("t2", [...PANES, { pane: "p3", tab: "t1", zoomed: true }]), null);
 });
