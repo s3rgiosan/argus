@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- The Markdown preview has an open button beside the copy button. It opens the shown file in the app that the system sets for Markdown files, with `open` on macOS and `xdg-open` on Linux, and shows an error toast when that fails.
+
 ## [1.26.0] - 2026-12-14
 
 ### Added

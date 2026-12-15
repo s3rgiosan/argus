@@ -63,6 +63,26 @@ export function fileName(path) {
   return path.slice(path.lastIndexOf("/") + 1);
 }
 
+/**
+ * The command that opens `path` in the app the system sets for its file type,
+ * for Herdr's `window().platform`. Null on other platforms, where the pane
+ * shows no open button.
+ *
+ * @param {string | undefined} platform
+ * @param {string} path
+ * @returns {{ command: string, args: string[] } | null}
+ */
+export function openCommand(platform, path) {
+  switch (platform) {
+    case "macos":
+      return { command: "open", args: [path] };
+    case "linux":
+      return { command: "xdg-open", args: [path] };
+    default:
+      return null;
+  }
+}
+
 /** The folder of a path; "/" for a file at the root. */
 export function folderOf(path) {
   const at = path.lastIndexOf("/");

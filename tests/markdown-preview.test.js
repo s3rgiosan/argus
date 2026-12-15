@@ -20,6 +20,7 @@ import {
   isDarkColor,
   svgSize,
   fitSize,
+  openCommand,
 } from "../mods/argus-markdown/preview.js";
 
 const click = (link = {}, source = {}) => ({
@@ -193,4 +194,11 @@ test("splitDoc leaves the text alone when it has no Mermaid block", () => {
 test("splitDoc keeps an indented Mermaid fence inside its Markdown", () => {
   const text = "- item\n\n  ```mermaid\n  graph TD\n  ```\n\n- next\n";
   assert.deepEqual(splitDoc(text), [{ kind: "md", text }]);
+});
+
+test("openCommand opens a file with the system's default app on macOS and Linux only", () => {
+  assert.deepEqual(openCommand("macos", "/home/test/plan.md"), { command: "open", args: ["/home/test/plan.md"] });
+  assert.deepEqual(openCommand("linux", "/home/test/plan.md"), { command: "xdg-open", args: ["/home/test/plan.md"] });
+  assert.equal(openCommand("windows", "/home/test/plan.md"), null);
+  assert.equal(openCommand(undefined, "/home/test/plan.md"), null);
 });
