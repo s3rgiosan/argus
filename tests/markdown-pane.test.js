@@ -53,6 +53,12 @@ function fakeHerdr({ files = {}, store = {}, disabled } = {}) {
     panes: () => [{ pane: "p9", terminal: null, mod: "argus-markdown", tab: "t1", name: null }],
     run: (name, args) => herdr.commands.push([name, args]),
     home: () => "/home/test",
+    platform: "macos",
+    window: () => ({ platform: herdr.platform }),
+    notices: [],
+    notify: (notice) => herdr.notices.push(notice),
+    // Set to make the opener exit with this code.
+    openCode: 0,
     execs: [],
     // The input file of each mmdc run, in order.
     drawn: [],
@@ -64,6 +70,7 @@ function fakeHerdr({ files = {}, store = {}, disabled } = {}) {
         throw new Error("not found");
       }
       if (["mkdir", "/bin/sh", "rm", "find", "touch", "head", "mv"].includes(command)) return { code: 0, stdout: "", stderr: "" };
+      if (["open", "xdg-open"].includes(command)) return { code: herdr.openCode, stdout: "", stderr: herdr.openCode === 0 ? "" : "No application knows how to open the file" };
       herdr.drawn.push(args[args.indexOf("-i") + 1]);
       await herdr.hold?.();
       if (herdr.failDraw) return { code: 1, stdout: "", stderr: "Parse error" };
@@ -203,6 +210,36 @@ test("the copy button copies the raw Markdown", async () => {
   view.copy(cx);
   assert.deepEqual(cx.clipboard, ["# Plan"]);
   assert.equal(view.copied, true);
+  view.close();
+});
+
+test("the open button opens the file in the system's default app", async () => {
+  const herdr = fakeHerdr({ files: { [PLAN]: "# Plan" }, store: { "argus-markdown.files": { t1: PLAN } } });
+  const { view, cx } = await openPane(herdr);
+  view.openInApp(cx);
+  await settle();
+  assert.deepEqual(herdr.execs.filter(([command]) => command === "open"), [["open", [PLAN]]]);
+  assert.deepEqual(herdr.notices, []);
+  view.close();
+});
+
+test("the open button uses xdg-open on Linux", async () => {
+  const herdr = fakeHerdr({ files: { [PLAN]: "# Plan" }, store: { "argus-markdown.files": { t1: PLAN } } });
+  herdr.platform = "linux";
+  const { view, cx } = await openPane(herdr);
+  view.openInApp(cx);
+  await settle();
+  assert.deepEqual(herdr.execs.filter(([command]) => command === "xdg-open"), [["xdg-open", [PLAN]]]);
+  view.close();
+});
+
+test("a failed open shows an error toast", async () => {
+  const herdr = fakeHerdr({ files: { [PLAN]: "# Plan" }, store: { "argus-markdown.files": { t1: PLAN } } });
+  herdr.openCode = 1;
+  const { view, cx } = await openPane(herdr);
+  view.openInApp(cx);
+  await settle();
+  assert.deepEqual(herdr.notices, [{ title: "Could not open plan.md", body: "No application knows how to open the file", level: "error" }]);
   view.close();
 });
 

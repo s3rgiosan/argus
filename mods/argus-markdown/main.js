@@ -4,7 +4,7 @@
 
 import { View, div, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { props, shared, setShared, panes, run, readTextFile, writeTextFile, watchFolder, exec, home, theme, appHome, checking } from "herdr";
+import { props, shared, setShared, panes, run, readTextFile, writeTextFile, watchFolder, exec, home, theme, appHome, checking, notify, window } from "herdr";
 import { frame, scrollArea, markdown, iconButton } from "./ui.js";
 import { openInBrowser } from "./pane.js";
 import { iconResolver, probeIcons } from "./icons.js";
@@ -12,10 +12,12 @@ import { createModSwitch, POLL_MS, SETTLE_MS } from "./mod-switch.js";
 import { isObject } from "./values.js";
 import { zoom } from "./tab-width.js";
 import { createDiagrams } from "./diagrams.js";
-import { MOD, FILES_KEY, diagramFile, fileName, fitSize, folderOf, isDarkColor, resolveDocLink, readState, splitDoc, touchesDoc, withFile } from "./preview.js";
+import { MOD, FILES_KEY, diagramFile, fileName, fitSize, folderOf, isDarkColor, openCommand, resolveDocLink, readState, splitDoc, touchesDoc, withFile } from "./preview.js";
 
 /** How long the copy button shows its check after a copy. */
 const COPIED_MS = 1500;
+/** How long the system opener may take to hand the file to an app. */
+const OPEN_MS = 10000;
 /** How long the pane waits before it looks for `mmdc` again after finding none. */
 const RETRY_MS = 60000;
 /** The scroll area's padding and the frame's border on both sides, taken off the width a diagram may use. */
@@ -173,6 +175,31 @@ export default class MarkdownPane extends View {
     });
   }
 
+  /** The command that opens the shown file in the system's default app, or null when there is none. */
+  opener() {
+    if (this.state?.kind !== "doc" || typeof this.path !== "string") return null;
+    return openCommand(window()?.platform, this.path);
+  }
+
+  /** Opens the shown file in the app the system sets for Markdown files. A failure shows an error toast. */
+  openInApp(cx) {
+    const open = this.opener();
+    if (open === null) return;
+    const name = fileName(this.path);
+    cx.spawn(async (cx) => {
+      await cx.sleep(0);
+      let problem = null;
+      try {
+        const result = await exec(open.command, open.args, { timeout: OPEN_MS });
+        const message = result.stderr.trim().split("\n")[0];
+        if (result.code !== 0) problem = message || `${open.command} exited with code ${result.code}`;
+      } catch (e) {
+        problem = String(e?.message ?? e);
+      }
+      if (problem !== null) notify({ title: `Could not open ${name}`, body: problem, level: "error" });
+    });
+  }
+
   /** Names this pane after the file, so the pane header shows it. */
   rename(path) {
     const own = panes().find((pane) => pane.mod === MOD && pane.tab === this.tab);
@@ -258,10 +285,10 @@ export default class MarkdownPane extends View {
     else if (this.state === null) body = note("Loading…");
     else if (this.state.kind === "note") body = note(this.state.text);
     else body = this.docBody(t);
-    const copyBar = this.state?.kind === "doc" ? this.copyBar(t) : null;
+    const actionBar = this.state?.kind === "doc" ? this.actionBar(t) : null;
     return frame(t, "argus-markdown")
       .on_size_change((size, cx) => this.resized(size, cx))
-      .when(copyBar !== null, (el) => el.child(copyBar))
+      .when(actionBar !== null, (el) => el.child(actionBar))
       .child(scrollArea("argus-markdown-scroll", [body], { padding: 16 }));
   }
 
@@ -276,10 +303,22 @@ export default class MarkdownPane extends View {
     return Math.max(0, Math.floor(this.windowWidth / zoom()) - SIDE_PADDING - BORDER);
   }
 
-  copyBar(t) {
-    const icon = this.copied ? iconResolver(MOD, this.found)("check") : `mods/${MOD}/icons/copy.svg`;
-    const button = iconButton(t, "argus-markdown-copy", icon, (_e, cx) => this.copy(cx), { tooltip: this.copied ? "Copied" : "Copy Markdown" });
-    return h_flex().flex_none().h(34).px(8).justify_end().items_center().child(button);
+  /** The bar above the document: open in the default app, where the platform has an opener, and copy. */
+  actionBar(t) {
+    const icon = iconResolver(MOD, this.found);
+    const copyIcon = this.copied ? icon("check") : `mods/${MOD}/icons/copy.svg`;
+    const copy = iconButton(t, "argus-markdown-copy", copyIcon, (_e, cx) => this.copy(cx), { tooltip: this.copied ? "Copied" : "Copy Markdown" });
+    const canOpen = this.opener() !== null;
+    const open = canOpen ? iconButton(t, "argus-markdown-open", icon("square-pen"), (_e, cx) => this.openInApp(cx), { tooltip: "Open in default app" }) : null;
+    return h_flex()
+      .flex_none()
+      .h(34)
+      .px(8)
+      .gap(3)
+      .justify_end()
+      .items_center()
+      .when(open !== null, (el) => el.child(open))
+      .child(copy);
   }
 
   /** The document: one Markdown part, or Markdown parts and diagrams when `mmdc` is installed. */
