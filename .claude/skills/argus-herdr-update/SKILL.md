@@ -5,7 +5,7 @@ description: Use when Herdr or herdr-core has a new version (a "Herdr X is ready
 
 # Align Argus with a Herdr update
 
-Every Herdr release can change the mod API, the main layout and the shipped mods that Argus patches (`sheet-side`, `sheet-tabs` and `sheet-pane`) and the Herdr logic that Argus copies. Review the release against Argus, record the findings, and change code only after the person picks what to build. Follow `.claude/skills/argus-mod/SKILL.md` for every code change.
+Every Herdr release can change the mod API, the main layout and the shipped mods that Argus patches (`sheet-side`, `sheet-tabs`, `sheet-pane` and `files`) and the Herdr logic that Argus copies. Review the release against Argus, record the findings, and change code only after the person picks what to build. Follow `.claude/skills/argus-mod/SKILL.md` for every code change.
 
 ## 1. Versions
 
@@ -16,7 +16,7 @@ Every Herdr release can change the mod API, the main layout and the shipped mods
 
 ## 2. Sources
 
-- Run `node scripts/herdr-diff.mjs --from <old> > <scratchpad>/herdr-diff.md` and read the file. It prints the release notes of the range, the changed shipped files, the full diff of each file that Argus follows, and whether the patches of every Argus copy apply to the new shipped files and parse: `argus-sheet-side`, `argus-sheet-tabs` and `argus-sheet-pane`, with the space group hooks.
+- Run `node scripts/herdr-diff.mjs --from <old> > <scratchpad>/herdr-diff.md` and read the file. It prints the release notes of the range, the changed shipped files, the full diff of each file that Argus follows, and whether the patches of every Argus copy apply to the new shipped files and parse: `argus-sheet-side`, `argus-sheet-tabs`, `argus-sheet-pane` and `argus-files`, with the space group hooks.
 - The script checks the patches of the checkout it runs in. To check the hooks of an open branch, run the script in a worktree of that branch.
 - When Herdr's main layout starts to use a mod that Argus does not copy yet, every patch check can still say "applies" while the Argus layout has none of its changes. Compare the mods in the `defaults/layouts/main.json` diff with the copies in `build-layout.mjs`.
 - The release notes are also in `~/.config/herdr-app/update-notes-cache.md`.

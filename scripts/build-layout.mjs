@@ -3,7 +3,9 @@
 // button and a toolbar beside the tab bar, a panel column for the installed
 // panel mods, and Argus's copies of the mods the layout uses: the sidebar,
 // the tab row and the pane header (`argus-sheet-side`, `argus-sheet-tabs` and
-// `argus-sheet-pane`). Run it again after a Herdr update or after installing a mod.
+// `argus-sheet-pane`), and with argus-markdown installed the Files panel
+// (`argus-files`), whose Markdown files open in the preview. Run it again after
+// a Herdr update or after installing a mod.
 //
 //   node scripts/build-layout.mjs [--name Argus] [--switch]
 
@@ -20,6 +22,7 @@ import { AGENT_LIST_FILES, AgentListError, addSheetAccountHooks } from "./agent-
 import { STYLE_FILES, StyleError, addStyleMarks, addStyleMenu, withMarksLabel } from "./space-style.mjs";
 import { SERVER_DOT_FILES, ServerDotError, addServerDots } from "./space-servers.mjs";
 import { SHEET_PANE, SHEET_SIDE, SHEET_TABS, SHIPPED_SHEET_PANE, SHIPPED_SHEET_SIDE, SHIPPED_SHEET_TABS, SKIPPED_FILES, SheetCopyError, copyManifest, ownsCopy, renameCopy, useCopy } from "./sheet-copies.mjs";
+import { FILES, FILES_MARKDOWN_FILES, FilesMarkdownError, SHIPPED_FILES, addMarkdownOpen } from "./files-markdown.mjs";
 import { TAB_ROW_FILES, TAB_WIDTH_FILES, TabRowError, TabWidthError, addTabAccountHooks, addTabWidthHook } from "./tab-row.mjs";
 import { buildLayout, withTabRoom, linkHandlersFor, panelsFromManifests, planLayoutFile, planStateFile, ArgusBlocksError, LAYOUT_NAME, LEGACY_NAME } from "./layout-build.mjs";
 
@@ -373,6 +376,7 @@ const devServers = existsSync(join(modsDir, "argus-dev-servers", "main.js"));
 const serverDots = { apply: { "spaces.js": addServerDots }, files: SERVER_DOT_FILES, errors: [ServerDotError], warning: "the space rows show no dev server dots" };
 // The tab row copy shares its width with the toolbar; without this step the toolbar keeps its labels.
 const tabWidth = { apply: { "main.js": addTabWidthHook }, files: TAB_WIDTH_FILES, errors: [TabWidthError], warning: "the toolbar keeps its labels and does not hide buttons" };
+const markdown = existsSync(join(modsDir, "argus-markdown", "main.js"));
 const copies = [
   // The mods of Herdr's main layout. Each is a whole-mod copy.
   {
@@ -436,6 +440,26 @@ const copies = [
       return applied.includes(folderSwitch) ? withFolderOption(used) : used;
     },
   },
+  // Herdr's Files panel, with argus-markdown installed: a Markdown file opens in the preview.
+  // The layout uses the copy only when the hook applied, so a copy without it never hides Herdr's updates.
+  ...(markdown
+    ? [
+        {
+          spec: {
+            shipped: SHIPPED_FILES,
+            copy: FILES,
+            what: "Files panel",
+            all: true,
+            patch: {},
+            manifest: (shipped) => copyManifest(shipped, "Files"),
+            owns: ownsCopy,
+            errors: [FilesMarkdownError, SheetCopyError],
+            extends: [{ apply: { "main.js": addMarkdownOpen }, files: FILES_MARKDOWN_FILES, errors: [FilesMarkdownError], warning: "the layout uses Herdr's Files panel" }],
+          },
+          use: (out, applied) => (applied.length > 0 ? useCopy(out, SHIPPED_FILES, FILES) : out),
+        },
+      ]
+    : []),
 ];
 for (const { spec, use } of copies) {
   const result = writeCopy(spec);
@@ -459,9 +483,10 @@ writeAtomic(join(layouts, `${name}.svg`), readFileSync(join(repoRoot, "layouts",
 writeAtomic(target, JSON.stringify({ ...layout, preview, generated_by: MARKER }, null, 2) + "\n");
 console.log(`${name}: ${panels.length} panel(s): ${panels.map((p) => p.label).join(", ") || "none"}`);
 
-// Argus's copies of Herdr's older sidebar, agents list, tab row and pane header are no longer used.
+// Argus's copies of Herdr's older sidebar, agents list, tab row and pane header are no longer used,
+// and the Files panel copy is not used without argus-markdown, whose preview it opens.
 // A folder goes only when it is a real folder whose mod.json carries this script's marker.
-for (const legacy of ["argus-spaces", "argus-agent-list", "argus-tabs", "argus-pane"]) {
+for (const legacy of ["argus-spaces", "argus-agent-list", "argus-tabs", "argus-pane", ...(markdown ? [] : [FILES])]) {
   const folder = join(modsDir, legacy);
   try {
     if (!lstatSync(folder).isDirectory() || !ownsCopy(readJson(join(folder, "mod.json")))) continue;
