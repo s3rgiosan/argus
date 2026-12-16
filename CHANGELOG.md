@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.27.0] - 2026-12-16
+
 ### Added
 
 - The Markdown preview has an open button beside the copy button. It opens the shown file in the app that the system sets for Markdown files, with `open` on macOS and `xdg-open` on Linux, and shows an error toast when that fails.
@@ -630,7 +632,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `scripts/install.sh` copies the mods into Herdr's mods folder.
 - `lib/ui.js` holds shared building blocks in the sizes of Herdr's own panels, and `argus-claude-usage` uses Lucide icons.
 
-[Unreleased]: https://github.com/s3rgiosan/argus/compare/1.26.0...HEAD
+[Unreleased]: https://github.com/s3rgiosan/argus/compare/1.27.0...HEAD
+[1.27.0]: https://github.com/s3rgiosan/argus/compare/1.26.0...1.27.0
 [1.26.0]: https://github.com/s3rgiosan/argus/compare/1.25.1...1.26.0
 [1.25.1]: https://github.com/s3rgiosan/argus/compare/1.25.0...1.25.1
 [1.25.0]: https://github.com/s3rgiosan/argus/compare/1.24.1...1.25.0
