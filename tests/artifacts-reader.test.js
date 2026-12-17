@@ -214,6 +214,18 @@ test("an agent that ends keeps its files as an ended session; a new session in t
   assert.equal(third.sessions[`${ACCOUNT}|s-1`], undefined);
 });
 
+test("a pid that no read sees is forgotten, so a new process with that pid is looked up again", async () => {
+  const io = fakeIO();
+  const reader = createReader(io);
+  const terminals = io.terminals;
+  const first = await reader.read(normalizeBoard(null), OPTIONS);
+  io.terminals = () => [];
+  const second = await reader.read(first, { ...OPTIONS, now: OPTIONS.now + 5000 });
+  io.terminals = terminals;
+  await reader.read(second, { ...OPTIONS, now: OPTIONS.now + 10_000 });
+  assert.equal(count(io, "ps", "eww"), 2);
+});
+
 test("a ps that fails leaves the agent out without a note, and a later read tries again", async () => {
   const io = fakeIO();
   io.psFails = true;

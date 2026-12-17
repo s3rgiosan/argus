@@ -36,7 +36,9 @@ import {
   normalizeSettings,
   positionOf,
   pruneReviews,
+  recordFeedback,
   sendTarget,
+  withdrawFeedback,
 } from "./artifacts.js";
 import { boardChanged, createReader } from "./reader.js";
 import { holdsLock, lockNeedsRenewal, releasedLock, takeLock } from "./sync.js";
@@ -125,6 +127,8 @@ export default class Artifacts extends View {
     this.draftPath = null;
     this.sending = false;
     this.sendError = null;
+    // {path, text}: a send that waits for the terminal's unfinished line.
+    this.sendNote = null;
     this.copied = false;
     this.copyTimer = null;
     if (this.view === "artifact") {
@@ -494,6 +498,7 @@ export default class Artifacts extends View {
       .bg(t.background)
       .when(target !== null, (el) => el.child(textBox(t, "feedback", this.feedback, this.focused === "feedback")))
       .child(hint(t, where))
+      .when(this.sendNote?.path === row.path, (el) => el.child(hint(t, this.sendNote.text)))
       .when(this.sendError !== null, (el) => el.child(errorLine(t, this.sendError).px(0)))
       .child(
         h_flex()
@@ -534,20 +539,48 @@ export default class Artifacts extends View {
     cx.notify();
     cx.spawn(async (cx) => {
       await cx.sleep(0);
+      const call = hc(["send", target.terminal, feedbackMessage(path, text)]);
       let problem = null;
+      let waiting = false;
       try {
-        const reply = await withTimeout(hc(["send", target.terminal, feedbackMessage(path, text)]), (ms) => cx.sleep(ms), SEND_MS);
-        if (reply.code !== 0) problem = (reply.stderr || reply.stdout).trim() || "hc send failed.";
+        problem = sendProblem(await withTimeout(call, (ms) => cx.sleep(ms), SEND_MS));
       } catch (error) {
-        problem = isTimeout(error) ? "The agent did not take the message in time. Check its terminal for an unfinished line." : (error?.message ?? String(error));
+        // `hc send` waits while the terminal holds an unfinished line, and types the text after it.
+        if (isTimeout(error)) waiting = true;
+        else problem = error?.message ?? String(error);
       }
       this.sending = false;
       if (problem !== null) {
         this.sendError = `Could not send the feedback: ${problem}`;
-      } else {
-        setShared(REVIEWS_KEY, { ...readReviews(), [path]: { crc: row.crc, at: Date.now(), kind: "feedback" } });
-        this.drafts.delete(path);
-        if (this.draftPath === path) this.feedback.set_value("");
+        cx.notify();
+        return;
+      }
+      // The send counts as done while it waits, so the box is empty and a second click cannot send the text again.
+      const at = Date.now();
+      setShared(REVIEWS_KEY, recordFeedback(readReviews(), path, row.crc, at));
+      this.drafts.delete(path);
+      if (this.draftPath === path) this.feedback.set_value("");
+      if (waiting) this.sendNote = { path, text: "The agent's terminal has an unfinished line. The feedback goes to the agent when that line is sent or cleared." };
+      cx.notify();
+      if (!waiting) return;
+
+      let late = null;
+      try {
+        late = sendProblem(await call);
+      } catch (error) {
+        late = error?.message ?? String(error);
+      }
+      if (this.sendNote?.path === path) this.sendNote = null;
+      if (late !== null) {
+        // The text did not go: take back the record and give the text back to the box.
+        const reviews = withdrawFeedback(readReviews(), path, at);
+        if (reviews !== null) setShared(REVIEWS_KEY, reviews);
+        if (this.draftPath === path && this.feedback.value().trim() === "") {
+          this.feedback.set_value(text);
+          this.sendError = `Could not send the feedback: ${late}`;
+        } else if (!this.drafts.has(path)) {
+          this.drafts.set(path, text);
+        }
       }
       cx.notify();
     });
@@ -645,6 +678,11 @@ function statusLine(t, row, now) {
     .pb(10)
     .child(chip(t, "status", label, t[color] ?? t.muted))
     .child(div().min_w(0).text_size(12).text_color(t.dim).whitespace_normal().child(parts.join(" · ")));
+}
+
+/** The error of an `hc send` reply, or null when it worked. */
+function sendProblem(reply) {
+  return reply.code === 0 ? null : (reply.stderr || reply.stdout).trim() || "hc send failed.";
 }
 
 /** The text of an empty panel. */

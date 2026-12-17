@@ -28,6 +28,7 @@ import {
   positionOf,
   projectDir,
   pruneReviews,
+  recordFeedback,
   reviewStatus,
   sendTarget,
   sessionForPid,
@@ -35,6 +36,7 @@ import {
   transcriptPath,
   writesArgs,
   subagentsDir,
+  withdrawFeedback,
 } from "../mods/argus-artifacts/artifacts.js";
 
 const HOME = "/home/test";
@@ -331,4 +333,15 @@ test("settings, scope and selection normalize", () => {
 test("read intervals", () => {
   assert.equal(READ_MS, 5000);
   assert.ok(STAT_MS > READ_MS);
+});
+
+test("recordFeedback marks a file as sent; withdrawFeedback takes back only that record", () => {
+  const reviews = { "/home/test/a.md": { crc: "1 1", at: 5, kind: "reviewed" } };
+  const sent = recordFeedback(reviews, "/home/test/b.md", "2 2", 10);
+  assert.deepEqual(sent, { ...reviews, "/home/test/b.md": { crc: "2 2", at: 10, kind: "feedback" } });
+  assert.deepEqual(reviews, { "/home/test/a.md": { crc: "1 1", at: 5, kind: "reviewed" } });
+  assert.deepEqual(withdrawFeedback(sent, "/home/test/b.md", 10), reviews);
+  // A later review of the file stays.
+  assert.equal(withdrawFeedback(recordFeedback(sent, "/home/test/b.md", "2 2", 20), "/home/test/b.md", 10), null);
+  assert.equal(withdrawFeedback(reviews, "/home/test/b.md", 10), null);
 });

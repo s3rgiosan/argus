@@ -2,7 +2,7 @@
 // files their transcripts say they wrote, and a checksum of each file. Herdr's functions
 // come in through `io`, so Node can test the flow.
 
-import { configDirOf } from "./agent-accounts.js";
+import { accountFolderOf } from "./agent-accounts.js";
 import { tildePath } from "./paths.js";
 import {
   SIZE_SCRIPT,
@@ -51,8 +51,10 @@ const STAT_CHUNK = 200;
  * @param {ReaderIO} io
  */
 export function createReader(io) {
-  /** pid -> account folder */
+  /** pid -> account folder, for the pids that the last read looked up */
   const accounts = new Map();
+  /** The pids that the current read looked up. */
+  let looked = new Set();
   /** session key -> transcript path */
   const transcripts = new Map();
   /** session key -> the transcript size at its last grep, once the caller kept that read */
@@ -64,11 +66,10 @@ export function createReader(io) {
   let pending = { sizes: new Map(), statAt: null };
 
   async function accountOf(pid) {
+    looked.add(pid);
     if (accounts.has(pid)) return accounts.get(pid);
-    const reply = await io.exec("ps", ["eww", "-o", "command=", "-p", String(pid)], { timeout: PS_MS });
-    if (reply.code !== 0) return null;
-    const folder = configDirOf(reply.stdout, io.home());
-    accounts.set(pid, folder);
+    const folder = await accountFolderOf(io.exec, pid, io.home(), PS_MS);
+    if (folder !== null) accounts.set(pid, folder);
     return folder;
   }
 
@@ -148,6 +149,7 @@ export function createReader(io) {
     const notes = [];
     const home = io.home();
     pending = { sizes: new Map(), statAt: null };
+    looked = new Set();
     const info = new Map((io.agents() ?? []).map((agent) => [agent.address, agent]));
     const running = claudeTerminals(io.terminals());
 
@@ -290,6 +292,10 @@ export function createReader(io) {
       if (failed) notes.push("Could not check some written files.");
       else pending.statAt = now;
     }
+
+    // A pid that this read did not look up belongs to a process that ended. The system can give
+    // that pid to a new process, so the next lookup runs ps again.
+    for (const pid of accounts.keys()) if (!looked.has(pid)) accounts.delete(pid);
 
     return mergeBoard(prev, { live: { ...kept, ...live }, stats, notes, now, keepMs });
   }

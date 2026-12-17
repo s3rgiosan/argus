@@ -385,6 +385,34 @@ export function pruneReviews(reviews, before, listed) {
 }
 
 /**
+ * The reviews with the file at `path` marked as feedback sent at `at`.
+ * @param {Record<string, Review>} reviews
+ * @param {string} path
+ * @param {string} crc the file's checksum when the feedback was sent
+ * @param {number} at
+ * @returns {Record<string, Review>}
+ */
+export function recordFeedback(reviews, path, crc, at) {
+  return { ...reviews, [path]: { crc, at, kind: "feedback" } };
+}
+
+/**
+ * The reviews without the feedback record that `recordFeedback` made at `at`, for a send that
+ * failed after the pane recorded it. Null when that record is no longer there, for example
+ * after a later review of the file.
+ * @param {Record<string, Review>} reviews
+ * @param {string} path
+ * @param {number} at
+ * @returns {Record<string, Review> | null}
+ */
+export function withdrawFeedback(reviews, path, at) {
+  const review = reviews[path];
+  if (review?.kind !== "feedback" || review.at !== at) return null;
+  const { [path]: _dropped, ...rest } = reviews;
+  return rest;
+}
+
+/**
  * Where a file stands: never reviewed (`new`), written again since its review (`changed`),
  * waiting for its agent after feedback (`feedback`), or `reviewed`.
  * @param {{crc: string}} file
