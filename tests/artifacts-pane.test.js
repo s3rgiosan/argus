@@ -135,7 +135,7 @@ test("Send to agent pastes the feedback into the agent's terminal and records it
   view.feedback.text = "Split step 2 in two.";
   view.send(cx);
   await settle();
-  assert.deepEqual(herdr.hcCalls, [["send", "t1", `Review of ${PLAN}:\n\nSplit step 2 in two.`]]);
+  assert.deepEqual(herdr.hcCalls, [["send", "t1", `\nReview of ${PLAN}:\n\nSplit step 2 in two.`]]);
   const review = herdr.store["argus-artifacts.reviews"][PLAN];
   assert.equal(review.kind, "feedback");
   assert.equal(review.crc, "11 5");
@@ -152,7 +152,7 @@ test("Send to agent sends the draft for the file it was written on, after the se
   herdr.store["argus-artifacts.selected"] = { path: "/home/test/repo/other.md" };
   view.send(cx);
   await settle();
-  assert.deepEqual(herdr.hcCalls, [["send", "t1", `Review of ${PLAN}:\n\nSplit step 2 in two.`]]);
+  assert.deepEqual(herdr.hcCalls, [["send", "t1", `\nReview of ${PLAN}:\n\nSplit step 2 in two.`]]);
   assert.equal(herdr.store["argus-artifacts.reviews"][PLAN].kind, "feedback");
   view.close();
 });

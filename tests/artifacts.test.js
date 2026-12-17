@@ -302,8 +302,8 @@ test("cleanTitle drops Claude Code's status mark", () => {
   assert.equal(cleanTitle(null), "");
 });
 
-test("feedbackMessage names the file and keeps the notes", () => {
-  assert.equal(feedbackMessage("/home/test/repo/plan.md", "  Fix step 2.\nAdd tests.  "), "Review of /home/test/repo/plan.md:\n\nFix step 2.\nAdd tests.");
+test("feedbackMessage names the file and keeps the notes, on a line of its own", () => {
+  assert.equal(feedbackMessage("/home/test/repo/plan.md", "  Fix step 2.\nAdd tests.  "), "\nReview of /home/test/repo/plan.md:\n\nFix step 2.\nAdd tests.");
 });
 
 test("codeBlock fences text with a fence longer than any inside it", () => {

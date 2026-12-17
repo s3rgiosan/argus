@@ -560,7 +560,7 @@ export default class Artifacts extends View {
       setShared(REVIEWS_KEY, recordFeedback(readReviews(), path, row.crc, at));
       this.drafts.delete(path);
       if (this.draftPath === path) this.feedback.set_value("");
-      if (waiting) this.sendNote = { path, text: "The agent's terminal has an unfinished line. The feedback goes to the agent when that line is sent or cleared." };
+      if (waiting) this.sendNote = { path, text: "The agent's terminal has an unfinished line. The feedback goes in when that line is sent or cleared, or about a minute after the last key, on a line below that text." };
       cx.notify();
       if (!waiting) return;
 

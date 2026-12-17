@@ -20,7 +20,8 @@ The files that Claude Code agents write, ready to review in Herdr. The panel lis
   - A file over 1 MiB, or one that is not text, shows a note and the open button.
   - The pane reads the file again when the panel sees its checksum change.
 - Review bar at the bottom of the pane:
-  - Feedback box and Send to agent: pastes `Review of <path>:` and your text into the terminal of the agent that wrote the file, with `hc send`, and presses Enter. ⌘Return in the box sends too. The file then moves to Feedback sent. When the agent writes it again, it moves back to To review with a "Changed" chip.
+  - Feedback box and Send to agent: pastes `Review of <path>:` and your text, on a new line, into the terminal of the agent that wrote the file, with `hc send`, and presses Enter. ⌘Return in the box sends too. The file then moves to Feedback sent. When the agent writes it again, it moves back to To review with a "Changed" chip.
+  - When the agent's terminal has a line that you typed and did not send, the feedback waits until you send or clear that line, for at most about a minute after your last key. Then it goes in on a line below your text, and the agent gets both.
   - A send that fails, for example while the agent asks for a permission, shows why and keeps your text. Text you typed and did not send stays with its file while the pane is open.
   - When the agent has ended, the box and the button are gone and a line says so.
   - Mark reviewed records the file's checksum. Mark not reviewed takes the review back.

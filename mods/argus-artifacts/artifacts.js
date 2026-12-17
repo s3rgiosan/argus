@@ -514,9 +514,13 @@ export function sendTarget(board, key, liveTerminals) {
   return { terminal: session.terminal, label: agentLabel(session.agent) };
 }
 
-/** The prompt that carries a person's feedback on a file to its agent. */
+/**
+ * The prompt that carries a person's feedback on a file to its agent. It starts with a line
+ * break: `hc send` pastes it after any text that the person typed in the terminal and did not
+ * send, so that text stays on a line of its own.
+ */
 export function feedbackMessage(path, text) {
-  return `Review of ${path}:\n\n${String(text).trim()}`;
+  return `\nReview of ${path}:\n\n${String(text).trim()}`;
 }
 
 /** Text as a fenced code block, with a fence longer than any run of backticks in it. */
