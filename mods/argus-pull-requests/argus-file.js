@@ -338,6 +338,7 @@ export function sharedFolderPairs(template) {
 /** The Argus mods that `mods.disabled` can turn off. */
 export const SWITCHABLE_MODS = [
   "argus-agents",
+  "argus-artifacts",
   "argus-claude-usage",
   "argus-dev-servers",
   "argus-issues",

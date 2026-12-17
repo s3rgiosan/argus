@@ -1,0 +1,269 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createReader, boardChanged } from "../mods/argus-artifacts/reader.js";
+import { SIZE_SCRIPT, STAT_MS, STAT_SCRIPT, normalizeBoard } from "../mods/argus-artifacts/artifacts.js";
+
+const HOME = "/home/test";
+const ACCOUNT = `${HOME}/.claude-work`;
+const REPO = `${HOME}/repo`;
+const TRANSCRIPT = `${ACCOUNT}/projects/-home-test-repo/s-1.jsonl`;
+const write = (type, path) => `"toolUseResult":{"type":"${type}","filePath":"${path}"`;
+
+/** A made-up computer: one Claude Code agent in t1, run from the `.claude-work` account. */
+function fakeIO() {
+  const io = {
+    pid: 101,
+    sessionPid: 101,
+    sessionId: "s-1",
+    size: 100,
+    grepOut: `${write("create", `${REPO}/plan.md`)}\n`,
+    tree: "  1 0\n100 1\n101 100\n",
+    projects: { "-home-test-repo": ["s-1.jsonl"] },
+    files: { [`${REPO}/plan.md`]: "ok\t1700000000\t11 5" },
+    psFails: false,
+    // The CLAUDE_CONFIG_DIR that `ps eww` shows for a pid; a pid not listed shows ACCOUNT.
+    // null shows none, which means the default ~/.claude.
+    envOf: {},
+    // The account whose sessions folder holds the session file.
+    sessionAccount: ACCOUNT,
+    // Folders that fail to list for the next read only.
+    failOnce: new Set(),
+    readdirs: [],
+    // The session folders that hold a subagents folder.
+    subagents: new Set(),
+    calls: [],
+    grepArgs: [],
+    home: () => HOME,
+    terminals: () => [{ address: "t1", state: "live", program: { key: "claude" }, foreground: { pid: io.pid } }],
+    agents: () => [{ address: "t1", space: "s1", space_name: "Example space", tab_name: "Example tab", title: "✳ Example title" }],
+    readdir: async (path) => {
+      io.readdirs.push(path);
+      if (io.failOnce.delete(path)) throw new Error("EIO");
+      if (path === `${io.sessionAccount}/sessions`) return [`${io.sessionPid}.json`, "notes.txt"];
+      if (path.endsWith("/sessions")) return [];
+      if (path === `${ACCOUNT}/projects`) return Object.keys(io.projects);
+      const dir = path.slice(`${ACCOUNT}/projects/`.length);
+      if (path.startsWith(`${ACCOUNT}/projects/`) && io.projects[dir]) return io.projects[dir];
+      if (path.endsWith("/subagents") && io.subagents.has(path)) return ["agent-a1.jsonl"];
+      throw new Error("ENOENT");
+    },
+    readTextFile: async (path) => (path === `${io.sessionAccount}/sessions/${io.sessionPid}.json` ? JSON.stringify({ pid: io.sessionPid, sessionId: io.sessionId, cwd: REPO }) : null),
+    exec: async (command, args) => {
+      io.calls.push([command, args[0] === "-c" ? args[1] : args[0]]);
+      if (command === "ps" && args[0] === "eww") {
+        if (io.psFails) return { code: 1, stdout: "", stderr: "no such process" };
+        const pid = Number(args.at(-1));
+        const account = Object.hasOwn(io.envOf, pid) ? io.envOf[pid] : ACCOUNT;
+        return { code: 0, stdout: account === null ? "sh TERM=xterm\n" : `claude CLAUDE_CONFIG_DIR=${account} TERM=xterm\n`, stderr: "" };
+      }
+      if (command === "ps") return { code: 0, stdout: io.tree, stderr: "" };
+      if (command === "grep") {
+        io.grepArgs.push(args);
+        // grep -s exits 2 for a folder that does not exist, as on macOS and Linux.
+        const missing = args.slice(3).some((path) => path.endsWith("/subagents") && !io.subagents.has(path));
+        if (missing) return { code: 2, stdout: io.grepOut, stderr: "" };
+        return { code: io.grepOut === "" ? 1 : 0, stdout: io.grepOut, stderr: "" };
+      }
+      if (command === "/bin/sh" && args[1] === SIZE_SCRIPT) return { code: 0, stdout: args.slice(3).map(() => `${io.size}\n`).join(""), stderr: "" };
+      if (command === "/bin/sh" && args[1] === STAT_SCRIPT) return { code: 0, stdout: args.slice(3).map((path) => `${io.files[path] ?? "missing"}\n`).join(""), stderr: "" };
+      throw new Error(`unexpected ${command}`);
+    },
+  };
+  return io;
+}
+
+const count = (io, command, what) => io.calls.filter(([c, a]) => c === command && (what === undefined || a === what)).length;
+const OPTIONS = { now: 1_000_000, keepMs: 7 * 86_400_000 };
+
+test("a read finds the agent's session, the files it wrote and their checksums", async () => {
+  const io = fakeIO();
+  const reader = createReader(io);
+  const board = await reader.read(normalizeBoard(null), OPTIONS);
+  const session = board.sessions[`${ACCOUNT}|s-1`];
+  assert.equal(session.transcript, TRANSCRIPT);
+  assert.equal(session.terminal, "t1");
+  assert.equal(session.live, true);
+  assert.deepEqual(session.agent, { space: "s1", spaceName: "Example space", tabName: "Example tab", title: "Example title" });
+  assert.deepEqual(session.files, [{ path: `${REPO}/plan.md`, created: true }]);
+  assert.deepEqual(board.files[`${REPO}/plan.md`], { exists: true, mtime: 1_700_000_000_000, crc: "11 5", size: 5 });
+  assert.deepEqual(board.notes, []);
+});
+
+test("a transcript that did not grow is not read again, and ps runs once per pid", async () => {
+  const io = fakeIO();
+  const reader = createReader(io);
+  const first = await reader.read(normalizeBoard(null), OPTIONS);
+  reader.commit();
+  const second = await reader.read(first, { ...OPTIONS, now: OPTIONS.now + 5000 });
+  assert.equal(count(io, "grep"), 1);
+  assert.equal(count(io, "ps", "eww"), 1);
+  // No transcript grew and the stat interval has not passed: no stat run.
+  assert.equal(count(io, "/bin/sh", STAT_SCRIPT), 1);
+  assert.equal(boardChanged(first, second), false);
+
+  io.size = 200;
+  io.grepOut += `${write("create", `${REPO}/report.html`)}\n`;
+  io.files[`${REPO}/report.html`] = "ok\t1700000100\t22 7";
+  const third = await reader.read(second, { ...OPTIONS, now: OPTIONS.now + 10_000 });
+  assert.equal(count(io, "grep"), 2);
+  assert.deepEqual(third.sessions[`${ACCOUNT}|s-1`].files.map((file) => file.path), [`${REPO}/plan.md`, `${REPO}/report.html`]);
+  assert.equal(third.files[`${REPO}/report.html`].crc, "22 7");
+  assert.equal(boardChanged(second, third), true);
+});
+
+test("the stats run again after STAT_MS even when no transcript grew", async () => {
+  const io = fakeIO();
+  const reader = createReader(io);
+  const first = await reader.read(normalizeBoard(null), OPTIONS);
+  io.files[`${REPO}/plan.md`] = "ok\t1700000200\t33 9";
+  const later = await reader.read(first, { ...OPTIONS, now: OPTIONS.now + STAT_MS });
+  assert.equal(later.files[`${REPO}/plan.md`].crc, "33 9");
+});
+
+test("a wrapper in the foreground finds the session of the Claude Code process under it", async () => {
+  const io = fakeIO();
+  io.pid = 100;
+  const board = await createReader(io).read(normalizeBoard(null), OPTIONS);
+  assert.ok(board.sessions[`${ACCOUNT}|s-1`]);
+  assert.equal(count(io, "ps", "-A"), 1);
+});
+
+test("a transcript in a shortened folder is found by its file name", async () => {
+  const io = fakeIO();
+  io.projects = { "-home-test-re-1a2b": ["s-1.jsonl"] };
+  const board = await createReader(io).read(normalizeBoard(null), OPTIONS);
+  assert.equal(board.sessions[`${ACCOUNT}|s-1`].transcript, `${ACCOUNT}/projects/-home-test-re-1a2b/s-1.jsonl`);
+});
+
+test("a project folder without the transcript yet is not a reason to scan every folder", async () => {
+  const io = fakeIO();
+  io.projects = { "-home-test-repo": [], "-home-test-other": ["s-9.jsonl"] };
+  const reader = createReader(io);
+  await reader.read(normalizeBoard(null), OPTIONS);
+  await reader.read(normalizeBoard(null), { ...OPTIONS, now: OPTIONS.now + 5000 });
+  assert.equal(io.readdirs.filter((path) => path === `${ACCOUNT}/projects`).length, 0);
+});
+
+test("a missing project folder is looked for in every folder at most once a minute", async () => {
+  const io = fakeIO();
+  io.projects = {};
+  const reader = createReader(io);
+  const scans = () => io.readdirs.filter((path) => path === `${ACCOUNT}/projects`).length;
+  await reader.read(normalizeBoard(null), OPTIONS);
+  await reader.read(normalizeBoard(null), { ...OPTIONS, now: OPTIONS.now + 5000 });
+  assert.equal(scans(), 1);
+  await reader.read(normalizeBoard(null), { ...OPTIONS, now: OPTIONS.now + 61_000 });
+  assert.equal(scans(), 2);
+});
+
+test("a wrapper that sets the account only for its child finds the child's account", async () => {
+  const io = fakeIO();
+  io.pid = 100;
+  io.envOf = { 100: null };
+  const board = await createReader(io).read(normalizeBoard(null), OPTIONS);
+  assert.ok(board.sessions[`${ACCOUNT}|s-1`]);
+});
+
+test("a live agent that one read cannot resolve stays live with its files", async () => {
+  const io = fakeIO();
+  const reader = createReader(io);
+  const first = await reader.read(normalizeBoard(null), OPTIONS);
+  io.failOnce.add(`${ACCOUNT}/sessions`);
+  const second = await reader.read(first, { ...OPTIONS, now: OPTIONS.now + 5000 });
+  assert.equal(second.sessions[`${ACCOUNT}|s-1`].live, true);
+  assert.deepEqual(second.sessions[`${ACCOUNT}|s-1`].files, first.sessions[`${ACCOUNT}|s-1`].files);
+  assert.equal(second.sessions[`${ACCOUNT}|s-1`].terminal, "t1");
+});
+
+test("a read that is not committed greps again next time", async () => {
+  const io = fakeIO();
+  const reader = createReader(io);
+  const first = await reader.read(normalizeBoard(null), OPTIONS);
+  // The caller threw the result away: no commit.
+  await reader.read(first, OPTIONS);
+  assert.equal(count(io, "grep"), 2);
+  reader.commit();
+  await reader.read(first, OPTIONS);
+  assert.equal(count(io, "grep"), 2);
+});
+
+test("a session with no transcript yet is left out until it has one", async () => {
+  const io = fakeIO();
+  io.projects = {};
+  const reader = createReader(io);
+  const board = await reader.read(normalizeBoard(null), OPTIONS);
+  assert.deepEqual(board.sessions, {});
+  io.projects = { "-home-test-repo": ["s-1.jsonl"] };
+  const later = await reader.read(board, OPTIONS);
+  assert.ok(later.sessions[`${ACCOUNT}|s-1`]);
+});
+
+test("an agent that ends keeps its files as an ended session; a new session in the same terminal is added", async () => {
+  const io = fakeIO();
+  const reader = createReader(io);
+  const first = await reader.read(normalizeBoard(null), OPTIONS);
+  // /clear starts a new session in the same process.
+  io.sessionId = "s-2";
+  io.projects["-home-test-repo"].push("s-2.jsonl");
+  const second = await reader.read(first, { ...OPTIONS, now: OPTIONS.now + 5000 });
+  assert.equal(second.sessions[`${ACCOUNT}|s-1`].live, false);
+  assert.equal(second.sessions[`${ACCOUNT}|s-1`].lastSeen, OPTIONS.now + 5000);
+  assert.equal(second.sessions[`${ACCOUNT}|s-2`].live, true);
+  // Past the keep time, the ended session goes.
+  const third = await reader.read(second, { ...OPTIONS, now: OPTIONS.now + 5000 + OPTIONS.keepMs + 1 });
+  assert.equal(third.sessions[`${ACCOUNT}|s-1`], undefined);
+});
+
+test("a ps that fails leaves the agent out without a note, and a later read tries again", async () => {
+  const io = fakeIO();
+  io.psFails = true;
+  const reader = createReader(io);
+  const board = await reader.read(normalizeBoard(null), OPTIONS);
+  assert.deepEqual(board.sessions, {});
+  io.psFails = false;
+  const later = await reader.read(board, OPTIONS);
+  assert.ok(later.sessions[`${ACCOUNT}|s-1`]);
+});
+
+test("a session with no writes and no subagents folder has no files and no note", async () => {
+  const io = fakeIO();
+  io.grepOut = "";
+  const reader = createReader(io);
+  const board = await reader.read(normalizeBoard(null), OPTIONS);
+  assert.deepEqual(board.notes, []);
+  assert.deepEqual(board.sessions[`${ACCOUNT}|s-1`].files, []);
+  assert.deepEqual(io.grepArgs[0].slice(2), [TRANSCRIPT]);
+  // The size is kept once committed, so the next read does not grep again.
+  reader.commit();
+  await reader.read(board, OPTIONS);
+  assert.equal(count(io, "grep"), 1);
+});
+
+test("a session with a subagents folder greps it too", async () => {
+  const io = fakeIO();
+  io.subagents.add(`${ACCOUNT}/projects/-home-test-repo/s-1/subagents`);
+  await createReader(io).read(normalizeBoard(null), OPTIONS);
+  assert.deepEqual(io.grepArgs[0].slice(2), [TRANSCRIPT, `${ACCOUNT}/projects/-home-test-repo/s-1/subagents`]);
+});
+
+test("a failed grep leaves a note and keeps the files it had", async () => {
+  const io = fakeIO();
+  const reader = createReader(io);
+  const first = await reader.read(normalizeBoard(null), OPTIONS);
+  io.size = 300;
+  const exec = io.exec;
+  io.exec = async (command, args, options) => (command === "grep" ? { code: 2, stdout: "", stderr: "denied" } : exec(command, args, options));
+  const second = await reader.read(first, OPTIONS);
+  assert.deepEqual(second.notes, ["Could not read an agent transcript."]);
+  assert.deepEqual(second.sessions[`${ACCOUNT}|s-1`].files, first.sessions[`${ACCOUNT}|s-1`].files);
+});
+
+test("boardChanged ignores when a live session was last seen", () => {
+  const board = normalizeBoard({
+    sessions: { a: { account: ACCOUNT, sessionId: "a", cwd: REPO, transcript: TRANSCRIPT, terminal: "t1", live: true, agent: null, lastSeen: 1, files: [] } },
+  });
+  const later = normalizeBoard({ ...board, sessions: { a: { ...board.sessions.a, lastSeen: 2 } } });
+  assert.equal(boardChanged(board, later), false);
+  const ended = normalizeBoard({ ...board, sessions: { a: { ...board.sessions.a, live: false } } });
+  assert.equal(boardChanged(board, ended), true);
+});

@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- A new mod, `argus-artifacts`, lists the files that Claude Code agents write, for review in Herdr. Its Artifacts panel reads the transcripts of the live agents on this computer and lists each document that a Write call created or wrote over, in To review, Feedback sent and a folded Reviewed section, for the focused space or all spaces. A click shows the file in a pane: Markdown rendered, an SVG drawn, HTML with an Open in browser button and its source, other text as code. The pane marks a file reviewed, or sends your feedback to the agent that wrote it with `hc send`. A file written again after its review goes back to To review with a Changed chip. Settings add every written file, not only documents, and set how long the files of an ended agent stay.
+
+### Changed
+
+- The file helpers of the Markdown preview (`openCommand`, `readState`, `svgSize`, `fitSize`) moved to `lib/file-view.js`, where `openCommand` can now open a file as text, and the time limit of the dev servers block moved to `lib/timeout.js`, so the Artifacts pane uses them too. Nothing changes for the person.
+
 ## [1.27.0] - 2026-12-16
 
 ### Added

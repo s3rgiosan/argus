@@ -91,6 +91,7 @@ function clock(date) {
 /** The title and the one-line description of each mod that can be turned off. */
 const MOD_INFO = {
   "argus-agents": { title: "Overview", about: "The board of agents that need you." },
+  "argus-artifacts": { title: "Artifacts", about: "The files that Claude Code agents write, to read, review and answer." },
   "argus-claude-usage": { title: "Claude usage", about: "Plan limits of every Claude Code account." },
   "argus-dev-servers": { title: "Dev servers", about: "The dev server rows at the bottom of the sidebar." },
   "argus-issues": { title: "Issues", about: "GitHub and GitLab issues." },
