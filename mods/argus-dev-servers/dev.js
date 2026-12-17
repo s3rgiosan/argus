@@ -4,6 +4,8 @@
 
 import { isObject } from "./values.js";
 
+export { TimeoutError, isTimeout, withTimeout } from "./timeout.js";
+
 /** At most this many script rows. */
 export const MAX_ROWS = 4;
 /** One row's pitch: a 28 px row and a 2 px gap. */
@@ -439,35 +441,6 @@ export function sidebarNarrow(tree) {
   const px = find(tree)?.size?.px;
   return typeof px === "number" && px < EXPANDED_MIN;
 }
-
-/**
- * Resolves with `promise`, or rejects when `sleep(ms)` ends first. The call itself
- * keeps running; only the wait ends.
- * @template T
- * @param {Promise<T>} promise
- * @param {(ms: number) => Promise<unknown>} sleep
- * @param {number} ms
- * @returns {Promise<T>}
- */
-export function withTimeout(promise, sleep, ms) {
-  return Promise.race([
-    promise,
-    Promise.resolve(sleep(ms)).then(() => {
-      throw new TimeoutError(ms);
-    }),
-  ]);
-}
-
-/** What `withTimeout` rejects with, so a caller can tell a timeout from a failed call. */
-export class TimeoutError extends Error {
-  constructor(ms) {
-    super(`The call timed out after ${ms} ms.`);
-    this.name = "TimeoutError";
-  }
-}
-
-/** True for the error `withTimeout` rejects with. */
-export const isTimeout = (error) => error instanceof TimeoutError;
 
 /** How long a send that timed out may still type its command before the row gives up. */
 export const PENDING_MS = 120_000;

@@ -500,12 +500,13 @@ export function foldTitle(t, id, { label, chevron, summary = "", onToggle }) {
 }
 
 /**
- * A 44 px board row of two lines. The first line holds `#number`, the title,
- * then `marks` and the age; the second holds the dim `detail`, then `tail`.
+ * A 44 px board row of two lines. The first line holds `#number` (left out when
+ * `number` is null), the title, then `marks` and the age; the second holds the
+ * dim `detail`, then `tail`.
  *
- * @param {{ number: number, title: string, age: string, detail: string, selected?: boolean, marks?: object[], tail?: object[], onClick: Function }} item
+ * @param {{ number?: number | null, title: string, age: string, detail: string, selected?: boolean, marks?: object[], tail?: object[], onClick: Function }} item
  */
-export function twoLineRow(t, id, { number, title, age, detail, selected = false, marks = [], tail = [], onClick }) {
+export function twoLineRow(t, id, { number = null, title, age, detail, selected = false, marks = [], tail = [], onClick }) {
   return v_flex()
     .id(id)
     .h(44)
@@ -522,7 +523,7 @@ export function twoLineRow(t, id, { number, title, age, detail, selected = false
       h_flex()
         .gap(8)
         .items_center()
-        .child(div().flex_none().text_size(12).text_color(t.muted).child(`#${number}`))
+        .when(number !== null, (el) => el.child(div().flex_none().text_size(12).text_color(t.muted).child(`#${number}`)))
         .child(div().flex_1().min_w(0).truncate().child(title))
         .children(marks)
         .child(div().flex_none().text_size(11).text_color(t.dim).child(age)),
@@ -531,15 +532,15 @@ export function twoLineRow(t, id, { number, title, age, detail, selected = false
 }
 
 /**
- * The top of an item pane: the provider icon and `place` (for example
- * `owner/repo · #12`), the item's place in the board's order with Previous
- * and Next buttons, the `actions`, then the title at 16 px. Add more children
- * to the result for the lines under the title.
+ * The top of an item pane: the provider icon (or the `glyph` icon's path) and
+ * `place` (for example `owner/repo · #12`), the item's place in the board's
+ * order with Previous and Next buttons, the `actions`, then the title at 16 px.
+ * Add more children to the result for the lines under the title.
  *
- * @param {{ provider: string, place: string, title: string, position: { index: number, total: number, prev: string | null, next: string | null } | null, noun: string, idPrefix: string, icon: (name: string) => string, onPrev: Function, onNext: Function, actions?: object[] }} head
+ * @param {{ provider?: string, glyph?: string | null, place: string, title: string, position: { index: number, total: number, prev: string | null, next: string | null } | null, noun: string, idPrefix: string, icon: (name: string) => string, onPrev: Function, onNext: Function, actions?: object[] }} head
  *   `noun` names the item in the button tooltips ("pull request", "issue"); `icon` gives an icon's path.
  */
-export function paneHead(t, { provider, place, title, position, noun, idPrefix, icon, onPrev, onNext, actions = [] }) {
+export function paneHead(t, { provider = "github", glyph = null, place, title, position, noun, idPrefix, icon, onPrev, onNext, actions = [] }) {
   return v_flex()
     .px(14)
     .pt(12)
@@ -548,7 +549,7 @@ export function paneHead(t, { provider, place, title, position, noun, idPrefix, 
       h_flex()
         .gap(6)
         .items_center()
-        .child(svg(icon(provider === "gitlab" ? "gitlab" : "github")).size(14).flex_none().text_color(t.muted))
+        .child(svg(glyph ?? icon(provider === "gitlab" ? "gitlab" : "github")).size(14).flex_none().text_color(t.muted))
         .child(div().min_w(0).truncate().text_size(12).text_color(t.muted).child(place))
         .child(div().flex_1())
         .when(position !== null, (el) =>
