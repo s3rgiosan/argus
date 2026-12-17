@@ -3,7 +3,7 @@
 
 import { terminals, exec, readTextFile, appHome, home, knownAgents, checking, shared, setShared } from "herdr";
 import { agentAccounts } from "./argus-file.js";
-import { accountCache, accountProgram, configDirOf, readAccountCache } from "./agent-accounts.js";
+import { accountCache, accountFolderOf, accountProgram, readAccountCache } from "./agent-accounts.js";
 
 /** How often the list looks for new agents and reads argus.json again (ms). */
 const TICK = 5000;
@@ -118,13 +118,8 @@ async function refresh(view) {
 }
 
 /** The account folder of a process from `ps`, or null when `ps` fails. */
-async function folderOf(pid) {
-  try {
-    const reply = await exec("ps", ["eww", "-o", "command=", "-p", String(pid)], { timeout: PS_TIMEOUT });
-    return reply.code === 0 ? configDirOf(reply.stdout, home()) : null;
-  } catch {
-    return null;
-  }
+function folderOf(pid) {
+  return accountFolderOf(exec, pid, home(), PS_TIMEOUT);
 }
 
 /** Writes the view's lookups to shared state when they differ from what is there. */
