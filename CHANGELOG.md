@@ -9,11 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- A new mod, `argus-artifacts`, lists the files that Claude Code agents write, for review in Herdr. Its Artifacts panel reads the transcripts of the live agents on this computer and lists each document that a Write call created or wrote over, in To review, Feedback sent and a folded Reviewed section, for the focused space or all spaces. A click shows the file in a pane: Markdown rendered, an SVG drawn, HTML with an Open in browser button and its source, other text as code. The pane marks a file reviewed, or sends your feedback to the agent that wrote it with `hc send`. A file written again after its review goes back to To review with a Changed chip. Settings add every written file, not only documents, and set how long the files of an ended agent stay.
+- A new mod, `argus-artifacts`, lists the files that Claude Code agents write, for review in Herdr. Its Artifacts panel reads the transcripts of the live agents on this computer and lists each document that a Write call created or wrote over, in To review, Feedback sent and a folded Reviewed section, for the focused space or all spaces. A click shows the file in a pane: Markdown rendered, an SVG drawn, HTML with an Open in browser button and its source, other text as code. The pane marks a file reviewed, or sends your feedback to the agent that wrote it with `hc send`. When two live agents wrote the same file, the feedback goes to the one that wrote it last. When the agent's terminal has a half-typed line, the pane says so, and the feedback goes in on a line of its own once that line is sent or cleared, or about a minute after the last key. A send that fails puts the text back in the box, and text typed while a send runs stays there. A file written again after its review goes back to To review with a Changed chip. Settings add every written file, not only documents, and set how long the files of an ended agent stay.
 
 ### Changed
 
-- The file helpers of the Markdown preview (`openCommand`, `readState`, `svgSize`, `fitSize`) moved to `lib/file-view.js`, where `openCommand` can now open a file as text, and the time limit of the dev servers block moved to `lib/timeout.js`, so the Artifacts pane uses them too. Nothing changes for the person.
+- The file helpers of the Markdown preview (`openCommand`, `readState`, `svgSize`, `fitSize`) moved to `lib/file-view.js`, where `openCommand` can now open a file as text, and the time limit of the dev servers block moved to `lib/timeout.js`, so the Artifacts pane uses them too. The lookup of a process's Claude Code account folder moved to `accountFolderOf` in `lib/agent-accounts.js`, shared by the Agents panel and the Artifacts panel. Nothing changes for the person.
+
+### Fixed
+
+- After an update or a reinstall, the Agents overview, Claude usage, tsk, Jobs, Pull requests and Issues mods read again at once. Herdr reloads a mod without letting the old version give back its read lock, so the new version waited for that lock to run out: up to 2 minutes, or 20 seconds for the Agents overview. A lock now carries the version that took it, through `ownerId` and `lockOfBuild` in `lib/sync.js`, and a lock of an earlier version counts as free.
 
 ## [1.27.0] - 2026-12-16
 
