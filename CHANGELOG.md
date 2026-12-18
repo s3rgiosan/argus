@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- The Open in default app button in `argus-markdown` and `argus-artifacts` shows an external-link icon. The pencil icon it had before reads as edit.
+
 ## [1.28.0] - 2026-12-18
 
 ### Added
