@@ -268,6 +268,10 @@ test("a late failure after the pane moved to another file keeps the text in that
   assert.equal(view.drafts.get(PLAN), "Split step 2.\n\nTyped later.");
   assert.equal(view.feedback.text, "");
   assert.equal(view.sendErrors.get(PLAN), "Could not send the feedback: t1 is gone");
+  // The pane shows another file, so a toast says that the feedback did not go.
+  assert.equal(herdr.toasts.length, 1);
+  assert.equal(herdr.toasts[0].level, "error");
+  assert.match(herdr.toasts[0].title, /plan\.md/);
   view.close();
 });
 
@@ -392,4 +396,30 @@ test("a read writes nothing when another copy took the lock or this copy gave it
     assert.deepEqual(herdr.store["argus-artifacts.lock"], taken);
     assert.equal(JSON.stringify(herdr.store["argus-artifacts.board"]), before);
   }
+});
+
+test("Send records the checksum of the text on screen while a changed file loads", async () => {
+  const herdr = fakeHerdr();
+  const { view, cx } = await openPane(herdr);
+  herdr.store["argus-artifacts.board"] = { ...board(), files: { [PLAN]: { exists: true, mtime: 2000, crc: "22 8", size: 8 } } };
+  herdr.readTextFile = () => new Promise(() => {});
+  view.render(cx);
+  await settle();
+  view.feedback.text = "Split step 2.";
+  view.send(cx);
+  await settle();
+  assert.equal(herdr.store["argus-artifacts.reviews"][PLAN].crc, "11 5");
+  view.close();
+});
+
+test("Mark reviewed clears the file's send error, and a file that left the board loses its error", async () => {
+  const herdr = fakeHerdr();
+  const { view, cx } = await openPane(herdr);
+  view.sendErrors.set(PLAN, "Could not send the feedback: t1 is gone");
+  view.sendErrors.set("/home/test/repo/gone.md", "Could not send the feedback: t1 is gone");
+  view.toggleReviewed(cx, { path: PLAN, crc: "11 5", status: "new" });
+  assert.equal(view.sendErrors.has(PLAN), false);
+  view.swapDraft(PLAN);
+  assert.equal(view.sendErrors.has("/home/test/repo/gone.md"), false);
+  view.close();
 });

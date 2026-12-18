@@ -404,6 +404,8 @@ export default class Artifacts extends View {
     }
     this.draftPath = path;
     this.feedback.set_value(this.drafts.get(path) ?? "");
+    const listed = readBoard().files;
+    for (const known of [...this.sendErrors.keys()]) if (!listed[known]) this.sendErrors.delete(known);
   }
 
   /** Deletes picture copies not used for 30 days, once per pane. A failure changes nothing. */
@@ -543,6 +545,7 @@ export default class Artifacts extends View {
 
   /** Marks the shown file reviewed at the checksum of the text on screen, or takes the review back. */
   toggleReviewed(cx, row) {
+    this.sendErrors.delete(row.path);
     const reviews = readReviews();
     if (row.status === "reviewed" || row.status === "feedback") {
       const { [row.path]: _dropped, ...rest } = reviews;
@@ -588,7 +591,9 @@ export default class Artifacts extends View {
       }
       // The send counts as done while it waits, so the box is empty and a second click cannot send the text again.
       const at = Date.now();
-      setShared(REVIEWS_KEY, recordFeedback(readReviews(), path, row.crc, at));
+      // The feedback is about the text on screen, which can be older than the board's checksum while a changed file loads.
+      const crc = this.shown?.path === path && this.shown.textCrc !== null ? this.shown.textCrc : row.crc;
+      setShared(REVIEWS_KEY, recordFeedback(readReviews(), path, crc, at));
       this.drafts.delete(path);
       if (this.draftPath === path) this.feedback.set_value("");
       if (waiting) this.sendNote = { path, text: "The agent's terminal has an unfinished line. The feedback goes in when that line is sent or cleared, or about a minute after the last key, on a line below that text." };
@@ -608,8 +613,13 @@ export default class Artifacts extends View {
         if (reviews !== null) setShared(REVIEWS_KEY, reviews);
         // The failed text goes first, and anything typed since follows after a blank line.
         const joined = (rest) => (rest.trim() === "" ? text : `${text}\n\n${rest}`);
-        if (this.draftPath === path) this.feedback.set_value(joined(this.feedback.value()));
-        else this.drafts.set(path, joined(this.drafts.get(path) ?? ""));
+        if (this.draftPath === path) {
+          this.feedback.set_value(joined(this.feedback.value()));
+        } else {
+          this.drafts.set(path, joined(this.drafts.get(path) ?? ""));
+          // The pane shows another file, so the error under this file stays out of sight.
+          notify({ title: `Could not send the feedback on ${fileName(path)}`, body: late, level: "error" });
+        }
         this.sendErrors.set(path, `Could not send the feedback: ${late}`);
       }
       cx.notify();
