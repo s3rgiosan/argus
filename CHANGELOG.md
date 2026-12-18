@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.28.1] - 2026-12-18
+
 ### Fixed
 
 - The Open in default app button in `argus-markdown` and `argus-artifacts` shows an external-link icon. The pencil icon it had before reads as edit.
@@ -650,7 +652,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `scripts/install.sh` copies the mods into Herdr's mods folder.
 - `lib/ui.js` holds shared building blocks in the sizes of Herdr's own panels, and `argus-claude-usage` uses Lucide icons.
 
-[Unreleased]: https://github.com/s3rgiosan/argus/compare/1.28.0...HEAD
+[Unreleased]: https://github.com/s3rgiosan/argus/compare/1.28.1...HEAD
+[1.28.1]: https://github.com/s3rgiosan/argus/compare/1.28.0...1.28.1
 [1.28.0]: https://github.com/s3rgiosan/argus/compare/1.27.0...1.28.0
 [1.27.0]: https://github.com/s3rgiosan/argus/compare/1.26.0...1.27.0
 [1.26.0]: https://github.com/s3rgiosan/argus/compare/1.25.1...1.26.0
