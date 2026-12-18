@@ -14,12 +14,17 @@ import {
   guardStamp,
   guardPaused,
   memberKey,
+  mergeOrder,
   moveGroup,
+  orderKeep,
   newGroupId,
   pruneSpaces,
   allSpacesListed,
+  readOrder,
   readStore,
   renameGroup,
+  restoreOver,
+  RESTORE_MAX,
   sections,
   setMember,
   sortRows,
@@ -261,4 +266,58 @@ test("allSpacesListed is true only when every machine layout is ready", () => {
   assert.equal(allSpacesListed([{ name: null, layout: "ready" }, { name: "box", layout: "ready" }]), true);
   assert.equal(allSpacesListed([{ name: null, layout: "ready" }, { name: "box", layout: "loading" }]), false);
   assert.equal(allSpacesListed([{ name: "box", layout: "unavailable" }]), false);
+});
+
+test("readOrder: unique strings, else an empty list", () => {
+  for (const value of [null, undefined, "x", 5, {}]) assert.deepEqual(readOrder(value), []);
+  assert.deepEqual(readOrder(["a", 5, "b", "a", "", null, "c"]), ["a", "b", "c"]);
+});
+
+test("sortRows: with a saved order, the rows of a group follow it, and unsaved rows come last in Herdr's order", () => {
+  const rows = [row("a1", null, "r1"), row("a2", null, "r2"), row("a3", null, "r3"), row("a4", null, "r4"), row("x", null, "rx")];
+  let store = two();
+  for (const repo of ["r1", "r2", "r3", "r4"]) store = setMember(store, repo, "A");
+  assert.deepEqual(ids(sortRows(rows, store, keyOf, ["r3", "rx", "r1"])), ["a3", "a1", "a2", "a4", "x"]);
+  assert.deepEqual(ids(sortRows(rows, store, keyOf, [])), ["a1", "a2", "a3", "a4", "x"]);
+});
+
+test("sortRows: a saved order keeps the worktrees of a repo together, in Herdr's order", () => {
+  const rows = [row("b", null, "rb"), row("m", null, "rm"), row("m-wt", null, "rm")];
+  const store = setMember(setMember(two(), "rm", "A"), "rb", "A");
+  assert.deepEqual(ids(sortRows(rows, store, keyOf, ["rm", "rb"])), ["m", "m-wt", "b"]);
+});
+
+test("sortRows: a saved order never moves a row out of its group or its machine", () => {
+  const rows = [row("la", null, "ra"), row("lb", null, "rb"), row("rc", "remote1", "rc")];
+  const store = setMember(setMember(two(), "ra", "A"), "rb", "B");
+  assert.deepEqual(ids(sortRows(rows, store, keyOf, ["rc", "rb", "ra"])), ["la", "lb", "rc"]);
+});
+
+test("mergeOrder: the seen keys in Herdr's order, with kept unseen keys after the key that was before them", () => {
+  const keep = (key) => key !== "gone";
+  assert.deepEqual(mergeOrder([], ["b", "a", "b"], keep), ["b", "a"]);
+  assert.deepEqual(mergeOrder(["a", "c", "d", "b"], ["b", "a"], keep), ["b", "a", "c", "d"]);
+  assert.deepEqual(mergeOrder(["c", "a", "b"], ["b", "a"], keep), ["c", "b", "a"]);
+  assert.deepEqual(mergeOrder(["a", "gone", "b"], ["a", "b"], keep), ["a", "b"]);
+  assert.deepEqual(mergeOrder(["a", "gone", "c"], ["a"], keep), ["a", "c"]);
+});
+
+test("orderKeep: keeps unseen keys of a group, except closed spaces once all spaces are listed", () => {
+  const space = (id) => JSON.stringify(["space", id]);
+  const store = setMember(setMember(setMember(two(), "repo", "A"), space("s1"), "A"), space("s2"), "B");
+  const all = orderKeep(store, new Set(["s1"]));
+  assert.equal(all("repo"), true);
+  assert.equal(all("other-repo"), false);
+  assert.equal(all(space("s1")), true);
+  assert.equal(all(space("s2")), false);
+  assert.equal(orderKeep(store, null)(space("s2")), true);
+});
+
+test("restoreOver: when every space is listed with its git info and the order settled, or after RESTORE_MAX", () => {
+  const look = { elapsed: 0, ready: true, known: true, settled: true };
+  assert.equal(restoreOver(look), true);
+  assert.equal(restoreOver({ ...look, ready: false }), false);
+  assert.equal(restoreOver({ ...look, known: false }), false);
+  assert.equal(restoreOver({ ...look, settled: false }), false);
+  assert.equal(restoreOver({ elapsed: RESTORE_MAX, ready: false, known: false, settled: false }), true);
 });
