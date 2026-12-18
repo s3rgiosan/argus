@@ -279,3 +279,84 @@ test("boardChanged ignores when a live session was last seen", () => {
   const ended = normalizeBoard({ ...board, sessions: { a: { ...board.sessions.a, live: false } } });
   assert.equal(boardChanged(board, ended), true);
 });
+
+/** Two agents: s-1 in t1 and s-2 in t2, each with its own written file and transcript size. */
+function twoAgents() {
+  const io = fakeIO();
+  const other = `${REPO}/other.md`;
+  io.files[other] = "ok\t1700000050\t44 6";
+  io.sizes = { "s-1": 100, "s-2": 100 };
+  io.terminals = () => [
+    { address: "t1", state: "live", program: { key: "claude" }, foreground: { pid: 101 } },
+    { address: "t2", state: "live", program: { key: "claude" }, foreground: { pid: 102 } },
+  ];
+  const readdir = io.readdir;
+  io.readdir = async (path) => (path === `${ACCOUNT}/sessions` ? ["101.json", "102.json"] : readdir(path));
+  io.projects = { "-home-test-repo": ["s-1.jsonl", "s-2.jsonl"] };
+  io.readTextFile = async (path) => {
+    const pid = /sessions\/(\d+)\.json$/.exec(path)?.[1];
+    return pid ? JSON.stringify({ pid: Number(pid), sessionId: pid === "101" ? "s-1" : "s-2", cwd: REPO }) : null;
+  };
+  const exec = io.exec;
+  io.exec = async (command, args) => {
+    if (command === "/bin/sh" && args[1] === SIZE_SCRIPT) {
+      return { code: 0, stdout: args.slice(3).map((path) => `${io.sizes[path.includes("s-2") ? "s-2" : "s-1"]}\n`).join(""), stderr: "" };
+    }
+    if (command === "grep") {
+      const own = args.some((arg) => arg.endsWith("s-2.jsonl")) ? other : `${REPO}/plan.md`;
+      io.grepArgs.push(args);
+      io.calls.push([command, args[0]]);
+      return { code: 0, stdout: `${write("create", own)}\n`, stderr: "" };
+    }
+    return exec(command, args);
+  };
+  io.statArgs = () => io.statRuns;
+  io.statRuns = [];
+  const base = io.exec;
+  io.exec = async (command, args) => {
+    if (command === "/bin/sh" && args[1] === STAT_SCRIPT) io.statRuns.push(args.slice(3));
+    return base(command, args);
+  };
+  return io;
+}
+
+test("a session that is not on the previous board is read again even when its transcript size is unchanged", async () => {
+  const io = fakeIO();
+  const reader = createReader(io);
+  const first = await reader.read(normalizeBoard(null), OPTIONS);
+  reader.commit();
+  assert.equal(count(io, "grep"), 1);
+  const second = await reader.read(normalizeBoard(null), { ...OPTIONS, now: OPTIONS.now + 5000 });
+  assert.equal(count(io, "grep"), 2);
+  assert.deepEqual(second.sessions[`${ACCOUNT}|s-1`].files, first.sessions[`${ACCOUNT}|s-1`].files);
+  assert.equal(second.sessions[`${ACCOUNT}|s-1`].files.length, 1);
+});
+
+test("a session that leaves the board is forgotten, so its transcript is read again when it returns", async () => {
+  const io = fakeIO();
+  const reader = createReader(io);
+  await reader.read(normalizeBoard(null), OPTIONS);
+  reader.commit();
+  io.terminals = () => [];
+  const gone = await reader.read(normalizeBoard(null), { ...OPTIONS, now: OPTIONS.now + 5000 });
+  reader.commit();
+  assert.deepEqual(gone.sessions, {});
+  io.terminals = () => [{ address: "t1", state: "live", program: { key: "claude" }, foreground: { pid: io.pid } }];
+  const back = await reader.read(gone, { ...OPTIONS, now: OPTIONS.now + 9 * 86_400_000 });
+  assert.equal(count(io, "grep"), 2);
+  assert.equal(back.sessions[`${ACCOUNT}|s-1`].files.length, 1);
+});
+
+test("between full stat passes only the files of a session that was read again are checked", async () => {
+  const io = twoAgents();
+  const reader = createReader(io);
+  const first = await reader.read(normalizeBoard(null), OPTIONS);
+  reader.commit();
+  assert.deepEqual(io.statRuns.length, 1);
+  assert.deepEqual([...io.statRuns[0]].sort(), [`${REPO}/other.md`, `${REPO}/plan.md`]);
+  io.statRuns.length = 0;
+  io.sizes["s-1"] = 200;
+  await reader.read(first, { ...OPTIONS, now: OPTIONS.now + 5000 });
+  assert.equal(io.statRuns.length, 1);
+  assert.deepEqual(io.statRuns[0], [`${REPO}/plan.md`]);
+});

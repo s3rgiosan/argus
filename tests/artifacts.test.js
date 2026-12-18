@@ -166,6 +166,15 @@ test("isArtifactPath keeps documents, and every file in all mode, but never Clau
   assert.equal(docs("relative.md"), false);
 });
 
+test("isArtifactPath drops the files of an account folder outside the home, but keeps its plans", () => {
+  const accounts = ["/home/test/work/claude-account"];
+  const all = (path, list = accounts) => isArtifactPath(path, "all", HOME, list);
+  assert.equal(all("/home/test/work/claude-account/projects/-r/memory/user.md"), false);
+  assert.equal(all("/home/test/work/claude-account/plans/quiet-plan.md"), true);
+  assert.equal(all("/home/test/work/claude-account/projects/-r/memory/user.md", []), true);
+  assert.equal(all("/home/test/work/claude-accounts/notes.md"), true);
+});
+
 test("parseSizes reads one size per transcript; a bad line gives -1", () => {
   assert.deepEqual(parseSizes("120\n0\nx\n", 3), [120, 0, -1]);
   assert.equal(parseSizes("1\n", 2), null);
@@ -300,6 +309,13 @@ test("cleanTitle drops Claude Code's status mark", () => {
   assert.equal(cleanTitle("⠂ Example title"), "Example title");
   assert.equal(cleanTitle("Example title"), "Example title");
   assert.equal(cleanTitle(null), "");
+});
+
+test("cleanTitle keeps brackets, parentheses and a leading path", () => {
+  assert.equal(cleanTitle("[WIP] fix login"), "[WIP] fix login");
+  assert.equal(cleanTitle("(draft) plan"), "(draft) plan");
+  assert.equal(cleanTitle("~/repo notes"), "~/repo notes");
+  assert.equal(cleanTitle("· * ✻  Example title"), "Example title");
 });
 
 test("feedbackMessage names the file and keeps the notes, on a line of its own", () => {

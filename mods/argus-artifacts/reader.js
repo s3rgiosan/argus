@@ -201,13 +201,15 @@ export function createReader(io) {
     };
 
     const live = {};
+    const tried = new Set();
     for (const terminal of running) {
       const resolved = await resolve(terminal);
       if (!resolved) continue;
       const { account, session } = resolved;
+      const key = sessionKey(account, session.sessionId);
+      tried.add(key);
       const transcript = await transcriptOf(account, session, now);
       if (transcript === null) continue;
-      const key = sessionKey(account, session.sessionId);
       const agent = info.get(terminal.address);
       const before = prev.sessions[key];
       live[key] = {
@@ -235,7 +237,7 @@ export function createReader(io) {
 
     // Transcript sizes; a session is read again only when its transcripts grew or changed.
     const keys = Object.keys(live);
-    let grew = false;
+    const grepped = new Set();
     if (keys.length > 0) {
       let measured = null;
       try {
@@ -248,7 +250,7 @@ export function createReader(io) {
       for (const [i, key] of keys.entries()) {
         const size = measured?.[i] ?? -1;
         const session = live[key];
-        if (size >= 0 && size === sizes.get(key)) continue;
+        if (size >= 0 && size === sizes.get(key) && prev.sessions[key]) continue;
         let withSubagents = false;
         try {
           withSubagents = (await io.readdir(subagentsDir(session.transcript))).length > 0;
@@ -262,7 +264,7 @@ export function createReader(io) {
             // A grown transcript can mean a file was written again with the same list, so the stats run too.
             session.files = parseWrites(reply.stdout);
             pending.sizes.set(key, size);
-            grew = true;
+            grepped.add(key);
           } else {
             notes.push("Could not read an agent transcript.");
           }
@@ -272,11 +274,14 @@ export function createReader(io) {
       }
     }
 
-    // Checksums of every listed file: after a transcript changed, else every STAT_MS.
+    // Checksums: of every listed file every STAT_MS, else of the files of the sessions read in this read.
     let stats = {};
-    if (grew || now - statAt >= STAT_MS) {
-      const listed = mergeBoard(prev, { live: { ...kept, ...live }, stats: {}, notes: [], now, keepMs });
-      const paths = [...new Set(Object.values(listed.sessions).flatMap((session) => session.files.map((file) => file.path)))].filter((path) => !path.includes("\n") && isArtifactPath(path, "all", home));
+    const fullPass = now - statAt >= STAT_MS;
+    const listed = mergeBoard(prev, { live: { ...kept, ...live }, stats: {}, notes: [], now, keepMs });
+    if (fullPass || grepped.size > 0) {
+      const accountFolders = [...new Set(Object.values(listed.sessions).map((session) => session.account))];
+      const sessions = Object.entries(listed.sessions).filter(([key]) => fullPass || grepped.has(key));
+      const paths = [...new Set(sessions.flatMap(([, session]) => session.files.map((file) => file.path)))].filter((path) => !path.includes("\n") && isArtifactPath(path, "all", home, accountFolders));
       let failed = false;
       for (let i = 0; i < paths.length; i += STAT_CHUNK) {
         const chunk = paths.slice(i, i + STAT_CHUNK);
@@ -290,14 +295,23 @@ export function createReader(io) {
         }
       }
       if (failed) notes.push("Could not check some written files.");
-      else pending.statAt = now;
+      else if (fullPass) pending.statAt = now;
     }
 
     // A pid that this read did not look up belongs to a process that ended. The system can give
     // that pid to a new process, so the next lookup runs ps again.
     for (const pid of accounts.keys()) if (!looked.has(pid)) accounts.delete(pid);
 
-    return mergeBoard(prev, { live: { ...kept, ...live }, stats, notes, now, keepMs });
+    const board = mergeBoard(prev, { live: { ...kept, ...live }, stats, notes, now, keepMs });
+
+    // Keep the caches to the sessions of the board and to the sessions this read looked for.
+    for (const key of [...sizes.keys(), ...transcripts.keys()]) {
+      if (board.sessions[key]) continue;
+      sizes.delete(key);
+      transcripts.delete(key);
+    }
+    for (const key of scannedAt.keys()) if (!tried.has(key)) scannedAt.delete(key);
+    return board;
   }
 
   return {

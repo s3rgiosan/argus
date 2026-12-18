@@ -217,14 +217,20 @@ export function isDocumentPath(path) {
 
 /**
  * True when the board lists a written file. Claude Code's own files (memory, settings,
- * transcripts) in an account folder (`~/.claude` or `~/.claude-*`) never count, except
- * its plans. With `documents`, only documents count.
+ * transcripts) in an account folder never count, except its plans. An account folder
+ * is `~/.claude`, `~/.claude-*`, or any folder in `accounts`. With `documents`, only
+ * documents count.
  * @param {string} path
  * @param {"documents"|"all"} mode
  * @param {string} home
+ * @param {string[]} [accounts] Absolute paths of the account folders of the sessions.
  */
-export function isArtifactPath(path, mode, home) {
+export function isArtifactPath(path, mode, home, accounts = []) {
   if (!isAbsolute(path)) return false;
+  for (const folder of accounts) {
+    const base = String(folder ?? "").replace(/\/+$/, "");
+    if (base !== "" && path.startsWith(`${base}/`) && !path.slice(base.length + 1).startsWith("plans/")) return false;
+  }
   const root = String(home ?? "").replace(/\/+$/, "");
   if (root !== "" && path.startsWith(`${root}/`)) {
     const inner = path.slice(root.length + 1);
@@ -441,7 +447,7 @@ export function agentLabel(agent) {
  * @param {string} title
  */
 export function cleanTitle(title) {
-  return String(title ?? "").replace(/^[^\p{L}\p{N}]+/u, "").trim();
+  return String(title ?? "").replace(/^(?:[\u2800-\u28FF\u2700-\u27BF·*]\s*)+/u, "").trim();
 }
 
 /**
@@ -453,6 +459,7 @@ export function cleanTitle(title) {
  * @param {{mode: "documents"|"all", scope: "space"|"all", space: string|null, home: string}} options
  */
 export function artifactSections(board, reviews, { mode, scope, space, home }) {
+  const accounts = [...new Set(Object.values(board.sessions).map((session) => session.account).filter((account) => typeof account === "string" && account !== ""))];
   const owners = new Map();
   for (const [key, session] of Object.entries(board.sessions)) {
     for (const { path } of session.files) {
@@ -464,7 +471,7 @@ export function artifactSections(board, reviews, { mode, scope, space, home }) {
   const rows = [];
   for (const [path, key] of owners) {
     const file = board.files[path];
-    if (!file?.exists || !isArtifactPath(path, mode, home)) continue;
+    if (!file?.exists || !isArtifactPath(path, mode, home, accounts)) continue;
     const session = board.sessions[key];
     if (scope === "space" && session.agent?.space !== space) continue;
     const slash = path.lastIndexOf("/");
