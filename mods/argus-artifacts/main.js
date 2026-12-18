@@ -41,7 +41,7 @@ import {
   withdrawFeedback,
 } from "./artifacts.js";
 import { boardChanged, createReader } from "./reader.js";
-import { holdsLock, lockNeedsRenewal, releasedLock, takeLock } from "./sync.js";
+import { holdsLock, lockNeedsRenewal, lockOfBuild, releasedLock, takeLock } from "./sync.js";
 import { duration } from "./duration.js";
 import { fileName, fitSize, openCommand, readState, svgSize } from "./file-view.js";
 import { isTimeout, withTimeout } from "./timeout.js";
@@ -91,9 +91,15 @@ const STATUS = {
  * The copy that holds the lock in `shared` runs the reads, whether it is the panel or a pane.
  * Turned off in `argus.json`, a copy draws nothing and starts no read, and a popup closes.
  */
+/**
+ * One id per load of this module. Herdr runs the module once per source version for all copies,
+ * so the copies of one build share it, and the read lock of an earlier build is free.
+ */
+export const BUILD = Math.random().toString(36).slice(2, 10);
+
 export default class Artifacts extends View {
   init(_props, cx) {
-    this.owner = randomUUID();
+    this.owner = `${BUILD}/${randomUUID()}`;
     this.view = props()?.view ?? "board";
     this.modSwitch = createModSwitch(MOD, { appHome, readTextFile, watchFolder, shared, setShared, checking });
     this.modSwitch.follow(cx, { off: (cx, off) => this.turned(off, cx) });
@@ -161,14 +167,14 @@ export default class Artifacts extends View {
   close() {
     this.modSwitch.stop();
     this.copyTimer?.cancel?.();
-    if (holdsLock(shared(LOCK_KEY), this.owner, Date.now())) setShared(LOCK_KEY, releasedLock(this.owner));
+    if (holdsLock(lockOfBuild(shared(LOCK_KEY), BUILD), this.owner, Date.now())) setShared(LOCK_KEY, releasedLock(this.owner));
   }
 
   /** The mod turned off or on in `argus.json`. Off: a popup closes and this copy gives up the read lock. */
   turned(off, cx) {
     if (off) {
       if (props()?.overlay) closeOverlay(props().overlay);
-      if (holdsLock(shared(LOCK_KEY), this.owner, Date.now())) setShared(LOCK_KEY, releasedLock(this.owner));
+      if (holdsLock(lockOfBuild(shared(LOCK_KEY), BUILD), this.owner, Date.now())) setShared(LOCK_KEY, releasedLock(this.owner));
       return;
     }
     this.tick(cx, false);
@@ -192,7 +198,7 @@ export default class Artifacts extends View {
       await cx.sleep(0);
       try {
         const now = Date.now();
-        const lock = shared(LOCK_KEY);
+        const lock = lockOfBuild(shared(LOCK_KEY), BUILD);
         if (!holdsLock(lock, this.owner, now)) {
           if (!force && lock && lock.owner !== this.owner && lock.until > now) return;
           setShared(LOCK_KEY, takeLock(this.owner, now));
@@ -232,7 +238,7 @@ export default class Artifacts extends View {
    */
   keepsLock() {
     if (this.modSwitch.off) return false;
-    const lock = shared(LOCK_KEY);
+    const lock = lockOfBuild(shared(LOCK_KEY), BUILD);
     if (!lock || lock.owner !== this.owner || !(lock.until > 0)) return false;
     const now = Date.now();
     if (!holdsLock(lock, this.owner, now) || lockNeedsRenewal(lock, this.owner, now)) setShared(LOCK_KEY, takeLock(this.owner, now));

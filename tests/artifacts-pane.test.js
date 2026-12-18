@@ -6,6 +6,9 @@ const DIR = "/home/test/.config/herdr-app";
 const ACCOUNT = "/home/test/.claude";
 const PLAN = "/home/test/repo/plan.md";
 const KEY = `${ACCOUNT}|s-1`;
+/** The build id of the loaded mod, so a lock can come from another copy of the same build. */
+const { BUILD } = await import(new URL("../mods/argus-artifacts/main.js", import.meta.url).href);
+const OTHER = `${BUILD}/other`;
 /** Waits until `view` has no read running. */
 const idle = async (view) => {
   for (let i = 0; i < 200 && (view.reading || view.refreshQueued); i += 1) await new Promise((resolve) => setTimeout(resolve, 5));
@@ -40,7 +43,7 @@ function board({ live = true } = {}) {
 function fakeHerdr({ store = {}, view = "artifact", hcReply = { code: 0, stdout: "", stderr: "" } } = {}) {
   const herdr = {
     // Another copy holds the read lock, so this copy draws the board above and runs no read.
-    store: { "argus-artifacts.board": board(), "argus-artifacts.selected": { path: PLAN }, "argus-artifacts.lock": { owner: "other", until: Date.now() + 60_000 }, ...store },
+    store: { "argus-artifacts.board": board(), "argus-artifacts.selected": { path: PLAN }, "argus-artifacts.lock": { owner: OTHER, until: Date.now() + 60_000 }, ...store },
     files: { [PLAN]: "# Plan" },
     hcCalls: [],
     hcReply,
@@ -211,14 +214,14 @@ test("Mark reviewed records the checksum, and a second click takes the review ba
 });
 
 test("a copy reads only while it holds the lock, and gives the lock back when it closes", async () => {
-  const herdr = fakeHerdr({ view: "board", store: { "argus-artifacts.lock": { owner: "other", until: Date.now() + 60_000 } } });
+  const herdr = fakeHerdr({ view: "board", store: { "argus-artifacts.lock": { owner: OTHER, until: Date.now() + 60_000 } } });
   const View = await loadView("argus-artifacts");
   const view = new View();
   view.init({}, fakeCx());
   await settle();
   // Another copy holds the lock: no ps runs.
   assert.equal(herdr.execs.filter(([command]) => command === "ps").length, 0);
-  herdr.store["argus-artifacts.lock"] = { owner: "other", until: 0 };
+  herdr.store["argus-artifacts.lock"] = { owner: OTHER, until: 0 };
   view.tick(fakeCx(), false);
   await settle();
   assert.equal(herdr.store["argus-artifacts.lock"].owner, view.owner);
@@ -372,7 +375,7 @@ test("a read that outlasts the lock time keeps its result and renews the lock wh
 });
 
 test("a read writes nothing when another copy took the lock or this copy gave it back", async () => {
-  for (const lock of [() => ({ owner: "other", until: Date.now() + 60_000 }), (view) => ({ owner: view.owner, until: 0 })]) {
+  for (const lock of [() => ({ owner: OTHER, until: Date.now() + 60_000 }), (view) => ({ owner: view.owner, until: 0 })]) {
     const herdr = fakeHerdr({ view: "board", store: { "argus-artifacts.lock": null } });
     const View = await loadView("argus-artifacts");
     const view = new View();
@@ -454,5 +457,17 @@ test("text typed while a send runs stays in the file's draft when the pane moved
   calls[0].resolve({ code: 0, stdout: "", stderr: "" });
   await settle();
   assert.equal(view.drafts.get(PLAN), "Then rename it.");
+  view.close();
+});
+
+test("a copy reads at once when the lock comes from an earlier build of the mod", async () => {
+  const herdr = fakeHerdr({ view: "board", store: { "argus-artifacts.lock": { owner: "old-build/copy", until: Date.now() + 60_000 } } });
+  const View = await loadView("argus-artifacts");
+  const view = new View();
+  view.init({}, fakeCx());
+  await settle();
+  assert.equal(view.owner.startsWith(`${BUILD}/`), true);
+  assert.equal(herdr.store["argus-artifacts.lock"].owner, view.owner);
+  assert.equal(herdr.execs.filter(([command]) => command === "ps").length, 1);
   view.close();
 });
