@@ -614,8 +614,9 @@ export default class Artifacts extends View {
         // The text did not go: take back the record and give the text back to the box.
         const reviews = withdrawFeedback(readReviews(), path, at);
         if (reviews !== null) setShared(REVIEWS_KEY, reviews);
-        // The failed text goes first, and anything typed since follows after a blank line.
-        const joined = (rest) => (rest.trim() === "" ? text : `${text}\n\n${rest}`);
+        // The failed text goes first, and anything typed since follows after a blank line. A box
+        // that still holds the failed text keeps it as it is.
+        const joined = (rest) => (rest.trim() === "" ? text : rest.includes(text.trim()) ? rest : `${text}\n\n${rest}`);
         if (this.draftPath === path) {
           this.feedback.set_value(joined(this.feedback.value()));
         } else {

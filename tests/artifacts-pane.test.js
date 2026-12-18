@@ -471,3 +471,18 @@ test("a copy reads at once when the lock comes from an earlier build of the mod"
   assert.equal(herdr.execs.filter(([command]) => command === "ps").length, 1);
   view.close();
 });
+
+test("a late failure does not put the text back twice when the box still holds it", async () => {
+  const herdr = fakeHerdr();
+  const calls = slowHc(herdr);
+  const { view, cx } = await openPane(herdr);
+  view.feedback.text = "Split step 2.";
+  view.send(cx);
+  await settle();
+  // The person changed the start of the box while the send waited, so the sent text stayed in it.
+  view.feedback.text = "Note: Split step 2.";
+  calls[0].reject(new Error("t1 is gone"));
+  await settle();
+  assert.equal(view.feedback.text, "Note: Split step 2.");
+  view.close();
+});

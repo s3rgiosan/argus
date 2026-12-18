@@ -121,7 +121,7 @@ test("GREP_SCRIPT prints a header and the matches of the complete lines, with th
     const [tag, name, offset, mtime, reset] = lines[0].split("\t");
     assert.deepEqual([tag, name, offset, reset], ["F", file, String(line1.length + line2.length), "0"]);
     assert.match(mtime, /^\d+$/);
-    assert.equal(lines[1], `M\t${wr("create", "/home/test/a.md")}`);
+    assert.equal(lines[1], `M\t1:${wr("create", "/home/test/a.md")}`);
     assert.equal(lines[2], "");
     // From the new offset there is nothing more.
     const again = runGrep(file, line1.length + line2.length).split("\n");
@@ -143,7 +143,7 @@ test("GREP_SCRIPT leaves a last line without a newline for the next read, and re
     writeFileSync(file, done1 + partial);
     const first = runGrep(file, 0).split("\n");
     assert.equal(first[0].split("\t")[2], String(done1.length));
-    assert.deepEqual(first.filter((line) => line.startsWith("M\t")), [`M\t${wr("create", "/home/test/a.md")}`]);
+    assert.deepEqual(first.filter((line) => line.startsWith("M\t")), [`M\t1:${wr("create", "/home/test/a.md")}`]);
     // Still unfinished: nothing new, same offset.
     const waiting = runGrep(file, done1.length).split("\n");
     assert.equal(waiting[0].split("\t")[2], String(done1.length));
@@ -152,7 +152,7 @@ test("GREP_SCRIPT leaves a last line without a newline for the next read, and re
     appendFileSync(file, "\n");
     const next = runGrep(file, done1.length).split("\n");
     assert.equal(next[0].split("\t")[2], String(done1.length + partial.length + 1));
-    assert.deepEqual(next.filter((line) => line.startsWith("M\t")), [`M\t${wr("update", "/home/test/b.md")}`]);
+    assert.deepEqual(next.filter((line) => line.startsWith("M\t")), [`M\t1:${wr("update", "/home/test/b.md")}`]);
   } finally {
     done();
   }
@@ -166,7 +166,7 @@ test("GREP_SCRIPT starts from 0 and says reset when the file is shorter than the
     writeFileSync(file, text);
     const lines = runGrep(file, 99_999).split("\n");
     assert.deepEqual(lines[0].split("\t").slice(2, 3).concat(lines[0].split("\t")[4]), [String(text.length), "1"]);
-    assert.equal(lines[1], `M\t${wr("create", "/home/test/a.md")}`);
+    assert.equal(lines[1], `M\t1:${wr("create", "/home/test/a.md")}`);
   } finally {
     done();
   }
@@ -182,8 +182,8 @@ test("GREP_SCRIPT keeps a path with a space and an escaped quote in one match, a
     writeFileSync(two, `{${wr("update", "/home/test/b.md")}}\n`);
     const results = parseGrepScript(runGrep(one, 0, join(dir, "missing.jsonl"), 0, two, 0));
     assert.deepEqual(results.map((result) => result.file), [one, two]);
-    assert.deepEqual(parseWrites(results[0].matches.join("\n")), [{ path: '/home/test/my "quoted" file.md', created: true }]);
-    assert.deepEqual(parseWrites(results[1].matches.join("\n")), [{ path: "/home/test/b.md", created: false }]);
+    assert.deepEqual(parseWrites(results[0].matches.join("\n")), [{ path: '/home/test/my "quoted" file.md', created: true, writtenAt: 0 }]);
+    assert.deepEqual(parseWrites(results[1].matches.join("\n")), [{ path: "/home/test/b.md", created: false, writtenAt: 0 }]);
   } finally {
     done();
   }
@@ -212,6 +212,163 @@ test("mergeGrepResults adds new writes to the files it has, keeps their order, O
   assert.deepEqual(mergeGrepResults([], []), []);
 });
 
+const stamp = (iso) => `"timestamp":"${iso}"`;
+const ms = (iso) => Date.parse(iso);
+
+/** A transcript line with a timestamp before the write result, like Claude Code writes it. */
+const writeLine = (iso, type, path) => `{"type":"user",${iso === null ? "" : `${stamp(iso)},`}${wr(type, path)},"content":"x"}\n`;
+
+test("GREP_SCRIPT gives no progress while the last line has no newline in its window, then reads it once", () => {
+  const { dir, done } = scratch();
+  try {
+    const file = join(dir, "s-1.jsonl");
+    const first = writeLine("2026-01-01T00:00:00.000Z", "create", "/home/test/a.md");
+    const partial = `{${wr("update", "/home/test/b.md")}`;
+    writeFileSync(file, partial);
+    const none = runGrep(file, 0).split("\n");
+    assert.equal(none[0].split("\t")[2], "0");
+    assert.equal(none.some((line) => line.startsWith("M\t")), false);
+    writeFileSync(file, first + partial);
+    const some = runGrep(file, 0).split("\n");
+    assert.equal(some[0].split("\t")[2], String(first.length));
+    appendFileSync(file, "}\n");
+    const next = runGrep(file, first.length).split("\n");
+    assert.equal(next[0].split("\t")[2], String(first.length + partial.length + 2));
+    assert.deepEqual(parseWrites(parseGrepScript(runGrep(file, first.length))[0].matches.join("\n")).map((w) => w.path), ["/home/test/b.md"]);
+  } finally {
+    done();
+  }
+});
+
+test("GREP_SCRIPT makes no progress and no wrong offset when the last line is longer than its window", () => {
+  const { dir, done } = scratch();
+  try {
+    const file = join(dir, "s-1.jsonl");
+    const first = writeLine("2026-01-01T00:00:00.000Z", "create", "/home/test/a.md");
+    writeFileSync(file, first + "x".repeat(1_100_000));
+    const lines = runGrep(file, first.length).split("\n");
+    assert.equal(lines[0].split("\t")[2], String(first.length));
+    assert.equal(lines.some((line) => line.startsWith("M\t")), false);
+    // A window of 1 MiB with no newline gives no progress, whatever comes before it.
+    const whole = runGrep(file, 0).split("\n");
+    assert.equal(whole[0].split("\t")[2], "0");
+    assert.equal(whole.some((line) => line.startsWith("M\t")), false);
+  } finally {
+    done();
+  }
+});
+
+test("GREP_SCRIPT ends the offset at the last newline within the measured size when a line completes after the size is read", () => {
+  const { dir, done } = scratch();
+  try {
+    const file = join(dir, "s-1.jsonl");
+    const bin = join(dir, "bin");
+    mkdirSync(bin);
+    const line1 = writeLine("2026-01-01T00:00:00.000Z", "create", "/home/test/a.md");
+    const half = `{${stamp("2026-01-02T00:00:00.000Z")},${wr("update", "/home/test/b.md")}`;
+    const rest = "}\n";
+    writeFileSync(file, line1 + half);
+    // A `wc` that measures the file, then completes the last line once, as a running agent does.
+    const fake = join(bin, "wc");
+    const flag = join(dir, "appended");
+    writeFileSync(fake, `#!/bin/sh\n/usr/bin/wc "$@"\nif [ ! -e '${flag}' ]; then : > '${flag}'; printf '}\\n' >> '${file}'; fi\n`, { mode: 0o755 });
+    const out = execFileSync("/bin/sh", ["-c", GREP_SCRIPT, "sh", WRITES_PATTERN, file, "0"], { encoding: "utf8", env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } });
+    const lines = out.split("\n");
+    assert.equal(lines[0].split("\t")[2], String(line1.length));
+    assert.equal(lines.filter((line) => line.startsWith("M\t")).length, 2);
+    const next = runGrep(file, line1.length);
+    assert.equal(next.split("\n")[0].split("\t")[2], String(line1.length + half.length + rest.length));
+    assert.deepEqual(parseWrites(parseGrepScript(next)[0].matches.join("\n")), [{ path: "/home/test/b.md", created: false, writtenAt: ms("2026-01-02T00:00:00.000Z") }]);
+  } finally {
+    done();
+  }
+});
+
+test("GREP_SCRIPT exits non-zero with no header when grep fails", () => {
+  const { dir, done } = scratch();
+  try {
+    const file = join(dir, "s-1.jsonl");
+    writeFileSync(file, writeLine(null, "create", "/home/test/a.md"));
+    let failure = null;
+    try {
+      execFileSync("/bin/sh", ["-c", GREP_SCRIPT, "sh", "(", file, "0"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+    } catch (error) {
+      failure = error;
+    }
+    assert.ok(failure, "the script should fail");
+    assert.notEqual(failure.status, 0);
+    assert.equal(String(failure.stdout).includes("F\t"), false);
+  } finally {
+    done();
+  }
+});
+
+test("GREP_SCRIPT keeps the time of each write line, also when the transcript mtime is newer", () => {
+  const { dir, done } = scratch();
+  try {
+    const file = join(dir, "s-1.jsonl");
+    const a = "2026-01-01T10:00:00.000Z";
+    const b = "2026-01-01T12:00:00.000Z";
+    writeFileSync(file, writeLine(a, "create", "/home/test/a.md") + `{"no":"write"}\n` + writeLine(b, "update", "/home/test/b.md") + `{"toolUseResult":{"type":"create","filePath":"/home/test/c.md"}${"," + stamp(a)}}\n`);
+    const result = parseGrepScript(runGrep(file, 0))[0];
+    const writes = parseWrites(result.matches.join("\n"));
+    assert.deepEqual(writes, [
+      { path: "/home/test/a.md", created: true, writtenAt: ms(a) },
+      { path: "/home/test/b.md", created: false, writtenAt: ms(b) },
+      { path: "/home/test/c.md", created: true, writtenAt: ms(a) },
+    ]);
+    assert.ok(result.mtime * 1000 > ms(b));
+  } finally {
+    done();
+  }
+});
+
+test("a write line with no timestamp falls back to the transcript mtime", () => {
+  const { dir, done } = scratch();
+  try {
+    const file = join(dir, "s-1.jsonl");
+    writeFileSync(file, writeLine(null, "create", "/home/test/a.md") + writeLine("2026-01-01T10:00:00.000Z", "create", "/home/test/b.md"));
+    const results = parseGrepScript(runGrep(file, 0));
+    const files = mergeGrepResults([], results);
+    assert.equal(files[0].writtenAt, results[0].mtime * 1000);
+    assert.equal(files[1].writtenAt, ms("2026-01-01T10:00:00.000Z"));
+  } finally {
+    done();
+  }
+});
+
+test("parseWrites takes the last timestamp before a write, else the first after it, and ignores a bad one", () => {
+  const out = [
+    `1:${stamp("2026-01-01T01:00:00.000Z")}`,
+    `1:${stamp("2026-01-01T02:00:00.000Z")}`,
+    `1:${wr("create", "/home/test/a.md")}`,
+    `1:${stamp("2026-01-01T03:00:00.000Z")}`,
+    `2:${wr("update", "/home/test/b.md")}`,
+    `2:${stamp("2026-01-01T04:00:00.000Z")}`,
+    `2:${stamp("2026-01-01T05:00:00.000Z")}`,
+    `3:${stamp("not a time")}`,
+    `3:${wr("update", "/home/test/c.md")}`,
+    `4:${wr("update", "/home/test/a.md")}`,
+    `4:${stamp("2026-01-01T00:30:00.000Z")}`,
+  ].join("\n");
+  assert.deepEqual(parseWrites(out), [
+    { path: "/home/test/a.md", created: true, writtenAt: ms("2026-01-01T02:00:00.000Z") },
+    { path: "/home/test/b.md", created: false, writtenAt: ms("2026-01-01T04:00:00.000Z") },
+    { path: "/home/test/c.md", created: false, writtenAt: 0 },
+  ]);
+});
+
+test("mergeGrepResults keeps the newest write time of a path and never lowers it", () => {
+  const t1 = ms("2026-01-01T10:00:00.000Z");
+  const t2 = ms("2026-01-01T11:00:00.000Z");
+  const base = [{ path: "/home/test/a.md", created: false, writtenAt: t2 }];
+  const results = [{ file: "/t/s-1.jsonl", offset: 1, mtime: 9_999_999_999, reset: false, matches: [`1:${stamp("2026-01-01T10:00:00.000Z")}`, `1:${wr("update", "/home/test/a.md")}`, `2:${stamp("2026-01-01T09:00:00.000Z")}`, `2:${wr("update", "/home/test/b.md")}`, `3:${stamp("2026-01-01T10:00:00.000Z")}`, `3:${wr("update", "/home/test/b.md")}`] }];
+  assert.deepEqual(mergeGrepResults(base, results), [
+    { path: "/home/test/a.md", created: false, writtenAt: t2 },
+    { path: "/home/test/b.md", created: false, writtenAt: t1 },
+  ]);
+});
+
 test("subagentsDir is the folder beside the transcript", () => {
   assert.equal(subagentsDir(`${ACCOUNT}/projects/-r/s-1.jsonl`), `${ACCOUNT}/projects/-r/s-1/subagents`);
 });
@@ -237,9 +394,9 @@ test("parseWrites gives each written path once, in first-write order, and rememb
     "",
   ].join("\n");
   assert.deepEqual(parseWrites(out), [
-    { path: "/home/test/repo/plan.md", created: true },
-    { path: "/home/test/repo/report.md", created: false },
-    { path: '/home/test/a "b".md', created: true },
+    { path: "/home/test/repo/plan.md", created: true, writtenAt: 0 },
+    { path: "/home/test/repo/report.md", created: false, writtenAt: 0 },
+    { path: '/home/test/a "b".md', created: true, writtenAt: 0 },
   ]);
   assert.deepEqual(parseWrites(""), []);
 });

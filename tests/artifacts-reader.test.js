@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createReader, boardChanged } from "../mods/argus-artifacts/reader.js";
-import { GREP_SCRIPT, SIZE_SCRIPT, STAT_MS, STAT_SCRIPT, normalizeBoard } from "../mods/argus-artifacts/artifacts.js";
+import { GREP_SCRIPT, SIZE_SCRIPT, STAT_MS, STAT_SCRIPT, WRITES_PATTERN, artifactSections, normalizeBoard } from "../mods/argus-artifacts/artifacts.js";
 
 const HOME = "/home/test";
 const ACCOUNT = `${HOME}/.claude-work`;
@@ -75,7 +75,13 @@ function fakeIO() {
           const end = bytes.lastIndexOf(10) + 1;
           const chunk = end > offset ? bytes.subarray(offset, end).toString() : "";
           out += `F\t${file}\t${Math.max(end, offset)}\t${io.mtimes[file] ?? 1_700_000_000}\t${reset ? 1 : 0}\n`;
-          for (const line of chunk.split("\n")) if (line !== "") out += `M\t${line}\n`;
+          // Like the script: for each line with a write, the timestamp and the write match, numbered by line.
+          let n = 0;
+          for (const line of chunk.split("\n")) {
+            if (!new RegExp(WRITES_PATTERN).test(line)) continue;
+            n += 1;
+            for (const match of line.match(new RegExp(`"timestamp":"[^"]*"|${WRITES_PATTERN}`, "g"))) out += `M\t${n}:${match}\n`;
+          }
         }
         return { code: 0, stdout: out, stderr: "" };
       }
@@ -420,4 +426,29 @@ test("offsets of a read that is not committed are not used, and a session off th
   io.size = 300;
   await reader.read(normalizeBoard(null), OPTIONS);
   assert.deepEqual(io.grepArgs[2].slice(1), [TRANSCRIPT, "0"]);
+});
+
+test("a Refresh that reads from 0 keeps the write times of the lines, so the last writer stays the owner", async () => {
+  const io = twoAgents();
+  const shared = `${REPO}/shared.md`;
+  io.files[shared] = "ok\t1700000060\t5 5";
+  const line = (iso, type) => `{"timestamp":"${iso}",${write(type, shared)},"content":"x"}`;
+  const S1 = TRANSCRIPT;
+  const S2 = `${ACCOUNT}/projects/-home-test-repo/s-2.jsonl`;
+  io.grepOut = `${line("2026-01-01T10:00:00.000Z", "create")}\n`;
+  io.texts[S2] = `${line("2026-01-01T12:00:00.000Z", "update")}\n`;
+  // The first agent keeps working, so its transcript is the newest.
+  io.mtimes[S1] = Math.floor(Date.parse("2026-01-01T15:00:00.000Z") / 1000);
+  io.mtimes[S2] = Math.floor(Date.parse("2026-01-01T13:00:00.000Z") / 1000);
+  const reader = createReader(io);
+  const owner = (board) => artifactSections(board, {}, { mode: "documents", scope: "all", space: null, home: HOME }).toReview.find((row) => row.path === shared)?.session;
+  const first = await reader.read(normalizeBoard(null), OPTIONS);
+  reader.commit();
+  assert.equal(first.sessions[`${ACCOUNT}|s-1`].files[0].writtenAt, Date.parse("2026-01-01T10:00:00.000Z"));
+  assert.equal(owner(first), `${ACCOUNT}|s-2`);
+  reader.clear();
+  const again = await reader.read(first, { ...OPTIONS, now: OPTIONS.now + 5000 });
+  assert.deepEqual(io.grepArgs.at(-1).filter((arg) => /^\d+$/.test(arg)), ["0"]);
+  assert.equal(again.sessions[`${ACCOUNT}|s-1`].files[0].writtenAt, Date.parse("2026-01-01T10:00:00.000Z"));
+  assert.equal(owner(again), `${ACCOUNT}|s-2`);
 });

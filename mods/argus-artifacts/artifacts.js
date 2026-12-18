@@ -53,32 +53,49 @@ export const SIZE_SCRIPT = 'for f do s=0; for g in "$f" "${f%.jsonl}"/subagents/
  * The shell script that reads the new writes in transcripts. Run it as
  * `/bin/sh -c GREP_SCRIPT sh <pattern> <file> <offset> [<file> <offset> ...]`. For each file
  * that exists it prints `F<TAB><file><TAB><new offset><TAB><mtime in s><TAB><reset>`, then
- * one `M<TAB><match>` line for each match of the pattern in the bytes from the offset to the
- * end of the last complete line. The new offset is the file size less the bytes after its
- * last newline, so a line that is still being written is read in full next time. A file
- * shorter than its offset is read from 0 and has reset 1. Only POSIX tools are used.
+ * `M<TAB><n>:<text>` lines for the bytes from the offset to the end of the last complete
+ * line. `n` numbers the lines that match the pattern, and `<text>` is either the match or
+ * the `"timestamp":"<ISO 8601>"` of that line. Only bytes before the measured size are
+ * used, and the end of the last complete line is looked up in the last 1 MiB of them. A
+ * file whose last 1 MiB holds no newline keeps its offset and is read again later. A file
+ * shorter than its offset is read from 0 and has reset 1. A grep failure ends the script
+ * with status 2 before it prints the header of that file. Only POSIX tools are used.
  */
 export const GREP_SCRIPT = [
   "p=$1; shift",
   "t=$(printf '\\t')",
+  // The window is the last w bytes before the measured size. `head` alone reads from the start of a file.
+  'win() { if [ "$s" -eq 0 ]; then head -c "$w" "$f"; else tail -c +$((s + 1)) "$f" | head -c "$w"; fi; }',
   'while [ $# -ge 2 ]; do',
   '  f=$1; o=$2; shift 2',
   '  [ -f "$f" ] || continue',
   '  size=$(wc -c < "$f" 2>/dev/null) || continue',
   "  size=$((size + 0)); o=$((o + 0)); r=0",
   '  if [ "$size" -lt "$o" ]; then o=0; r=1; fi',
-  "  part=0",
-  '  if [ "$size" -gt "$o" ] && [ "$(tail -c 1 "$f" | od -An -tx1 | tr -d \' \\n\')" != 0a ]; then',
-  '    part=$(tail -n 1 "$f" | wc -c); part=$((part + 0))',
-  '    if [ "$part" -gt $((size - o)) ]; then part=$((size - o)); fi',
+  "  e=$o",
+  '  if [ "$size" -gt "$o" ]; then',
+  "    w=$((size - o)); if [ \"$w\" -gt 1048576 ]; then w=1048576; fi",
+  "    s=$((size - w))",
+  '    if [ "$(win | tail -c 1 | od -An -tx1 | tr -d \' \\n\')" = 0a ]; then',
+  "      e=$size",
+  "    else",
+  '      part=$(win | tail -n 1 | wc -c); part=$((part + 0))',
+  '      if [ "$part" -lt "$w" ]; then e=$((size - part)); fi',
+  "    fi",
   "  fi",
-  "  e=$((size - part))",
   '  m=$(date -r "$f" +%s 2>/dev/null) || m=0',
-  "  printf 'F\\t%s\\t%s\\t%s\\t%s\\n' \"$f\" \"$e\" \"$m\" \"$r\"",
+  '  out=""',
   '  if [ "$e" -gt "$o" ]; then',
   // `tail -c +1` on macOS is four times slower than `head -c`, so a read from 0 uses `head` alone.
-  '    if [ "$o" -eq 0 ]; then head -c "$e" "$f"; else tail -c +$((o + 1)) "$f" | head -c $((e - o)); fi | grep -oE -e "$p" | sed "s/^/M$t/"',
+  '    lines=$(if [ "$o" -eq 0 ]; then head -c "$e" "$f"; else tail -c +$((o + 1)) "$f" | head -c $((e - o)); fi | grep -E -e "$p"); g=$?',
+  '    if [ "$g" -gt 1 ]; then exit 2; fi',
+  '    if [ -n "$lines" ]; then',
+  '      out=$(printf \'%s\\n\' "$lines" | grep -noE -e \'"timestamp":"[^"]*"\' -e "$p"); g=$?',
+  '      if [ "$g" -gt 1 ]; then exit 2; fi',
+  "    fi",
   "  fi",
+  "  printf 'F\\t%s\\t%s\\t%s\\t%s\\n' \"$f\" \"$e\" \"$m\" \"$r\"",
+  '  if [ -n "$out" ]; then printf \'%s\\n\' "$out" | sed "s/^/M$t/"; fi',
   "done",
   "exit 0",
 ].join("\n");
@@ -191,27 +208,63 @@ export function subagentsDir(transcript) {
 
 /**
  * The files in grep's output, each once in the order of its first write. `created` is true
- * when one of the writes made the file.
+ * when one of the writes made the file. `writtenAt` is the newest time, in ms, of a line
+ * that wrote it, or 0 when no such line has a timestamp. Each line is `<n>:<text>`, where
+ * `<text>` is a write match or a `"timestamp":"<ISO 8601>"` match, and lines with one `n`
+ * come from one transcript line. A write takes the last timestamp before it on its line,
+ * else the first one after it. A line with no `<n>:` stands alone.
  * @param {string} stdout
- * @returns {{path: string, created: boolean}[]}
+ * @returns {{path: string, created: boolean, writtenAt: number}[]}
  */
 export function parseWrites(stdout) {
   const files = new Map();
-  for (const line of String(stdout ?? "").split("\n")) {
-    const at = line.indexOf("{");
+  let group = [];
+  let groupId = null;
+  const flush = () => {
+    const stamps = group.map((item) => item.time);
+    for (const [i, item] of group.entries()) {
+      if (!item.write) continue;
+      let time = 0;
+      for (let j = i - 1; j >= 0 && time === 0; j--) time = stamps[j] ?? 0;
+      for (let j = i + 1; j < group.length && time === 0; j++) time = stamps[j] ?? 0;
+      const { path, created } = item.write;
+      const known = files.get(path);
+      if (known) {
+        known.created ||= created;
+        known.writtenAt = Math.max(known.writtenAt, time);
+      } else {
+        files.set(path, { path, created, writtenAt: time });
+      }
+    }
+    group = [];
+  };
+  let alone = 0;
+  for (const raw of String(stdout ?? "").split("\n")) {
+    const prefix = /^(\d+):/.exec(raw);
+    const text = prefix ? raw.slice(prefix[0].length) : raw;
+    const id = prefix ? prefix[1] : `alone${alone++}`;
+    if (id !== groupId) {
+      flush();
+      groupId = id;
+    }
+    const stamp = /^"timestamp":"([^"]*)"$/.exec(text);
+    if (stamp) {
+      const time = Date.parse(stamp[1]);
+      group.push({ time: Number.isFinite(time) ? time : 0 });
+      continue;
+    }
+    const at = text.indexOf("{");
     if (at < 0) continue;
     let value;
     try {
-      value = JSON.parse(`${line.slice(at)}}`);
+      value = JSON.parse(`${text.slice(at)}}`);
     } catch {
       continue;
     }
     if (!isObject(value) || !isAbsolute(value.filePath)) continue;
-    const created = value.type === "create";
-    const known = files.get(value.filePath);
-    if (known) known.created ||= created;
-    else files.set(value.filePath, { path: value.filePath, created });
+    group.push({ write: { path: value.filePath, created: value.type === "create" } });
   }
+  flush();
   return [...files.values()];
 }
 
@@ -238,34 +291,28 @@ export function parseGrepScript(stdout) {
 
 /**
  * The files of a session after a read: `base` with the writes in `results` added. A path
- * keeps its place, `created` stays true once any write made the file, and a path that a
- * result wrote gets `writtenAt` of the newest transcript that holds a write of it.
+ * keeps its place, `created` stays true once any write made the file, and `writtenAt` is
+ * the newest write time seen for it. A write line with no timestamp counts at the mtime of
+ * its transcript.
  * @param {{path: string, created: boolean, writtenAt: number}[]} base
  * @param {ReturnType<typeof parseGrepScript>} results
  * @returns {{path: string, created: boolean, writtenAt: number}[]}
  */
 export function mergeGrepResults(base, results) {
-  const seen = new Map();
-  for (const result of results) {
-    for (const { path, created } of parseWrites(result.matches.join("\n"))) {
-      const known = seen.get(path);
-      if (known) {
-        known.created ||= created;
-        known.writtenAt = Math.max(known.writtenAt, result.mtime * 1000);
-      } else {
-        seen.set(path, { path, created, writtenAt: result.mtime * 1000 });
-      }
-    }
-  }
   const files = base.map((file) => ({ ...file }));
   const index = new Map(files.map((file) => [file.path, file]));
-  for (const write of seen.values()) {
-    const known = index.get(write.path);
-    if (known) {
-      known.created ||= write.created;
-      known.writtenAt = write.writtenAt;
-    } else {
-      files.push(write);
+  for (const result of results) {
+    for (const { path, created, writtenAt } of parseWrites(result.matches.join("\n"))) {
+      const time = writtenAt > 0 ? writtenAt : result.mtime * 1000;
+      const known = index.get(path);
+      if (known) {
+        known.created ||= created;
+        known.writtenAt = Math.max(known.writtenAt, time);
+      } else {
+        const file = { path, created, writtenAt: time };
+        files.push(file);
+        index.set(path, file);
+      }
     }
   }
   return files;
