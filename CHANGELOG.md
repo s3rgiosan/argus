@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.28.2] - 2026-12-18
+
 ### Fixed
 
 - The Argus sidebar saves the order of the spaces inside each group in `argus-space-groups` and puts it back when Herdr starts again. Before, the groups came back after a Herdr update, but the spaces inside each group could be in a different order.
@@ -656,7 +658,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `scripts/install.sh` copies the mods into Herdr's mods folder.
 - `lib/ui.js` holds shared building blocks in the sizes of Herdr's own panels, and `argus-claude-usage` uses Lucide icons.
 
-[Unreleased]: https://github.com/s3rgiosan/argus/compare/1.28.1...HEAD
+[Unreleased]: https://github.com/s3rgiosan/argus/compare/1.28.2...HEAD
+[1.28.2]: https://github.com/s3rgiosan/argus/compare/1.28.1...1.28.2
 [1.28.1]: https://github.com/s3rgiosan/argus/compare/1.28.0...1.28.1
 [1.28.0]: https://github.com/s3rgiosan/argus/compare/1.27.0...1.28.0
 [1.27.0]: https://github.com/s3rgiosan/argus/compare/1.26.0...1.27.0
