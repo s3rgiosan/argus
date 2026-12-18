@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.28.0] - 2026-12-18
+
 ### Added
 
 - A new mod, `argus-artifacts`, lists the files that Claude Code agents write, for review in Herdr. Its Artifacts panel reads the transcripts of the live agents on this computer and lists each document that a Write call created or wrote over, in To review, Feedback sent and a folded Reviewed section, for the focused space or all spaces. A click shows the file in a pane: Markdown rendered, an SVG drawn, HTML with an Open in browser button and its source, other text as code. The pane marks a file reviewed, or sends your feedback to the agent that wrote it with `hc send`. When two live agents wrote the same file, the feedback goes to the one that wrote it last. When the agent's terminal has a half-typed line, the pane says so, and the feedback goes in on a line of its own once that line is sent or cleared, or about a minute after the last key. A send that fails puts the text back in the box, and text typed while a send runs stays there. A file written again after its review goes back to To review with a Changed chip. Settings add every written file, not only documents, and set how long the files of an ended agent stay.
@@ -644,7 +646,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `scripts/install.sh` copies the mods into Herdr's mods folder.
 - `lib/ui.js` holds shared building blocks in the sizes of Herdr's own panels, and `argus-claude-usage` uses Lucide icons.
 
-[Unreleased]: https://github.com/s3rgiosan/argus/compare/1.27.0...HEAD
+[Unreleased]: https://github.com/s3rgiosan/argus/compare/1.28.0...HEAD
+[1.28.0]: https://github.com/s3rgiosan/argus/compare/1.27.0...1.28.0
 [1.27.0]: https://github.com/s3rgiosan/argus/compare/1.26.0...1.27.0
 [1.26.0]: https://github.com/s3rgiosan/argus/compare/1.25.1...1.26.0
 [1.25.1]: https://github.com/s3rgiosan/argus/compare/1.25.0...1.25.1
