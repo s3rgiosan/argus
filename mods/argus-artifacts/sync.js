@@ -6,6 +6,33 @@
 export const LOCK_MS = 120_000;
 
 /**
+ * One id per load of the mod. Herdr runs a mod's modules once per source version for all its
+ * copies, and again on every reload of the mod, so the copies of one build share this id.
+ */
+export const BUILD = Math.random().toString(36).slice(2, 10);
+
+/**
+ * The owner id of one copy: the build of this load, a slash, then `id`.
+ *
+ * @param {string} id
+ */
+export function ownerId(id) {
+  return `${BUILD}/${id}`;
+}
+
+/**
+ * The build that an owner id starts with, or null when it has none.
+ *
+ * @param {unknown} owner
+ * @returns {string | null}
+ */
+export function buildOf(owner) {
+  if (typeof owner !== "string") return null;
+  const slash = owner.indexOf("/");
+  return slash > 0 ? owner.slice(0, slash) : null;
+}
+
+/**
  * Whether this copy should fetch now.
  *
  * @param {{ now: number, fetchedAt?: number, lock?: { owner: string, until: number } | null, intervalMs: number, owner: string, force?: boolean }} input
@@ -71,8 +98,8 @@ export function releasedLock(owner) {
  * owner id starts with its build and a slash.
  *
  * @param {{ owner?: unknown, until: number } | null | undefined} lock
- * @param {string} build
+ * @param {string | null} build
  */
 export function lockOfBuild(lock, build) {
-  return lock && typeof lock.owner === "string" && lock.owner.startsWith(`${build}/`) ? lock : null;
+  return build && lock && typeof lock.owner === "string" && lock.owner.startsWith(`${build}/`) ? lock : null;
 }

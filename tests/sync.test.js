@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { shouldFetch, takeLock, holdsLock, lockNeedsRenewal, releasedLock, lockOfBuild, LOCK_MS } from "../lib/sync.js";
+import { shouldFetch, takeLock, holdsLock, lockNeedsRenewal, releasedLock, lockOfBuild, ownerId, buildOf, BUILD, LOCK_MS } from "../lib/sync.js";
 
 const now = 1_000_000;
 const base = { now, intervalMs: 300_000, owner: "a", force: false, lock: null };
@@ -67,4 +67,15 @@ test("lockOfBuild keeps a lock of the same build and drops one of another build"
   assert.equal(lockOfBuild({ owner: "copy-1", until: 5 }, "b1"), null);
   assert.equal(lockOfBuild(null, "b1"), null);
   assert.equal(lockOfBuild({ until: 5 }, "b1"), null);
+});
+
+test("ownerId puts the build of this load first, and buildOf reads it back", () => {
+  assert.match(BUILD, /^[a-z0-9]+$/);
+  const owner = ownerId("copy-1");
+  assert.equal(owner, `${BUILD}/copy-1`);
+  assert.equal(buildOf(owner), BUILD);
+  assert.equal(lockOfBuild(takeLock(owner, 0), buildOf(owner))?.owner, owner);
+  assert.equal(buildOf("copy-1"), null);
+  assert.equal(buildOf(null), null);
+  assert.equal(lockOfBuild({ owner: "copy-1", until: 5 }, buildOf("copy-1")), null);
 });
