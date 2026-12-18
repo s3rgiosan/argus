@@ -423,3 +423,36 @@ test("Mark reviewed clears the file's send error, and a file that left the board
   assert.equal(view.sendErrors.has("/home/test/repo/gone.md"), false);
   view.close();
 });
+
+test("text typed while a send runs stays in the box after the send", async () => {
+  const herdr = fakeHerdr();
+  const calls = slowHc(herdr);
+  const { view, cx } = await openPane(herdr);
+  // The 15 s time limit does not end, so the send finishes when the call answers.
+  cx.sleep = (ms) => (ms > 0 ? new Promise(() => {}) : Promise.resolve());
+  view.feedback.text = "Split step 2.";
+  view.send(cx);
+  await settle();
+  view.feedback.text = "Split step 2.\n\nAlso fix step 3.";
+  calls[0].resolve({ code: 0, stdout: "", stderr: "" });
+  await settle();
+  assert.equal(view.feedback.text, "Also fix step 3.");
+  view.close();
+});
+
+test("text typed while a send runs stays in the file's draft when the pane moved", async () => {
+  const herdr = fakeHerdr();
+  const calls = slowHc(herdr);
+  const { view, cx } = await openPane(herdr);
+  // The 15 s time limit does not end, so the send finishes when the call answers.
+  cx.sleep = (ms) => (ms > 0 ? new Promise(() => {}) : Promise.resolve());
+  view.feedback.text = "Split step 2.";
+  view.send(cx);
+  await settle();
+  view.feedback.text = "Split step 2. Then rename it.";
+  view.swapDraft("/home/test/repo/other.md");
+  calls[0].resolve({ code: 0, stdout: "", stderr: "" });
+  await settle();
+  assert.equal(view.drafts.get(PLAN), "Then rename it.");
+  view.close();
+});

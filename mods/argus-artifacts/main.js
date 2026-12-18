@@ -594,8 +594,11 @@ export default class Artifacts extends View {
       // The feedback is about the text on screen, which can be older than the board's checksum while a changed file loads.
       const crc = this.shown?.path === path && this.shown.textCrc !== null ? this.shown.textCrc : row.crc;
       setShared(REVIEWS_KEY, recordFeedback(readReviews(), path, crc, at));
-      this.drafts.delete(path);
-      if (this.draftPath === path) this.feedback.set_value("");
+      // Only the sent text leaves the box or the draft; anything typed after the click stays.
+      if (this.draftPath === path) this.feedback.set_value(afterSent(this.feedback.value(), text));
+      const draft = afterSent(this.drafts.get(path) ?? "", text);
+      if (draft === "") this.drafts.delete(path);
+      else this.drafts.set(path, draft);
       if (waiting) this.sendNote = { path, text: "The agent's terminal has an unfinished line. The feedback goes in when that line is sent or cleared, or about a minute after the last key, on a line below that text." };
       cx.notify();
       if (!waiting) return;
@@ -718,6 +721,15 @@ function statusLine(t, row, now) {
     .pb(10)
     .child(chip(t, "status", label, t[color] ?? t.muted))
     .child(div().min_w(0).text_size(12).text_color(t.dim).whitespace_normal().child(parts.join(" · ")));
+}
+
+/**
+ * What is left of a feedback box after `sent` went to the agent: the text typed after it when
+ * the box still starts with it, else the box as it is.
+ */
+function afterSent(current, sent) {
+  if (current.trim() === sent.trim()) return "";
+  return current.startsWith(sent) ? current.slice(sent.length).replace(/^\s+/, "") : current;
 }
 
 /** The error of an `hc send` reply, or null when it worked. */
