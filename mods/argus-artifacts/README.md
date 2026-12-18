@@ -16,8 +16,8 @@ The files that Claude Code agents write, ready to review in Herdr. The panel lis
 - Click a row: the file opens in a pane on the right of the current tab, or the tab's open file pane shows it.
 - File pane:
   - Header: the agent and the folder, the file's place in the panel's order (`3 of 9`) with ↑ and ↓ for the previous and next file, an open button (the app that the system sets for the file type, through `open` on macOS and `xdg-open` on Linux; a file that is not a document, such as a script, opens in the text editor on macOS and has no open button on Linux, so it never runs), and a button that copies the file's path. Then the file name, its review status, and when it was written and reviewed.
-  - Markdown renders, and its http and https links open in the browser. An SVG draws as a picture with its source under it. HTML shows a note, an Open in browser button and its source, because Herdr cannot show web pages. Any other file shows as code.
-  - A file over 1 MiB, or one that is not text, shows a note and the open button.
+  - Markdown renders, and its http and https links open in the browser. An SVG whose root has a valid `viewBox` draws as a picture with its source under it; any other SVG, or one that Herdr cannot copy to its cache, shows its source as code. HTML shows a note, an Open in browser button and its source, because Herdr cannot show web pages. Any other file shows as code.
+  - A file over 1 MiB, or one that is not text, shows a note, and the open button when the system has an opener for the file.
   - The pane reads the file again when the panel sees its checksum change.
 - Review bar at the bottom of the pane:
   - Feedback box and Send to agent: pastes `Review of <path>:` and your text, on a new line, into the terminal of the agent that wrote the file, with `hc send`, and presses Enter. ⌘Return in the box sends too. The file then moves to Feedback sent. When the agent writes it again, it moves back to To review with a "Changed" chip.
