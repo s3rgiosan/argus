@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { shouldFetch, takeLock, holdsLock, lockNeedsRenewal, releasedLock, LOCK_MS } from "../lib/sync.js";
+import { shouldFetch, takeLock, holdsLock, lockNeedsRenewal, releasedLock, lockOfBuild, LOCK_MS } from "../lib/sync.js";
 
 const now = 1_000_000;
 const base = { now, intervalMs: 300_000, owner: "a", force: false, lock: null };
@@ -56,4 +56,15 @@ test("releasedLock keeps the owner and ends the lock", () => {
 test("takeLock uses the given lock time", () => {
   assert.deepEqual(takeLock("a", now, 20_000), { owner: "a", until: now + 20_000 });
   assert.deepEqual(takeLock("a", now), { owner: "a", until: now + LOCK_MS });
+});
+
+test("lockOfBuild keeps a lock of the same build and drops one of another build", () => {
+  const lock = { owner: "b1/copy-1", until: 5 };
+  assert.equal(lockOfBuild(lock, "b1"), lock);
+  assert.equal(lockOfBuild({ owner: "b0/copy-1", until: 5 }, "b1"), null);
+  assert.equal(lockOfBuild({ owner: "b1x/copy-1", until: 5 }, "b1"), null);
+  // A lock written before owners carried a build.
+  assert.equal(lockOfBuild({ owner: "copy-1", until: 5 }, "b1"), null);
+  assert.equal(lockOfBuild(null, "b1"), null);
+  assert.equal(lockOfBuild({ until: 5 }, "b1"), null);
 });

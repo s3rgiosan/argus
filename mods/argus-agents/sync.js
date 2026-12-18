@@ -63,3 +63,16 @@ export function lockNeedsRenewal(lock, owner, now, lockMs = LOCK_MS) {
 export function releasedLock(owner) {
   return { owner, until: 0 };
 }
+
+/**
+ * The lock as the copies of build `build` see it, or null when another build of the mod wrote
+ * it. Herdr reloads every copy of a mod together and stops the old build's tasks without
+ * calling `close()`, so a lock of another build has no copy left to read or give it back. An
+ * owner id starts with its build and a slash.
+ *
+ * @param {{ owner?: unknown, until: number } | null | undefined} lock
+ * @param {string} build
+ */
+export function lockOfBuild(lock, build) {
+  return lock && typeof lock.owner === "string" && lock.owner.startsWith(`${build}/`) ? lock : null;
+}
