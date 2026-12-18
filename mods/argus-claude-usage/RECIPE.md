@@ -53,3 +53,4 @@ A panel with Claude plan usage for every Claude Code account on this computer, o
 - Props reach the mod through `props()` from `herdr`, not through `init`'s first argument.
 - macOS and Linux only.
 - Credit: the `get_usage` approach and the helper's steps follow [VladTemp27/herdr-mods](https://github.com/VladTemp27/herdr-mods) `usage-limits`, which credits [jmalicki/herdr-mod-ai-usage](https://github.com/jmalicki/herdr-mod-ai-usage). No code is copied.
+- Herdr reloads a mod without calling `close()`, so the old build never gives its lock back. The owner id comes from `ownerId` (`lib/sync.js`), which puts the build of this load first, and every lock read goes through `lockOfBuild`, so a lock of an earlier build counts as free and a reloaded copy reads at once.

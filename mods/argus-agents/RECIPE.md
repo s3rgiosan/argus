@@ -75,3 +75,4 @@ A Herdr panel of the agents that need the person: a card for each agent that wai
 - Do not call `setAgentOrder`: Herdr's Agents list sets the order of `agent.next`, and the last caller wins.
 - The tracker is keyed by terminal address. A lost terminal that comes back with a shell keeps its address and its entry.
 - `herdr-app check` renders only the first state; the cards, the lines, the folds and the popup need a live check.
+- Herdr reloads a mod without calling `close()`, so the old build never gives its lock back. The owner id comes from `ownerId` (`lib/sync.js`), which puts the build of this load first, and every lock read goes through `lockOfBuild`, so a lock of an earlier build counts as free and a reloaded copy reads at once.

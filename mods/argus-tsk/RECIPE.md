@@ -48,3 +48,4 @@ The tsk board as a Herdr panel, with the task in a pane beside the terminals. Ev
 - `InputState.new` is refused during render. The capture and settings fields are made in `init`. The per-task fields are made in the task read (`bindFields`), the block and review form fields in the click handler that opens the card (`openCard`), and the rename field in the square-pen's click handler (`startRename`).
 - A popup is as tall as its content (up to the height asked for): the scopes list sets its height from its rows (31 px each).
 - Herdr app 0.1.16 does not load a symlinked mod folder: copy it with `scripts/install.sh`.
+- Herdr reloads a mod without calling `close()`, so the old build never gives its lock back. The owner id comes from `ownerId` (`lib/sync.js`), which puts the build of this load first, and every lock read goes through `lockOfBuild`, so a lock of an earlier build counts as free and a reloaded copy reads at once.

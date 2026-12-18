@@ -44,7 +44,7 @@ const world = ({ jobs = {}, actions = [], terminals = [], read = async () => nul
     cleanUp: async () => ({ removed: [], kept: [] }),
   };
   const engine = createEngine({
-    owner: "me",
+    owner: "b1/me",
     runner,
     getShared: (key) => store[key],
     setShared: (key, value) => {
@@ -147,7 +147,7 @@ test("close keeps the lock while a tick runs, and gives it back when none runs",
   const ticking = engine.tick();
   await new Promise((resolve) => setImmediate(resolve));
   engine.close();
-  assert.equal(store[LOCK].owner, "me");
+  assert.equal(store[LOCK].owner, "b1/me");
   assert.ok(store[LOCK].until > NOW);
   release();
   await ticking;
@@ -325,4 +325,11 @@ test("a result over 1 MiB ends the step with a clear note", async () => {
   await engine.tick();
   assert.equal(store[JOBS].j1.steps.plan.state, "needs-you");
   assert.equal(store[JOBS].j1.steps.plan.note, "The result is over 1 MiB.");
+});
+
+test("the engine takes at once a lock that an earlier build of the mod left", async () => {
+  const { engine, store } = world({ jobs: {}, terminals: [] });
+  store[LOCK] = { owner: "b0/old-copy", until: NOW + 60_000 };
+  await engine.tick();
+  assert.equal(store[LOCK].owner, "b1/me");
 });

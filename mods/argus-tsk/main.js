@@ -17,7 +17,7 @@ import { debounce } from "./timing.js";
 import { expandAction, isExpanded, panelOf } from "./panel.js";
 import { parseStamp, stampArgs, storeChanged } from "./store.js";
 import { createGate } from "./gate.js";
-import { shouldFetch, takeLock, holdsLock, releasedLock } from "./sync.js";
+import { BUILD, shouldFetch, takeLock, holdsLock, lockOfBuild, ownerId, releasedLock } from "./sync.js";
 import { frame, header, subHeader, badge, iconButton, chip as tint, dropdownButton, fieldLabel, hint, errorLine, row, scrollArea, field, textBox, button, footer, sectionTitle, note, toggle, menuRow, commandField, menuPopup } from "./ui.js";
 import { probeIcons, iconResolver } from "./icons.js";
 import { MENU_ROW, MENU_TITLE, footHeight, menuKey, menuHeight, startAt } from "./menu.js";
@@ -59,7 +59,7 @@ const ICON = (name) => `mods/${MOD}/icons/${name}.svg`;
  */
 export default class Tasks extends View {
   init(_props, cx) {
-    this.owner = randomUUID();
+    this.owner = ownerId(randomUUID());
     this.view = props()?.view ?? "board";
     this.modSwitch = createModSwitch(MOD, { appHome, readTextFile, watchFolder, shared, setShared, checking });
     this.modSwitch.follow(cx, { off: (cx, off) => this.turned(off, cx) });
@@ -189,7 +189,7 @@ export default class Tasks extends View {
   }
 
   releaseLock() {
-    if (!holdsLock(shared(LOCK_KEY), this.owner, Date.now())) return;
+    if (!holdsLock(lockOfBuild(shared(LOCK_KEY), BUILD), this.owner, Date.now())) return;
     setShared(LOCK_KEY, releasedLock(this.owner));
   }
 
@@ -360,7 +360,7 @@ export default class Tasks extends View {
       const startedAt = Date.now();
       const board = readBoard();
       const due = this.force || board.readAt < this.since;
-      const fetch = shouldFetch({ now: startedAt, fetchedAt: board.readAt, lock: shared(LOCK_KEY), intervalMs: Infinity, owner: this.owner, force: due });
+      const fetch = shouldFetch({ now: startedAt, fetchedAt: board.readAt, lock: lockOfBuild(shared(LOCK_KEY), BUILD), intervalMs: Infinity, owner: this.owner, force: due });
       if (!fetch) {
         // Another copy is reading; check again once it is done.
         if (due) cx.timer.after(LOCK_RETRY, (cx) => this.startSync(cx));
@@ -368,14 +368,14 @@ export default class Tasks extends View {
       }
 
       setShared(LOCK_KEY, takeLock(this.owner, startedAt));
-      if (!holdsLock(shared(LOCK_KEY), this.owner, Date.now())) return;
+      if (!holdsLock(lockOfBuild(shared(LOCK_KEY), BUILD), this.owner, Date.now())) return;
       this.force = false;
       read = true;
       this.reading = true;
       cx.notify();
 
       const next = await this.readBoard(startedAt);
-      if (!holdsLock(shared(LOCK_KEY), this.owner, Date.now())) return;
+      if (!holdsLock(lockOfBuild(shared(LOCK_KEY), BUILD), this.owner, Date.now())) return;
       setShared(BOARD_KEY, next);
     } finally {
       this.reading = false;

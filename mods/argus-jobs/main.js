@@ -36,6 +36,7 @@ import { normalizeJobs, resultPath } from "./job.js";
 import { argvFor, headArgs } from "./launch.js";
 import { GIT_TIMEOUT, createRunner } from "./runner.js";
 import { createEngine, ACTIONS_KEY, JOBS_KEY } from "./engine.js";
+import { ownerId } from "./sync.js";
 import { queueAction, sections } from "./board.js";
 import { jobCard } from "./cards.js";
 import { createGate } from "./gate.js";
@@ -209,7 +210,7 @@ export default class Jobs extends View {
       },
     });
     this.engine = createEngine({
-      owner: randomUUID(),
+      owner: ownerId(randomUUID()),
       runner,
       getShared: shared,
       setShared,

@@ -14,7 +14,7 @@ import { parseReply, mergeEntry, pace, paceText, staleFetching } from "./usage.j
 import { formatDuration, formatAgo } from "./format.js";
 import { normalizeSettings, isHidden, toggleHidden, addExtra, removeExtra, setName, pendingMoves, INTERVALS } from "./settings.js";
 import { createGate } from "./gate.js";
-import { shouldFetch, takeLock, holdsLock, lockNeedsRenewal, releasedLock } from "./sync.js";
+import { BUILD, shouldFetch, takeLock, holdsLock, lockNeedsRenewal, lockOfBuild, ownerId, releasedLock } from "./sync.js";
 import { accountTitle } from "./title.js";
 import { dueAlerts } from "./alerts.js";
 import { frame, header, subHeader, iconButton, fieldLabel, row, scrollArea, field, button, footer, sectionTitle, note, errorLine, meter, toggle, commandField, intervalPicker } from "./ui.js";
@@ -43,7 +43,7 @@ const ICON = (name) => `mods/${MOD}/icons/${name}.svg`;
  */
 export default class ClaudeUsage extends View {
   init(_props, cx) {
-    this.owner = randomUUID();
+    this.owner = ownerId(randomUUID());
     this.view = "usage";
     this.gate = createGate();
     this.force = false;
@@ -66,7 +66,7 @@ export default class ClaudeUsage extends View {
     if (this.modSwitch.off) this.closeOff();
     moveOldKeys();
     // A quit during a fetch leaves the mark behind; no live lock means nobody is fetching.
-    if (staleFetching(readData(), shared(LOCK_KEY), Date.now())) writeData({ fetching: null });
+    if (staleFetching(readData(), lockOfBuild(shared(LOCK_KEY), BUILD), Date.now())) writeData({ fetching: null });
 
     cx.spawn(async (cx) => {
       await cx.sleep(0);
@@ -103,7 +103,7 @@ export default class ClaudeUsage extends View {
 
   /** Clears the account in progress and frees the lock, when this copy holds it. */
   releaseLock() {
-    if (!holdsLock(shared(LOCK_KEY), this.owner, Date.now())) return;
+    if (!holdsLock(lockOfBuild(shared(LOCK_KEY), BUILD), this.owner, Date.now())) return;
     writeData({ fetching: null });
     setShared(LOCK_KEY, releasedLock(this.owner));
   }
@@ -135,7 +135,7 @@ export default class ClaudeUsage extends View {
       const fetch = shouldFetch({
         now: startedAt,
         fetchedAt: data.fetchedAt,
-        lock: shared(LOCK_KEY),
+        lock: lockOfBuild(shared(LOCK_KEY), BUILD),
         intervalMs: settings.interval * MINUTE,
         owner: this.owner,
         force,
@@ -143,7 +143,7 @@ export default class ClaudeUsage extends View {
       if (!fetch) return;
 
       setShared(LOCK_KEY, takeLock(this.owner, startedAt));
-      if (!holdsLock(shared(LOCK_KEY), this.owner, Date.now())) return;
+      if (!holdsLock(lockOfBuild(shared(LOCK_KEY), BUILD), this.owner, Date.now())) return;
       this.force = false;
 
       fetched = true;
@@ -161,13 +161,13 @@ export default class ClaudeUsage extends View {
 
       for (const profile of visibleProfiles(profiles, settings.hidden, home())) {
         const checkedAt = Date.now();
-        if (this.modSwitch.off || !holdsLock(shared(LOCK_KEY), this.owner, checkedAt)) return;
-        if (lockNeedsRenewal(shared(LOCK_KEY), this.owner, checkedAt)) setShared(LOCK_KEY, takeLock(this.owner, checkedAt));
+        if (this.modSwitch.off || !holdsLock(lockOfBuild(shared(LOCK_KEY), BUILD), this.owner, checkedAt)) return;
+        if (lockNeedsRenewal(lockOfBuild(shared(LOCK_KEY), BUILD), this.owner, checkedAt)) setShared(LOCK_KEY, takeLock(this.owner, checkedAt));
         writeData({ fetching: profile.folder });
 
         const reply = await fetchUsage(profile, settings);
         // Another copy may have taken over while Claude Code ran.
-        if (!holdsLock(shared(LOCK_KEY), this.owner, Date.now())) return;
+        if (!holdsLock(lockOfBuild(shared(LOCK_KEY), BUILD), this.owner, Date.now())) return;
         const now = Date.now();
         const entry = mergeEntry(readData().byFolder[profile.folder], reply, now, settings.interval * MINUTE * 2 + MINUTE);
         writeData({ fetching: null, byFolder: { ...readData().byFolder, [profile.folder]: entry } });

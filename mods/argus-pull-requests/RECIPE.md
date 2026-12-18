@@ -87,3 +87,4 @@ GitHub pull requests and GitLab merge requests as a Herdr panel, with one pull r
 - Herdr app 0.1.16 does not load a symlinked mod folder: copy it with `scripts/install.sh`.
 - A `gh` or `glab` command setting that does not run falls back to PATH and the install folders, so a wrong setting shows no note while one of those runs.
 - A GitHub Enterprise host is read as GitLab, because every host other than github.com and a few known other forges is treated as GitLab.
+- Herdr reloads a mod without calling `close()`, so the old build never gives its lock back. The owner id comes from `ownerId` (`lib/sync.js`), and `lib/board-sync.js` reads the lock through `lockOfBuild` with that id's build, so a lock of an earlier build counts as free and a reloaded copy reads at once.

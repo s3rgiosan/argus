@@ -54,3 +54,4 @@ GitHub issues and GitLab issues as a Herdr panel, with one issue in a pane besid
 - `InputState.new` is refused during render: the fields are made in `init` (`createInputs`).
 - A popup is as tall as its content, up to the height asked for: the scopes list sets its height with `menuHeight`.
 - Herdr app 0.1.16 does not load a symlinked mod folder: copy it with `scripts/install.sh`.
+- Herdr reloads a mod without calling `close()`, so the old build never gives its lock back. The owner id comes from `ownerId` (`lib/sync.js`), and `lib/board-sync.js` reads the lock through `lockOfBuild` with that id's build, so a lock of an earlier build counts as free and a reloaded copy reads at once.

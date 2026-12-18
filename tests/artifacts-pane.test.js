@@ -7,7 +7,7 @@ const ACCOUNT = "/home/test/.claude";
 const PLAN = "/home/test/repo/plan.md";
 const KEY = `${ACCOUNT}|s-1`;
 /** The build id of the loaded mod, so a lock can come from another copy of the same build. */
-const { BUILD } = await import(new URL("../mods/argus-artifacts/main.js", import.meta.url).href);
+const { BUILD } = await import(new URL("../mods/argus-artifacts/sync.js", import.meta.url).href);
 const OTHER = `${BUILD}/other`;
 /** Waits until `view` has no read running. */
 const idle = async (view) => {

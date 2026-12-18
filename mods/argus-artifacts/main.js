@@ -41,7 +41,7 @@ import {
   withdrawFeedback,
 } from "./artifacts.js";
 import { boardChanged, createReader } from "./reader.js";
-import { holdsLock, lockNeedsRenewal, lockOfBuild, releasedLock, takeLock } from "./sync.js";
+import { BUILD, holdsLock, lockNeedsRenewal, lockOfBuild, ownerId, releasedLock, takeLock } from "./sync.js";
 import { duration } from "./duration.js";
 import { fileName, fitSize, openCommand, readState, svgSize } from "./file-view.js";
 import { isTimeout, withTimeout } from "./timeout.js";
@@ -91,15 +91,9 @@ const STATUS = {
  * The copy that holds the lock in `shared` runs the reads, whether it is the panel or a pane.
  * Turned off in `argus.json`, a copy draws nothing and starts no read, and a popup closes.
  */
-/**
- * One id per load of this module. Herdr runs the module once per source version for all copies,
- * so the copies of one build share it, and the read lock of an earlier build is free.
- */
-export const BUILD = Math.random().toString(36).slice(2, 10);
-
 export default class Artifacts extends View {
   init(_props, cx) {
-    this.owner = `${BUILD}/${randomUUID()}`;
+    this.owner = ownerId(randomUUID());
     this.view = props()?.view ?? "board";
     this.modSwitch = createModSwitch(MOD, { appHome, readTextFile, watchFolder, shared, setShared, checking });
     this.modSwitch.follow(cx, { off: (cx, off) => this.turned(off, cx) });
