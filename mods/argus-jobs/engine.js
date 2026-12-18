@@ -66,16 +66,17 @@ export function createEngine(io) {
     pendingKills: [],
 
     /**
-     * Keeps the engine lock for this copy. Returns false when another copy holds it.
+     * Keeps the engine lock for this copy. Returns false when another copy holds it. The live lock
+     * of an older build also holds, because that build can still be starting a step.
      * The lock is written again only when less than half of its time is left.
      */
     keepLock() {
       const now = io.now();
-      const lock = lockOfBuild(io.getShared(LOCK_KEY), buildOf(io.owner));
+      const lock = lockOfBuild(io.getShared(LOCK_KEY), buildOf(io.owner), { olderFree: false });
       if (!holdsLock(lock, io.owner, now)) {
         if (!shouldFetch({ now, lock, intervalMs: 0, owner: io.owner, force: true })) return false;
         io.setShared(LOCK_KEY, takeLock(io.owner, now, ENGINE_LOCK_MS));
-        return holdsLock(lockOfBuild(io.getShared(LOCK_KEY), buildOf(io.owner)), io.owner, io.now());
+        return holdsLock(lockOfBuild(io.getShared(LOCK_KEY), buildOf(io.owner), { olderFree: false }), io.owner, io.now());
       }
       if (lockNeedsRenewal(lock, io.owner, now, ENGINE_LOCK_MS)) io.setShared(LOCK_KEY, takeLock(io.owner, now, ENGINE_LOCK_MS));
       return true;
@@ -83,7 +84,7 @@ export function createEngine(io) {
 
     /** Gives the lock back, unless a tick runs now: then the lock runs out by itself, so no copy takes over a step that starts. */
     close() {
-      if (engine.ticking || !holdsLock(lockOfBuild(io.getShared(LOCK_KEY), buildOf(io.owner)), io.owner, io.now())) return;
+      if (engine.ticking || !holdsLock(lockOfBuild(io.getShared(LOCK_KEY), buildOf(io.owner), { olderFree: false }), io.owner, io.now())) return;
       io.setShared(LOCK_KEY, releasedLock(io.owner));
     },
 

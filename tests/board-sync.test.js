@@ -30,7 +30,7 @@ function harness({ read, folders = () => [], probeNew = async (list) => list.map
   const sync = createBoardSync({
     boardKey: BOARD,
     lockKey: LOCK,
-    owner: "b1/me",
+    owner: "000000010-aaaaaa/me",
     mod: "example-mod",
     failure: "Could not read the items",
     shared: (key) => store.get(key),
@@ -77,7 +77,7 @@ test("a fresh board is not read again until a refresh", async () => {
 test("a forced read waits while another copy holds the lock", async () => {
   let reads = 0;
   const h = harness({ read: async () => board({ notes: [`read ${++reads}`] }) });
-  h.store.set(LOCK, takeLock("b1/other", Date.now()));
+  h.store.set(LOCK, takeLock("000000010-aaaaaa/other", Date.now()));
   h.sync.refresh(h.cx);
   await h.settle();
   assert.equal(reads, 0);
@@ -125,17 +125,17 @@ test("merge sees the board in shared state, and folders the watch added during t
 
 test("renew writes the lock only past half of its time", async () => {
   const h = harness({ read: async () => board() });
-  h.store.set(LOCK, { owner: "b1/me", until: Date.now() + 100_000 });
+  h.store.set(LOCK, { owner: "000000010-aaaaaa/me", until: Date.now() + 100_000 });
   h.sync.renew();
   assert.ok(h.store.get(LOCK).until - Date.now() <= 100_000);
-  h.store.set(LOCK, { owner: "b1/me", until: Date.now() + 10_000 });
+  h.store.set(LOCK, { owner: "000000010-aaaaaa/me", until: Date.now() + 10_000 });
   h.sync.renew();
   assert.ok(h.store.get(LOCK).until - Date.now() > 100_000);
-  h.store.set(LOCK, { owner: "b1/other", until: Date.now() + 10_000 });
+  h.store.set(LOCK, { owner: "000000010-aaaaaa/other", until: Date.now() + 10_000 });
   h.sync.renew();
-  assert.equal(h.store.get(LOCK).owner, "b1/other");
+  assert.equal(h.store.get(LOCK).owner, "000000010-aaaaaa/other");
   h.sync.release();
-  assert.equal(h.store.get(LOCK).owner, "b1/other");
+  assert.equal(h.store.get(LOCK).owner, "000000010-aaaaaa/other");
 });
 
 test("the folder watch lists folders with no new project and forces a read for a new one", async () => {
@@ -221,7 +221,7 @@ test("a read that stops answering is dropped once its lock ends, and the next sy
   assert.equal(reads, 1);
 
   // The lock ends with no renewal: the read counts as stopped.
-  h.store.set(LOCK, { owner: "b1/me", until: Date.now() - 1 });
+  h.store.set(LOCK, { owner: "000000010-aaaaaa/me", until: Date.now() - 1 });
   assert.equal(h.sync.reading, false);
   h.sync.start(h.cx);
   await tick();
@@ -250,7 +250,7 @@ test("a stopped read that fails late leaves no note", async () => {
   const h = harness({ read: () => answers[reads++].promise });
   h.sync.start(h.cx);
   await tick();
-  h.store.set(LOCK, { owner: "b1/me", until: Date.now() - 1 });
+  h.store.set(LOCK, { owner: "000000010-aaaaaa/me", until: Date.now() - 1 });
   h.sync.start(h.cx);
   await tick();
   assert.equal(reads, 2);
@@ -262,11 +262,21 @@ test("a stopped read that fails late leaves no note", async () => {
   assert.equal(h.sync.reading, false);
 });
 
-test("a lock that an earlier build of the mod left does not stop a due read", async () => {
+test("an older build's live lock does not stop a due read", async () => {
   const h = harness({ read: async (startedAt) => board({ readAt: startedAt, folders: ["/home/test/a"] }) });
-  h.store.set(LOCK, { owner: "b0/old-copy", until: Date.now() + 100_000 });
+  h.store.set(LOCK, { owner: "000000001-aaaaaa/old-copy", until: Date.now() + 100_000 });
   h.sync.start(h.cx);
   await h.settle();
   assert.deepEqual(h.readBoard().folders, ["/home/test/a"]);
-  assert.equal(h.store.get(LOCK).owner, "b1/me");
+  assert.equal(h.store.get(LOCK).owner, "000000010-aaaaaa/me");
+});
+
+test("a newer build's live lock stops a due read", async () => {
+  let reads = 0;
+  const h = harness({ read: async (startedAt) => board({ readAt: startedAt, notes: [`read ${++reads}`] }) });
+  h.store.set(LOCK, { owner: "000000020-aaaaaa/new-copy", until: Date.now() + 100_000 });
+  h.sync.start(h.cx);
+  await h.settle();
+  assert.equal(reads, 0);
+  assert.equal(h.store.get(LOCK).owner, "000000020-aaaaaa/new-copy");
 });

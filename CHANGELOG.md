@@ -17,7 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- After an update or a reinstall, the Agents overview, Claude usage, tsk, Jobs, Pull requests and Issues mods read again at once. Herdr reloads a mod without letting the old version give back its read lock, so the new version waited for that lock to run out: up to 2 minutes, or 20 seconds for the Agents overview. A lock now carries the version that took it, through `ownerId` and `lockOfBuild` in `lib/sync.js`, and a lock of an earlier version counts as free.
+- After Herdr reloads a mod, for example after an update or a reinstall, the Agents overview, Claude usage, tsk, Pull requests and Issues mods read again at once. Herdr reloads a mod on any change to its files, and it does not let the old version give back its read lock, so the new version waited for that lock to run out: up to 2 minutes, or 20 seconds for the Agents overview. A lock now carries the version that took it, through `ownerId` and `lockOfBuild` in `lib/sync.js`, and the lock of an older version counts as free. An older version that still runs can no longer take the lock back from a newer version. Jobs still waits for the lock of an older version to run out, so a step that the older version is starting never starts twice.
 
 ## [1.27.0] - 2026-12-16
 
