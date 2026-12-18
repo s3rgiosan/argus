@@ -202,3 +202,10 @@ test("openCommand opens a file with the system's default app on macOS and Linux 
   assert.equal(openCommand("windows", "/home/test/plan.md"), null);
   assert.equal(openCommand(undefined, "/home/test/plan.md"), null);
 });
+
+test("openCommand opens a file as text, so a script is shown and never run", () => {
+  assert.deepEqual(openCommand("macos", "/home/test/run.sh", { asText: true }), { command: "open", args: ["-t", "/home/test/run.sh"] });
+  // xdg-open has no way to say "as text".
+  assert.equal(openCommand("linux", "/home/test/run.sh", { asText: true }), null);
+  assert.equal(openCommand("windows", "/home/test/run.sh", { asText: true }), null);
+});

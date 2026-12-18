@@ -22,7 +22,7 @@ const withStep = (job, stepId, change) => ({ ...job, steps: { ...job.steps, [ste
 const live = (address, extra = {}) => ({ address, state: "live", status: "working", turn: 0, program: { shell: false }, ...extra });
 
 // A fake Herdr: shared state, terminals, panes and a runner that record what the engine does.
-const world = ({ jobs = {}, actions = [], terminals = [], read = async () => null, choices = [{ id: "claude" }] } = {}) => {
+const world = ({ jobs = {}, actions = [], terminals = [], read = async () => null, choices = [{ id: "claude" }], owner = "000000010-aaaaaa/me" } = {}) => {
   const store = { [JOBS]: jobs, [ACTIONS]: actions };
   const calls = { starts: [], kills: [], runs: [], reports: [], reads: [] };
   const state = { terminals, choices, now: NOW };
@@ -44,7 +44,7 @@ const world = ({ jobs = {}, actions = [], terminals = [], read = async () => nul
     cleanUp: async () => ({ removed: [], kept: [] }),
   };
   const engine = createEngine({
-    owner: "me",
+    owner,
     runner,
     getShared: (key) => store[key],
     setShared: (key, value) => {
@@ -147,7 +147,7 @@ test("close keeps the lock while a tick runs, and gives it back when none runs",
   const ticking = engine.tick();
   await new Promise((resolve) => setImmediate(resolve));
   engine.close();
-  assert.equal(store[LOCK].owner, "me");
+  assert.equal(store[LOCK].owner, "000000010-aaaaaa/me");
   assert.ok(store[LOCK].until > NOW);
   release();
   await ticking;
@@ -325,4 +325,24 @@ test("a result over 1 MiB ends the step with a clear note", async () => {
   await engine.tick();
   assert.equal(store[JOBS].j1.steps.plan.state, "needs-you");
   assert.equal(store[JOBS].j1.steps.plan.note, "The result is over 1 MiB.");
+});
+
+test("an older build's live lock keeps the engine from the lock and from starting a step, until it runs out", async () => {
+  const { engine, store, calls, state } = world({ jobs: { j1: makeJob("j1") }, terminals: [live("t9")] });
+  store[LOCK] = { owner: "000000001-aaaaaa/old-copy", until: NOW + 60_000 };
+  assert.equal(engine.keepLock(), false);
+  await engine.tick();
+  assert.deepEqual(calls.starts, []);
+  assert.equal(store[LOCK].owner, "000000001-aaaaaa/old-copy");
+  state.now = NOW + 60_001;
+  await engine.tick();
+  assert.equal(store[LOCK].owner, "000000010-aaaaaa/me");
+  assert.deepEqual(calls.starts, ["j1/plan"]);
+});
+
+test("an engine of an older build does not take a newer build's live lock", async () => {
+  const { engine, store } = world({ jobs: {}, terminals: [], owner: "000000001-aaaaaa/old-copy" });
+  store[LOCK] = { owner: "000000010-aaaaaa/me", until: NOW + 60_000 };
+  assert.equal(engine.keepLock(), false);
+  assert.equal(store[LOCK].owner, "000000010-aaaaaa/me");
 });

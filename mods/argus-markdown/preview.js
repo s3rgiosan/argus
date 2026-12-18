@@ -3,12 +3,10 @@
 // note for a file it cannot show. No Herdr imports, so Node can test it.
 
 import { isMarkdownPath } from "./markdown-target.js";
+import { fileName } from "./file-view.js";
 
 export { MOD, FILES_KEY, isMarkdownPath, withFile } from "./markdown-target.js";
-
-export const NOT_FOUND = "File not found";
-export const TOO_LARGE = "File too large to preview (over 1 MiB)";
-export const UNREADABLE = "Cannot read this file";
+export { NOT_FOUND, TOO_LARGE, UNREADABLE, fileName, fitSize, openCommand, readState, svgSize } from "./file-view.js";
 
 /**
  * The file, tab and pane of a terminal click the preview handles: a local
@@ -22,31 +20,6 @@ export function clickTarget({ link, source }) {
   if (source.machine !== null || !source.pane || !source.tab) return null;
   if (!isMarkdownPath(link.path)) return null;
   return { path: link.path, tab: source.tab, pane: source.pane };
-}
-
-/** The last part of a path. */
-export function fileName(path) {
-  return path.slice(path.lastIndexOf("/") + 1);
-}
-
-/**
- * The command that opens `path` in the app the system sets for its file type,
- * for Herdr's `window().platform`. Null on other platforms, where the pane
- * shows no open button.
- *
- * @param {string | undefined} platform
- * @param {string} path
- * @returns {{ command: string, args: string[] } | null}
- */
-export function openCommand(platform, path) {
-  switch (platform) {
-    case "macos":
-      return { command: "open", args: [path] };
-    case "linux":
-      return { command: "xdg-open", args: [path] };
-    default:
-      return null;
-  }
 }
 
 /** The folder of a path; "/" for a file at the root. */
@@ -110,22 +83,6 @@ export function resolveDocLink(href, from) {
   }
   const path = normalize(target.startsWith("/") ? target : `${folderOf(from)}/${target}`);
   return isMarkdownPath(path) ? { kind: "doc", path } : null;
-}
-
-/**
- * The document, or the note to show, for one read of the file.
- *
- * @param {string | null} text What `readTextFile` gave.
- * @param {unknown} error What it threw, or null.
- * @returns {{ kind: "doc", text: string } | { kind: "note", text: string }}
- */
-export function readState(text, error) {
-  if (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    return { kind: "note", text: /exceeds 1 MiB/.test(message) ? TOO_LARGE : UNREADABLE };
-  }
-  if (text === null) return { kind: "note", text: NOT_FOUND };
-  return { kind: "doc", text };
 }
 
 /** Where drawn diagrams are kept, relative to Herdr's app folder. */
@@ -253,32 +210,4 @@ export function isDarkColor(color) {
   });
   const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
   return luminance < 0.5;
-}
-
-/**
- * The size of an SVG from its root `viewBox`, or null.
- *
- * @param {string} svg
- * @returns {{ w: number, h: number } | null}
- */
-export function svgSize(svg) {
-  const root = /<svg\b[^>]*>/i.exec(svg)?.[0] ?? "";
-  const box = /\bviewBox\s*=\s*["']([^"']*)["']/i.exec(root)?.[1];
-  if (!box) return null;
-  const numbers = box.trim().split(/[\s,]+/).map(Number);
-  if (numbers.length !== 4 || numbers.some((n) => !Number.isFinite(n))) return null;
-  const [, , w, h] = numbers;
-  return w > 0 && h > 0 ? { w, h } : null;
-}
-
-/**
- * A size scaled down to fit `maxW`, keeping its ratio; never scaled up.
- *
- * @param {{ w: number, h: number }} size
- * @param {number} maxW
- * @returns {{ w: number, h: number }}
- */
-export function fitSize(size, maxW) {
-  if (!(maxW > 0) || size.w <= maxW) return size;
-  return { w: maxW, h: (size.h * maxW) / size.w };
 }

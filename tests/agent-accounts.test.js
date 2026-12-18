@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { accountCache, accountProgram, configDirOf, readAccountCache } from "../lib/agent-accounts.js";
+import { accountCache, accountFolderOf, accountProgram, configDirOf, readAccountCache } from "../lib/agent-accounts.js";
 
 const HOME = "/home/test";
 const CLAUDE = { key: "claude", name: "Claude Code", icon: "icons/claude.svg", tint: false, tile: null, color: null, shell: false, agent: true };
@@ -58,4 +58,26 @@ test("readAccountCache: a valid value comes back, anything else is null", () => 
   for (const bad of [undefined, null, 3, "x", [], { text: 3, known: [], agents: {} }, { text: "{}", known: {}, agents: {} }, { text: "{}", known: [], agents: [] }]) {
     assert.equal(readAccountCache(bad), null);
   }
+});
+
+test("accountFolderOf reads a process's account folder with ps eww, and gives null when ps fails", async () => {
+  const calls = [];
+  const exec = async (command, args, options) => {
+    calls.push([command, args, options]);
+    return { code: 0, stdout: "claude CLAUDE_CONFIG_DIR=/home/test/.claude-work TERM=xterm\n", stderr: "" };
+  };
+  assert.equal(await accountFolderOf(exec, 42, HOME, 5000), "/home/test/.claude-work");
+  assert.deepEqual(calls, [["ps", ["eww", "-o", "command=", "-p", "42"], { timeout: 5000 }]]);
+  assert.equal(await accountFolderOf(async () => ({ code: 1, stdout: "", stderr: "no such process" }), 42, HOME, 5000), null);
+  assert.equal(
+    await accountFolderOf(
+      async () => {
+        throw new Error("ps not found");
+      },
+      42,
+      HOME,
+      5000,
+    ),
+    null,
+  );
 });

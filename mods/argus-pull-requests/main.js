@@ -22,6 +22,7 @@ import { checkoutBranch, checkoutPlan, aheadCount, aheadRefusal } from "./checko
 import { gitError, defaultBranchArgs, defaultBranchOf, tipArgs, remoteHeadsArgs, parseRemoteHeads, issueBranch, filterItems, folderExistsMessage, worktreeListArgs } from "./worktree.js";
 import { createWorktreeRunner, GIT_LONG_TIMEOUT } from "./worktree-runner.js";
 import { createBoardSync } from "./board-sync.js";
+import { ownerId } from "./sync.js";
 import { createLimiter, mapPool } from "./pool.js";
 import { createForgeRunner, CLI_CONCURRENCY, CLI_TIMEOUT, GIT_TIMEOUT } from "./forge-runner.js";
 import { branchDelete, branchReflogArgs, fetchedRefusal, reviewBranchListArgs, orphanReviewBranches, startsRunning, branchRefusal, dirtyRefusal, removePlan, reviewBranch, accountSettings, prefillNext, reviewPlan, reviewPrompt, reviewRuns, startRefusal, promptFileRefusal, promptFileFor, promptFileReadError, requestFolder, templateUses, goneRefusal, keepRuns, takesRequest, resultFor, withResult, markSeen, startState, startMessage, hidesRemoved, templateRefusal, REVIEW_RUN_MS, REVIEW_TAKE_MS } from "./review.js";
@@ -80,7 +81,7 @@ const ICON = (name) => `mods/${MOD}/icons/${name}.svg`;
  */
 export default class PullRequests extends View {
   init(_props, cx) {
-    this.owner = randomUUID();
+    this.owner = ownerId(randomUUID());
     this.view = props()?.view ?? "board";
     this.modSwitch = createModSwitch(MOD, { appHome, readTextFile, watchFolder, shared, setShared, checking });
     this.modSwitch.follow(cx, { off: (cx, off) => this.turned(off, cx) });

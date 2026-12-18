@@ -13,6 +13,7 @@ import { GH_PAUSE_KEY, createGhGate, runSearches } from "./gh-pause.js";
 import { INTERVALS, ageText, followStatus, readAgeLine, workedAtOf, normalizeSettings, positionIn, rereadDue, scopeCuts, scopeReads, scopeRepos, searchRead } from "./forge-board.js";
 import { createForgeRunner, CLI_CONCURRENCY, CLI_TIMEOUT } from "./forge-runner.js";
 import { createBoardSync } from "./board-sync.js";
+import { ownerId } from "./sync.js";
 import { createWorktreeRunner } from "./worktree-runner.js";
 import { readForge, saveForge } from "./forge-settings.js";
 import { mapPool } from "./pool.js";
@@ -58,7 +59,7 @@ const GH_SEARCHES = [
  */
 export default class Issues extends View {
   init(_props, cx) {
-    this.owner = randomUUID();
+    this.owner = ownerId(randomUUID());
     this.view = props()?.view ?? "board";
     this.modSwitch = createModSwitch(MOD, { appHome, readTextFile, watchFolder, shared, setShared, checking });
     this.modSwitch.follow(cx, { off: (cx, off) => this.turned(off, cx) });

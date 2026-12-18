@@ -47,7 +47,7 @@ import {
   sentNotice,
 } from "./details.js";
 import { createGate } from "./gate.js";
-import { shouldFetch, takeLock, holdsLock, lockNeedsRenewal, releasedLock } from "./sync.js";
+import { BUILD, shouldFetch, takeLock, holdsLock, lockNeedsRenewal, lockOfBuild, ownerId, releasedLock } from "./sync.js";
 import { frame, header, badge, row, scrollArea, sectionTitle, note, menuRow, menuPopup, foldTitle } from "./ui.js";
 import { probeIcons, iconResolver } from "./icons.js";
 import { menuKey, menuHeight } from "./menu.js";
@@ -111,7 +111,7 @@ export default class AgentsBoard extends View {
     // The two maps hold the last read time of each screen (by address) and diff (by folder).
     // `closed` is true after close() runs, and then this copy starts no read.
     this.closed = false;
-    this.owner = randomUUID();
+    this.owner = ownerId(randomUUID());
     this.gate = createGate();
     this.readAt = {};
     this.diffAt = {};
@@ -169,7 +169,7 @@ export default class AgentsBoard extends View {
 
   /** Gives the read lock back when this copy holds it. */
   releaseLock() {
-    if (!holdsLock(shared(LOCK_KEY), this.owner, Date.now())) return;
+    if (!holdsLock(lockOfBuild(shared(LOCK_KEY), BUILD), this.owner, Date.now())) return;
     setShared(LOCK_KEY, releasedLock(this.owner));
   }
 
@@ -190,11 +190,11 @@ export default class AgentsBoard extends View {
   keepLock() {
     if (this.closed || this.modSwitch.off) return false;
     const now = Date.now();
-    const lock = shared(LOCK_KEY);
+    const lock = lockOfBuild(shared(LOCK_KEY), BUILD);
     if (!holdsLock(lock, this.owner, now)) {
       if (!shouldFetch({ now, lock, intervalMs: 0, owner: this.owner, force: true })) return false;
       setShared(LOCK_KEY, takeLock(this.owner, now, READ_LOCK_MS));
-      return holdsLock(shared(LOCK_KEY), this.owner, Date.now());
+      return holdsLock(lockOfBuild(shared(LOCK_KEY), BUILD), this.owner, Date.now());
     }
     if (lockNeedsRenewal(lock, this.owner, now, READ_LOCK_MS)) setShared(LOCK_KEY, takeLock(this.owner, now, READ_LOCK_MS));
     return true;

@@ -58,6 +58,7 @@ function fakeCx() {
 
 for (const [mod, title, view] of [
   ["argus-agents", "Overview", "snooze"],
+  ["argus-artifacts", "Artifacts", "scopes"],
   ["argus-issues", "Issues", "scopes"],
   ["argus-pull-requests", "Pull requests", "scopes"],
   ["argus-tsk", "Tasks", "scopes"],
