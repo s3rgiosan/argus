@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- The Argus sidebar saves the order of the spaces inside each group in `argus-space-groups` and puts it back when Herdr starts again. Before, the groups came back after a Herdr update, but the spaces inside each group could be in a different order.
+
 ## [1.28.1] - 2026-12-18
 
 ### Fixed

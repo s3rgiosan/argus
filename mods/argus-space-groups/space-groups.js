@@ -6,6 +6,15 @@ import { isObject } from "./values.js";
 /** The shared-state key that holds the groups. */
 export const KEY = "argus-spaces.groups";
 
+/**
+ * The shared-state key that holds the saved space order: membership keys, in
+ * the order Herdr last showed them. A sidebar copy puts it back when it starts.
+ */
+export const ORDER_KEY = "argus-spaces.order";
+
+/** The longest time in ms that a sidebar copy puts the saved order back after it starts. */
+export const RESTORE_MAX = 20000;
+
 /** The localStorage key that holds the folded sections of a sidebar copy. */
 export const FOLDED_KEY = "argus-spaces.groups.folded";
 
@@ -225,29 +234,100 @@ const machineOf = (row) => row.w.machine ?? null;
 
 /**
  * The sidebar rows sorted by group: groups in store order, rows without a
- * group last. The sort is stable and stays inside each run of rows of one
- * machine, because Herdr moves a space only inside its machine's block.
+ * group last. Inside a group, rows follow `order` when it is given; rows whose
+ * key is not in it come after, in Herdr's order. The sort is stable and stays
+ * inside each run of rows of one machine, because Herdr moves a space only
+ * inside its machine's block.
  *
  * @template {{ w: { machine?: string | null } }} Row
  * @param {Row[]} rows
  * @param {Store} store
  * @param {(row: Row) => string} keyOf
+ * @param {string[]} [order] Membership keys, from `readOrder`.
  * @returns {Row[]} A new array of the same rows.
  */
-export function sortRows(rows, store, keyOf) {
+export function sortRows(rows, store, keyOf, order = []) {
   const rank = new Map(store.groups.map((group, i) => [group.id, i]));
   const rankOf = (row) => rank.get(groupOf(store, keyOf(row))) ?? store.groups.length;
+  const at = new Map(order.map((key, i) => [key, i]));
+  const placeOf = (row) => at.get(keyOf(row)) ?? order.length;
   const out = [];
   let start = 0;
   while (start < rows.length) {
     let end = start + 1;
     while (end < rows.length && machineOf(rows[end]) === machineOf(rows[start])) end++;
-    const run = rows.slice(start, end).map((row, i) => ({ row, i, rank: rankOf(row) }));
-    run.sort((a, b) => a.rank - b.rank || a.i - b.i);
+    const run = rows.slice(start, end).map((row, i) => ({ row, i, rank: rankOf(row), place: placeOf(row) }));
+    run.sort((a, b) => a.rank - b.rank || a.place - b.place || a.i - b.i);
     for (const item of run) out.push(item.row);
     start = end;
   }
   return out;
+}
+
+/**
+ * The saved space order as a list of unique keys. A bad value gives an empty list.
+ *
+ * @param {unknown} value
+ * @returns {string[]}
+ */
+export function readOrder(value) {
+  if (!Array.isArray(value)) return [];
+  return [...new Set(value.filter((key) => typeof key === "string" && key !== ""))];
+}
+
+/**
+ * The saved order brought up to date: the `seen` keys in Herdr's order, then
+ * each saved key that is not seen and that `keep` accepts, right after the
+ * saved key that was before it. So a repo that is closed for now keeps its place.
+ *
+ * @param {string[]} saved From `readOrder`.
+ * @param {string[]} seen The membership keys of the open spaces, in Herdr's order.
+ * @param {(key: string) => boolean} keep
+ * @returns {string[]}
+ */
+export function mergeOrder(saved, seen, keep) {
+  const out = [...new Set(seen)];
+  const placed = new Set(out);
+  let before = null;
+  for (const key of saved) {
+    if (placed.has(key)) {
+      before = key;
+      continue;
+    }
+    if (!keep(key)) continue;
+    out.splice(before === null ? 0 : out.indexOf(before) + 1, 0, key);
+    placed.add(key);
+    before = key;
+  }
+  return out;
+}
+
+/**
+ * The `keep` test of `mergeOrder`: a key that is not seen stays while it is in
+ * a group, except the key of a closed space that is not in a repo.
+ *
+ * @param {Store} store
+ * @param {Set<string> | null} liveIds The ids of the open spaces, or null while a machine can hide spaces.
+ * @returns {(key: string) => boolean}
+ */
+export function orderKeep(store, liveIds) {
+  return (key) => {
+    if (groupOf(store, key) === null) return false;
+    const id = spaceIdOf(key);
+    return id === null || liveIds === null || liveIds.has(id);
+  };
+}
+
+/**
+ * True when a sidebar copy stops putting the saved order back: every machine
+ * lists its spaces, the git info of every space is known, and Herdr's order
+ * matches the target. After `RESTORE_MAX` ms it stops in any case.
+ *
+ * @param {{ elapsed: number, ready: boolean, known: boolean, settled: boolean }} look
+ * @returns {boolean}
+ */
+export function restoreOver({ elapsed, ready, known, settled }) {
+  return elapsed >= RESTORE_MAX || (ready && known && settled);
 }
 
 /**

@@ -8,6 +8,7 @@ The popups behind the space groups in the Argus sidebar (`argus-sheet-side`, or 
 - A drag of a space onto a group header, or onto a space in another group, puts it in that group. The No group header takes a space out of its group.
 - A group belongs to the repo, not to the space: every worktree space of a repo is in its group, and a repo that you open again comes back in its group. A space outside any repo is grouped on its own, until it closes.
 - Herdr's space order follows the groups, so the numbers on the narrow rail match the sidebar.
+- The order of the spaces inside each group is saved. When Herdr starts again, for example after an update, the sidebar puts the spaces back in that order. A drag or any other move of a space after that is saved too.
 - Delete group asks nothing first. Its spaces go to No group.
 - With no groups, the sidebar is Herdr's, plus the New group button.
 
