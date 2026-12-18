@@ -1,6 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
+  GREP_SCRIPT,
   READ_MS,
   STAT_MS,
   WRITES_PATTERN,
@@ -34,7 +39,8 @@ import {
   sessionForPid,
   sessionKey,
   transcriptPath,
-  writesArgs,
+  mergeGrepResults,
+  parseGrepScript,
   subagentsDir,
   withdrawFeedback,
 } from "../mods/argus-artifacts/artifacts.js";
@@ -92,10 +98,118 @@ test("sessionForPid takes the pid's own session, else the one of a process under
   assert.equal(sessionForPid(sessions, 10, () => [11]), null);
 });
 
-test("writesArgs greps the transcript, and its subagents folder when it has one", () => {
-  const transcript = `${ACCOUNT}/projects/-r/s-1.jsonl`;
-  assert.deepEqual(writesArgs(transcript, true), ["-rhosE", WRITES_PATTERN, transcript, `${ACCOUNT}/projects/-r/s-1/subagents`]);
-  assert.deepEqual(writesArgs(transcript, false), ["-rhosE", WRITES_PATTERN, transcript]);
+const wr = (type, path) => `"toolUseResult":{"type":"${type}","filePath":"${path}"`;
+
+/** Runs GREP_SCRIPT with /bin/sh on real files; `pairs` is [file, offset, ...]. */
+function runGrep(...pairs) {
+  return execFileSync("/bin/sh", ["-c", GREP_SCRIPT, "sh", WRITES_PATTERN, ...pairs.map(String)], { encoding: "utf8" });
+}
+
+function scratch() {
+  const dir = mkdtempSync(join(tmpdir(), "argus-grep-"));
+  return { dir, done: () => rmSync(dir, { recursive: true, force: true }) };
+}
+
+test("GREP_SCRIPT prints a header and the matches of the complete lines, with the offset after the last newline", () => {
+  const { dir, done } = scratch();
+  try {
+    const file = join(dir, "s-1.jsonl");
+    const line1 = `{"a":1,${wr("create", "/home/test/a.md")},"b":2}\n`;
+    const line2 = `{"x":"no write here"}\n`;
+    writeFileSync(file, line1 + line2);
+    const lines = runGrep(file, 0).split("\n");
+    const [tag, name, offset, mtime, reset] = lines[0].split("\t");
+    assert.deepEqual([tag, name, offset, reset], ["F", file, String(line1.length + line2.length), "0"]);
+    assert.match(mtime, /^\d+$/);
+    assert.equal(lines[1], `M\t${wr("create", "/home/test/a.md")}`);
+    assert.equal(lines[2], "");
+    // From the new offset there is nothing more.
+    const again = runGrep(file, line1.length + line2.length).split("\n");
+    assert.equal(again[0].split("\t")[2], String(line1.length + line2.length));
+    assert.equal(again[1], "");
+    // From the middle, only the later lines are read.
+    assert.equal(runGrep(file, line1.length).includes("M\t"), false);
+  } finally {
+    done();
+  }
+});
+
+test("GREP_SCRIPT leaves a last line without a newline for the next read, and reports its match once", () => {
+  const { dir, done } = scratch();
+  try {
+    const file = join(dir, "s-1.jsonl");
+    const done1 = `{${wr("create", "/home/test/a.md")}}\n`;
+    const partial = `{${wr("update", "/home/test/b.md")}}`;
+    writeFileSync(file, done1 + partial);
+    const first = runGrep(file, 0).split("\n");
+    assert.equal(first[0].split("\t")[2], String(done1.length));
+    assert.deepEqual(first.filter((line) => line.startsWith("M\t")), [`M\t${wr("create", "/home/test/a.md")}`]);
+    // Still unfinished: nothing new, same offset.
+    const waiting = runGrep(file, done1.length).split("\n");
+    assert.equal(waiting[0].split("\t")[2], String(done1.length));
+    assert.equal(waiting.some((line) => line.startsWith("M\t")), false);
+    // The newline arrives.
+    appendFileSync(file, "\n");
+    const next = runGrep(file, done1.length).split("\n");
+    assert.equal(next[0].split("\t")[2], String(done1.length + partial.length + 1));
+    assert.deepEqual(next.filter((line) => line.startsWith("M\t")), [`M\t${wr("update", "/home/test/b.md")}`]);
+  } finally {
+    done();
+  }
+});
+
+test("GREP_SCRIPT starts from 0 and says reset when the file is shorter than the offset", () => {
+  const { dir, done } = scratch();
+  try {
+    const file = join(dir, "s-1.jsonl");
+    const text = `{${wr("create", "/home/test/a.md")}}\n`;
+    writeFileSync(file, text);
+    const lines = runGrep(file, 99_999).split("\n");
+    assert.deepEqual(lines[0].split("\t").slice(2, 3).concat(lines[0].split("\t")[4]), [String(text.length), "1"]);
+    assert.equal(lines[1], `M\t${wr("create", "/home/test/a.md")}`);
+  } finally {
+    done();
+  }
+});
+
+test("GREP_SCRIPT keeps a path with a space and an escaped quote in one match, and reads several files", () => {
+  const { dir, done } = scratch();
+  try {
+    mkdirSync(join(dir, "sub dir"));
+    const one = join(dir, "sub dir", "s 1.jsonl");
+    const two = join(dir, "s-2.jsonl");
+    writeFileSync(one, `{${wr("create", String.raw`/home/test/my \"quoted\" file.md`)}}\n`);
+    writeFileSync(two, `{${wr("update", "/home/test/b.md")}}\n`);
+    const results = parseGrepScript(runGrep(one, 0, join(dir, "missing.jsonl"), 0, two, 0));
+    assert.deepEqual(results.map((result) => result.file), [one, two]);
+    assert.deepEqual(parseWrites(results[0].matches.join("\n")), [{ path: '/home/test/my "quoted" file.md', created: true }]);
+    assert.deepEqual(parseWrites(results[1].matches.join("\n")), [{ path: "/home/test/b.md", created: false }]);
+  } finally {
+    done();
+  }
+});
+
+test("parseGrepScript reads each file's offset, mtime, reset flag and matches", () => {
+  const out = ["F\t/a/s-1.jsonl\t120\t1700000000\t0", "M\tone", "M\ttwo", "F\t/a/b\tc.jsonl\t0\t5\t1", "garbage", ""].join("\n");
+  assert.deepEqual(parseGrepScript(out), [
+    { file: "/a/s-1.jsonl", offset: 120, mtime: 1_700_000_000, reset: false, matches: ["one", "two"] },
+    { file: "/a/b\tc.jsonl", offset: 0, mtime: 5, reset: true, matches: [] },
+  ]);
+  assert.deepEqual(parseGrepScript(""), []);
+});
+
+test("mergeGrepResults adds new writes to the files it has, keeps their order, ORs created and stamps writtenAt", () => {
+  const base = [{ path: "/home/test/a.md", created: false, writtenAt: 1000 }, { path: "/home/test/b.md", created: true, writtenAt: 1000 }];
+  const results = [
+    { file: "/t/s-1.jsonl", offset: 1, mtime: 5, reset: false, matches: [wr("create", "/home/test/a.md"), wr("update", "/home/test/c.md")] },
+    { file: "/t/s-1/subagents/x.jsonl", offset: 1, mtime: 9, reset: false, matches: [wr("update", "/home/test/c.md")] },
+  ];
+  assert.deepEqual(mergeGrepResults(base, results), [
+    { path: "/home/test/a.md", created: true, writtenAt: 5000 },
+    { path: "/home/test/b.md", created: true, writtenAt: 1000 },
+    { path: "/home/test/c.md", created: false, writtenAt: 9000 },
+  ]);
+  assert.deepEqual(mergeGrepResults([], []), []);
 });
 
 test("subagentsDir is the folder beside the transcript", () => {
@@ -282,6 +396,43 @@ test("artifactSections sorts files into To review, Feedback sent and Reviewed, n
   const space = artifactSections(board(), {}, { mode: "documents", scope: "space", space: "s2", home: HOME });
   assert.deepEqual(space.toReview.map((row) => row.path), ["/home/test/other/report.md"]);
   assert.equal(space.toReview[0].live, false);
+});
+
+test("the live agent that wrote a file last owns it, in either board order", () => {
+  const path = "/home/test/repo/shared.md";
+  const make = (older, newer) =>
+    normalizeBoard({
+      readAt: 10,
+      sessions: {
+        [`${ACCOUNT}|${older}`]: session({ sessionId: older, terminal: "t1", lastSeen: 2000, files: [{ path, created: true, writtenAt: 1000 }] }),
+        [`${ACCOUNT}|${newer}`]: session({ sessionId: newer, terminal: "t2", lastSeen: 2000, files: [{ path, created: false, writtenAt: 5000 }] }),
+      },
+      files: { [path]: { exists: true, mtime: 3000, crc: "1 1", size: 1 } },
+      notes: [],
+    });
+  const opts = { mode: "documents", scope: "all", space: null, home: HOME };
+  assert.equal(artifactSections(make("a", "b"), {}, opts).toReview[0].session, `${ACCOUNT}|b`);
+  assert.equal(artifactSections(make("b", "a"), {}, opts).toReview[0].session, `${ACCOUNT}|a`);
+});
+
+test("a live agent owns a file before an ended one, then writtenAt, then lastSeen, then key order", () => {
+  const path = "/home/test/repo/shared.md";
+  const build = (a, b) =>
+    normalizeBoard({
+      sessions: { [`${ACCOUNT}|a`]: session({ sessionId: "a", terminal: "t1", ...a, files: [{ path, created: true, writtenAt: a.at ?? 0 }] }), [`${ACCOUNT}|b`]: session({ sessionId: "b", terminal: "t2", ...b, files: [{ path, created: true, writtenAt: b.at ?? 0 }] }) },
+      files: { [path]: { exists: true, mtime: 1, crc: "1 1", size: 1 } },
+    });
+  const owner = (board) => artifactSections(board, {}, { mode: "documents", scope: "all", space: null, home: HOME }).toReview[0].session;
+  assert.equal(owner(build({ live: false, at: 9000 }, { live: true, at: 1 })), `${ACCOUNT}|b`);
+  assert.equal(owner(build({ live: true, at: 5, lastSeen: 1 }, { live: true, at: 5, lastSeen: 2 })), `${ACCOUNT}|b`);
+  assert.equal(owner(build({ live: true, at: 5, lastSeen: 2 }, { live: true, at: 5, lastSeen: 2 })), `${ACCOUNT}|a`);
+});
+
+test("normalizeBoard keeps writtenAt of a file when it is a number, else 0", () => {
+  const raw = (writtenAt) => ({ sessions: { k: session({ files: [{ path: "/home/test/a.md", created: true, writtenAt }] }) } });
+  assert.equal(normalizeBoard(raw(7000)).sessions.k.files[0].writtenAt, 7000);
+  assert.equal(normalizeBoard(raw("x")).sessions.k.files[0].writtenAt, 0);
+  assert.equal(normalizeBoard(raw(undefined)).sessions.k.files[0].writtenAt, 0);
 });
 
 test("positionOf gives the place in the order with neighbours", () => {

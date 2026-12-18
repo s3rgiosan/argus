@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createReader, boardChanged } from "../mods/argus-artifacts/reader.js";
-import { SIZE_SCRIPT, STAT_MS, STAT_SCRIPT, normalizeBoard } from "../mods/argus-artifacts/artifacts.js";
+import { GREP_SCRIPT, SIZE_SCRIPT, STAT_MS, STAT_SCRIPT, normalizeBoard } from "../mods/argus-artifacts/artifacts.js";
 
 const HOME = "/home/test";
 const ACCOUNT = `${HOME}/.claude-work`;
@@ -32,6 +32,9 @@ function fakeIO() {
     // The session folders that hold a subagents folder.
     subagents: new Set(),
     calls: [],
+    // Text of the transcripts by path; the main transcript holds grepOut. One line is one match.
+    texts: {},
+    mtimes: {},
     grepArgs: [],
     home: () => HOME,
     terminals: () => [{ address: "t1", state: "live", program: { key: "claude" }, foreground: { pid: io.pid } }],
@@ -57,12 +60,24 @@ function fakeIO() {
         return { code: 0, stdout: account === null ? "sh TERM=xterm\n" : `claude CLAUDE_CONFIG_DIR=${account} TERM=xterm\n`, stderr: "" };
       }
       if (command === "ps") return { code: 0, stdout: io.tree, stderr: "" };
-      if (command === "grep") {
-        io.grepArgs.push(args);
-        // grep -s exits 2 for a folder that does not exist, as on macOS and Linux.
-        const missing = args.slice(3).some((path) => path.endsWith("/subagents") && !io.subagents.has(path));
-        if (missing) return { code: 2, stdout: io.grepOut, stderr: "" };
-        return { code: io.grepOut === "" ? 1 : 0, stdout: io.grepOut, stderr: "" };
+      if (command === "/bin/sh" && args[1] === GREP_SCRIPT) {
+        io.grepArgs.push(args.slice(3));
+        const pairs = args.slice(4);
+        let out = "";
+        for (let i = 0; i < pairs.length; i += 2) {
+          const file = pairs[i];
+          const text = file === TRANSCRIPT ? io.grepOut : io.texts[file];
+          if (text === undefined) continue;
+          const bytes = Buffer.from(text);
+          let offset = Number(pairs[i + 1]);
+          const reset = offset > bytes.length;
+          if (reset) offset = 0;
+          const end = bytes.lastIndexOf(10) + 1;
+          const chunk = end > offset ? bytes.subarray(offset, end).toString() : "";
+          out += `F\t${file}\t${Math.max(end, offset)}\t${io.mtimes[file] ?? 1_700_000_000}\t${reset ? 1 : 0}\n`;
+          for (const line of chunk.split("\n")) if (line !== "") out += `M\t${line}\n`;
+        }
+        return { code: 0, stdout: out, stderr: "" };
       }
       if (command === "/bin/sh" && args[1] === SIZE_SCRIPT) return { code: 0, stdout: args.slice(3).map(() => `${io.size}\n`).join(""), stderr: "" };
       if (command === "/bin/sh" && args[1] === STAT_SCRIPT) return { code: 0, stdout: args.slice(3).map((path) => `${io.files[path] ?? "missing"}\n`).join(""), stderr: "" };
@@ -73,6 +88,7 @@ function fakeIO() {
 }
 
 const count = (io, command, what) => io.calls.filter(([c, a]) => c === command && (what === undefined || a === what)).length;
+const grepRuns = (io) => count(io, "/bin/sh", GREP_SCRIPT);
 const OPTIONS = { now: 1_000_000, keepMs: 7 * 86_400_000 };
 
 test("a read finds the agent's session, the files it wrote and their checksums", async () => {
@@ -84,7 +100,7 @@ test("a read finds the agent's session, the files it wrote and their checksums",
   assert.equal(session.terminal, "t1");
   assert.equal(session.live, true);
   assert.deepEqual(session.agent, { space: "s1", spaceName: "Example space", tabName: "Example tab", title: "Example title" });
-  assert.deepEqual(session.files, [{ path: `${REPO}/plan.md`, created: true }]);
+  assert.deepEqual(session.files, [{ path: `${REPO}/plan.md`, created: true, writtenAt: 1_700_000_000_000 }]);
   assert.deepEqual(board.files[`${REPO}/plan.md`], { exists: true, mtime: 1_700_000_000_000, crc: "11 5", size: 5 });
   assert.deepEqual(board.notes, []);
 });
@@ -95,7 +111,7 @@ test("a transcript that did not grow is not read again, and ps runs once per pid
   const first = await reader.read(normalizeBoard(null), OPTIONS);
   reader.commit();
   const second = await reader.read(first, { ...OPTIONS, now: OPTIONS.now + 5000 });
-  assert.equal(count(io, "grep"), 1);
+  assert.equal(grepRuns(io), 1);
   assert.equal(count(io, "ps", "eww"), 1);
   // No transcript grew and the stat interval has not passed: no stat run.
   assert.equal(count(io, "/bin/sh", STAT_SCRIPT), 1);
@@ -105,7 +121,7 @@ test("a transcript that did not grow is not read again, and ps runs once per pid
   io.grepOut += `${write("create", `${REPO}/report.html`)}\n`;
   io.files[`${REPO}/report.html`] = "ok\t1700000100\t22 7";
   const third = await reader.read(second, { ...OPTIONS, now: OPTIONS.now + 10_000 });
-  assert.equal(count(io, "grep"), 2);
+  assert.equal(grepRuns(io), 2);
   assert.deepEqual(third.sessions[`${ACCOUNT}|s-1`].files.map((file) => file.path), [`${REPO}/plan.md`, `${REPO}/report.html`]);
   assert.equal(third.files[`${REPO}/report.html`].crc, "22 7");
   assert.equal(boardChanged(second, third), true);
@@ -181,10 +197,10 @@ test("a read that is not committed greps again next time", async () => {
   const first = await reader.read(normalizeBoard(null), OPTIONS);
   // The caller threw the result away: no commit.
   await reader.read(first, OPTIONS);
-  assert.equal(count(io, "grep"), 2);
+  assert.equal(grepRuns(io), 2);
   reader.commit();
   await reader.read(first, OPTIONS);
-  assert.equal(count(io, "grep"), 2);
+  assert.equal(grepRuns(io), 2);
 });
 
 test("a session with no transcript yet is left out until it has one", async () => {
@@ -244,18 +260,19 @@ test("a session with no writes and no subagents folder has no files and no note"
   const board = await reader.read(normalizeBoard(null), OPTIONS);
   assert.deepEqual(board.notes, []);
   assert.deepEqual(board.sessions[`${ACCOUNT}|s-1`].files, []);
-  assert.deepEqual(io.grepArgs[0].slice(2), [TRANSCRIPT]);
+  assert.deepEqual(io.grepArgs[0].slice(1), [TRANSCRIPT, "0"]);
   // The size is kept once committed, so the next read does not grep again.
   reader.commit();
   await reader.read(board, OPTIONS);
-  assert.equal(count(io, "grep"), 1);
+  assert.equal(grepRuns(io), 1);
 });
 
 test("a session with a subagents folder greps it too", async () => {
   const io = fakeIO();
   io.subagents.add(`${ACCOUNT}/projects/-home-test-repo/s-1/subagents`);
   await createReader(io).read(normalizeBoard(null), OPTIONS);
-  assert.deepEqual(io.grepArgs[0].slice(2), [TRANSCRIPT, `${ACCOUNT}/projects/-home-test-repo/s-1/subagents`]);
+  const sub = `${ACCOUNT}/projects/-home-test-repo/s-1/subagents/agent-a1.jsonl`;
+  assert.deepEqual(io.grepArgs[0].slice(1), [TRANSCRIPT, "0", sub, "0"]);
 });
 
 test("a failed grep leaves a note and keeps the files it had", async () => {
@@ -264,7 +281,7 @@ test("a failed grep leaves a note and keeps the files it had", async () => {
   const first = await reader.read(normalizeBoard(null), OPTIONS);
   io.size = 300;
   const exec = io.exec;
-  io.exec = async (command, args, options) => (command === "grep" ? { code: 2, stdout: "", stderr: "denied" } : exec(command, args, options));
+  io.exec = async (command, args, options) => (command === "/bin/sh" && args[1] === GREP_SCRIPT ? { code: 2, stdout: "", stderr: "denied" } : exec(command, args, options));
   const second = await reader.read(first, OPTIONS);
   assert.deepEqual(second.notes, ["Could not read an agent transcript."]);
   assert.deepEqual(second.sessions[`${ACCOUNT}|s-1`].files, first.sessions[`${ACCOUNT}|s-1`].files);
@@ -286,6 +303,7 @@ function twoAgents() {
   const other = `${REPO}/other.md`;
   io.files[other] = "ok\t1700000050\t44 6";
   io.sizes = { "s-1": 100, "s-2": 100 };
+  io.texts[`${ACCOUNT}/projects/-home-test-repo/s-2.jsonl`] = `${write("create", other)}\n`;
   io.terminals = () => [
     { address: "t1", state: "live", program: { key: "claude" }, foreground: { pid: 101 } },
     { address: "t2", state: "live", program: { key: "claude" }, foreground: { pid: 102 } },
@@ -301,12 +319,6 @@ function twoAgents() {
   io.exec = async (command, args) => {
     if (command === "/bin/sh" && args[1] === SIZE_SCRIPT) {
       return { code: 0, stdout: args.slice(3).map((path) => `${io.sizes[path.includes("s-2") ? "s-2" : "s-1"]}\n`).join(""), stderr: "" };
-    }
-    if (command === "grep") {
-      const own = args.some((arg) => arg.endsWith("s-2.jsonl")) ? other : `${REPO}/plan.md`;
-      io.grepArgs.push(args);
-      io.calls.push([command, args[0]]);
-      return { code: 0, stdout: `${write("create", own)}\n`, stderr: "" };
     }
     return exec(command, args);
   };
@@ -325,9 +337,9 @@ test("a session that is not on the previous board is read again even when its tr
   const reader = createReader(io);
   const first = await reader.read(normalizeBoard(null), OPTIONS);
   reader.commit();
-  assert.equal(count(io, "grep"), 1);
+  assert.equal(grepRuns(io), 1);
   const second = await reader.read(normalizeBoard(null), { ...OPTIONS, now: OPTIONS.now + 5000 });
-  assert.equal(count(io, "grep"), 2);
+  assert.equal(grepRuns(io), 2);
   assert.deepEqual(second.sessions[`${ACCOUNT}|s-1`].files, first.sessions[`${ACCOUNT}|s-1`].files);
   assert.equal(second.sessions[`${ACCOUNT}|s-1`].files.length, 1);
 });
@@ -343,7 +355,7 @@ test("a session that leaves the board is forgotten, so its transcript is read ag
   assert.deepEqual(gone.sessions, {});
   io.terminals = () => [{ address: "t1", state: "live", program: { key: "claude" }, foreground: { pid: io.pid } }];
   const back = await reader.read(gone, { ...OPTIONS, now: OPTIONS.now + 9 * 86_400_000 });
-  assert.equal(count(io, "grep"), 2);
+  assert.equal(grepRuns(io), 2);
   assert.equal(back.sessions[`${ACCOUNT}|s-1`].files.length, 1);
 });
 
@@ -359,4 +371,53 @@ test("between full stat passes only the files of a session that was read again a
   await reader.read(first, { ...OPTIONS, now: OPTIONS.now + 5000 });
   assert.equal(io.statRuns.length, 1);
   assert.deepEqual(io.statRuns[0], [`${REPO}/plan.md`]);
+});
+
+const SUB = `${ACCOUNT}/projects/-home-test-repo/s-1/subagents/agent-a1.jsonl`;
+
+test("a second read passes the offsets it reached and reads only the new lines, merging the files", async () => {
+  const io = fakeIO();
+  io.subagents.add(`${ACCOUNT}/projects/-home-test-repo/s-1/subagents`);
+  io.texts[SUB] = `${write("update", `${REPO}/sub.md`)}\n`;
+  io.mtimes[SUB] = 1_700_000_500;
+  const reader = createReader(io);
+  const first = await reader.read(normalizeBoard(null), OPTIONS);
+  reader.commit();
+  const mainEnd = String(io.grepOut.length);
+  assert.deepEqual(io.grepArgs[0].slice(1), [TRANSCRIPT, "0", SUB, "0"]);
+  io.size = 200;
+  io.grepOut += `${write("update", `${REPO}/plan.md`)}\n${write("create", `${REPO}/report.html`)}\n`;
+  io.mtimes[TRANSCRIPT] = 1_700_000_900;
+  const second = await reader.read(first, { ...OPTIONS, now: OPTIONS.now + 5000 });
+  assert.deepEqual(io.grepArgs[1].slice(1), [TRANSCRIPT, mainEnd, SUB, String(io.texts[SUB].length)]);
+  const files = second.sessions[`${ACCOUNT}|s-1`].files;
+  assert.deepEqual(files.map((file) => file.path), [`${REPO}/plan.md`, `${REPO}/sub.md`, `${REPO}/report.html`]);
+  assert.equal(files[0].created, true);
+  assert.equal(files[0].writtenAt, 1_700_000_900_000);
+  assert.equal(files[1].writtenAt, 1_700_000_500_000);
+});
+
+test("a file that shrank rebuilds the session's files from offset 0", async () => {
+  const io = fakeIO();
+  const reader = createReader(io);
+  const first = await reader.read(normalizeBoard(null), OPTIONS);
+  reader.commit();
+  io.size = 50;
+  // The transcript was rewritten and is now shorter than the offset the reader kept.
+  io.grepOut = `${write("create", "/h/n.md")}\n`;
+  const second = await reader.read(first, { ...OPTIONS, now: OPTIONS.now + 5000 });
+  assert.deepEqual(second.sessions[`${ACCOUNT}|s-1`].files.map((file) => file.path), ["/h/n.md"]);
+  assert.deepEqual(io.grepArgs.at(-1).slice(1), [TRANSCRIPT, "0"]);
+});
+
+test("offsets of a read that is not committed are not used, and a session off the board starts from 0", async () => {
+  const io = fakeIO();
+  const reader = createReader(io);
+  const first = await reader.read(normalizeBoard(null), OPTIONS);
+  await reader.read(first, OPTIONS);
+  assert.deepEqual(io.grepArgs[1].slice(1), [TRANSCRIPT, "0"]);
+  reader.commit();
+  io.size = 300;
+  await reader.read(normalizeBoard(null), OPTIONS);
+  assert.deepEqual(io.grepArgs[2].slice(1), [TRANSCRIPT, "0"]);
 });

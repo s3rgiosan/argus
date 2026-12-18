@@ -5,6 +5,7 @@
 import { accountFolderOf } from "./agent-accounts.js";
 import { tildePath } from "./paths.js";
 import {
+  GREP_SCRIPT,
   SIZE_SCRIPT,
   STAT_MS,
   STAT_SCRIPT,
@@ -13,16 +14,17 @@ import {
   descendantPids,
   isArtifactPath,
   mergeBoard,
+  mergeGrepResults,
+  parseGrepScript,
   parseSession,
   parseSizes,
   parseStats,
-  parseWrites,
   projectDir,
   sessionForPid,
   sessionKey,
   transcriptPath,
   subagentsDir,
-  writesArgs,
+  WRITES_PATTERN,
 } from "./artifacts.js";
 
 const PS_MS = 5_000;
@@ -59,11 +61,13 @@ export function createReader(io) {
   const transcripts = new Map();
   /** session key -> the transcript size at its last grep, once the caller kept that read */
   const sizes = new Map();
+  /** session key -> transcript file -> the byte offset that its last kept grep reached */
+  const offsets = new Map();
   /** session key -> when every project folder was last searched for its transcript */
   const scannedAt = new Map();
   let statAt = 0;
   /** What the last read learned, kept only when the caller commits it. */
-  let pending = { sizes: new Map(), statAt: null };
+  let pending = { sizes: new Map(), offsets: new Map(), statAt: null };
 
   async function accountOf(pid) {
     looked.add(pid);
@@ -71,6 +75,23 @@ export function createReader(io) {
     const folder = await accountFolderOf(io.exec, pid, io.home(), PS_MS);
     if (folder !== null) accounts.set(pid, folder);
     return folder;
+  }
+
+  /**
+   * Runs GREP_SCRIPT on the transcript of a session and its subagent transcripts, each from
+   * its offset. Null when the script failed.
+   */
+  async function grepFiles(transcript, known) {
+    let names = [];
+    try {
+      names = (await io.readdir(subagentsDir(transcript))).filter((name) => name.endsWith(".jsonl")).sort();
+    } catch {
+      // Most sessions have no subagents folder.
+    }
+    const files = [transcript, ...names.map((name) => `${subagentsDir(transcript)}/${name}`)];
+    const args = files.flatMap((file) => [file, String(known?.get(file) ?? 0)]);
+    const reply = await io.exec("/bin/sh", ["-c", GREP_SCRIPT, "sh", WRITES_PATTERN, ...args], { timeout: GREP_MS });
+    return reply.code === 0 ? parseGrepScript(reply.stdout) : null;
   }
 
   /** The sessions files of an account, by pid. */
@@ -148,7 +169,7 @@ export function createReader(io) {
   async function read(prev, { now, keepMs }) {
     const notes = [];
     const home = io.home();
-    pending = { sizes: new Map(), statAt: null };
+    pending = { sizes: new Map(), offsets: new Map(), statAt: null };
     looked = new Set();
     const info = new Map((io.agents() ?? []).map((agent) => [agent.address, agent]));
     const running = claudeTerminals(io.terminals());
@@ -251,19 +272,24 @@ export function createReader(io) {
         const size = measured?.[i] ?? -1;
         const session = live[key];
         if (size >= 0 && size === sizes.get(key) && prev.sessions[key]) continue;
-        let withSubagents = false;
         try {
-          withSubagents = (await io.readdir(subagentsDir(session.transcript))).length > 0;
-        } catch {
-          // Most sessions have no subagents folder.
-        }
-        try {
-          const reply = await io.exec("grep", writesArgs(session.transcript, withSubagents), { timeout: GREP_MS });
-          // 1 means no match.
-          if (reply.code === 0 || reply.code === 1) {
+          // Offsets count only for a session that is on the previous board and whose offsets a caller kept.
+          const known = prev.sessions[key] ? offsets.get(key) : undefined;
+          let results = await grepFiles(session.transcript, known);
+          let fresh = false;
+          let base = known ? (prev.sessions[key].files ?? []) : [];
+          if (results?.some((result) => result.reset)) {
+            results = await grepFiles(session.transcript, undefined);
+            base = [];
+            fresh = true;
+          }
+          if (results !== null) {
             // A grown transcript can mean a file was written again with the same list, so the stats run too.
-            session.files = parseWrites(reply.stdout);
+            session.files = mergeGrepResults(base, results);
+            const next = new Map(known && !fresh ? known : []);
+            for (const result of results) next.set(result.file, result.offset);
             pending.sizes.set(key, size);
+            pending.offsets.set(key, next);
             grepped.add(key);
           } else {
             notes.push("Could not read an agent transcript.");
@@ -305,9 +331,10 @@ export function createReader(io) {
     const board = mergeBoard(prev, { live: { ...kept, ...live }, stats, notes, now, keepMs });
 
     // Keep the caches to the sessions of the board and to the sessions this read looked for.
-    for (const key of [...sizes.keys(), ...transcripts.keys()]) {
+    for (const key of [...sizes.keys(), ...offsets.keys(), ...transcripts.keys()]) {
       if (board.sessions[key]) continue;
       sizes.delete(key);
+      offsets.delete(key);
       transcripts.delete(key);
     }
     for (const key of scannedAt.keys()) if (!tried.has(key)) scannedAt.delete(key);
@@ -323,17 +350,19 @@ export function createReader(io) {
      */
     commit() {
       for (const [key, size] of pending.sizes) sizes.set(key, size);
+      for (const [key, files] of pending.offsets) offsets.set(key, files);
       if (pending.statAt !== null) statAt = pending.statAt;
-      pending = { sizes: new Map(), statAt: null };
+      pending = { sizes: new Map(), offsets: new Map(), statAt: null };
     },
     /** Forgets the cached lookups, so the next read finds everything again. */
     clear() {
       accounts.clear();
       transcripts.clear();
       sizes.clear();
+      offsets.clear();
       scannedAt.clear();
       statAt = 0;
-      pending = { sizes: new Map(), statAt: null };
+      pending = { sizes: new Map(), offsets: new Map(), statAt: null };
     },
   };
 }

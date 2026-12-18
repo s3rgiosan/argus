@@ -49,6 +49,40 @@ export const STAT_SCRIPT = 'for f do if [ -f "$f" ]; then m=$(date -r "$f" +%s 2
  */
 export const SIZE_SCRIPT = 'for f do s=0; for g in "$f" "${f%.jsonl}"/subagents/*.jsonl; do if [ -f "$g" ]; then n=$(wc -c < "$g" 2>/dev/null) || n=0; s=$((s + n)); fi; done; echo "$s"; done';
 
+/**
+ * The shell script that reads the new writes in transcripts. Run it as
+ * `/bin/sh -c GREP_SCRIPT sh <pattern> <file> <offset> [<file> <offset> ...]`. For each file
+ * that exists it prints `F<TAB><file><TAB><new offset><TAB><mtime in s><TAB><reset>`, then
+ * one `M<TAB><match>` line for each match of the pattern in the bytes from the offset to the
+ * end of the last complete line. The new offset is the file size less the bytes after its
+ * last newline, so a line that is still being written is read in full next time. A file
+ * shorter than its offset is read from 0 and has reset 1. Only POSIX tools are used.
+ */
+export const GREP_SCRIPT = [
+  "p=$1; shift",
+  "t=$(printf '\\t')",
+  'while [ $# -ge 2 ]; do',
+  '  f=$1; o=$2; shift 2',
+  '  [ -f "$f" ] || continue',
+  '  size=$(wc -c < "$f" 2>/dev/null) || continue',
+  "  size=$((size + 0)); o=$((o + 0)); r=0",
+  '  if [ "$size" -lt "$o" ]; then o=0; r=1; fi',
+  "  part=0",
+  '  if [ "$size" -gt "$o" ] && [ "$(tail -c 1 "$f" | od -An -tx1 | tr -d \' \\n\')" != 0a ]; then',
+  '    part=$(tail -n 1 "$f" | wc -c); part=$((part + 0))',
+  '    if [ "$part" -gt $((size - o)) ]; then part=$((size - o)); fi',
+  "  fi",
+  "  e=$((size - part))",
+  '  m=$(date -r "$f" +%s 2>/dev/null) || m=0',
+  "  printf 'F\\t%s\\t%s\\t%s\\t%s\\n' \"$f\" \"$e\" \"$m\" \"$r\"",
+  '  if [ "$e" -gt "$o" ]; then',
+  // `tail -c +1` on macOS is four times slower than `head -c`, so a read from 0 uses `head` alone.
+  '    if [ "$o" -eq 0 ]; then head -c "$e" "$f"; else tail -c +$((o + 1)) "$f" | head -c $((e - o)); fi | grep -oE -e "$p" | sed "s/^/M$t/"',
+  "  fi",
+  "done",
+  "exit 0",
+].join("\n");
+
 /** @param {unknown} v @returns {v is number} */
 const isTime = (v) => typeof v === "number" && Number.isFinite(v);
 const isText = (v) => typeof v === "string";
@@ -156,15 +190,6 @@ export function subagentsDir(transcript) {
 }
 
 /**
- * The grep arguments that list the files a session wrote, with its subagents folder when it
- * has one. grep exits 2 for a path that does not exist, so a missing folder is left out and
- * exit 2 always means a failed read.
- */
-export function writesArgs(transcript, withSubagents) {
-  return ["-rhosE", WRITES_PATTERN, transcript, ...(withSubagents ? [subagentsDir(transcript)] : [])];
-}
-
-/**
  * The files in grep's output, each once in the order of its first write. `created` is true
  * when one of the writes made the file.
  * @param {string} stdout
@@ -188,6 +213,62 @@ export function parseWrites(stdout) {
     else files.set(value.filePath, { path: value.filePath, created });
   }
   return [...files.values()];
+}
+
+/**
+ * What GREP_SCRIPT printed, one entry for each file it read.
+ * @param {string} stdout
+ * @returns {{file: string, offset: number, mtime: number, reset: boolean, matches: string[]}[]}
+ */
+export function parseGrepScript(stdout) {
+  const out = [];
+  for (const line of String(stdout ?? "").split("\n")) {
+    if (line.startsWith("F\t")) {
+      const parts = line.split("\t");
+      if (parts.length < 5) continue;
+      const [offset, mtime, reset] = parts.slice(-3);
+      if (!/^\d+$/.test(offset) || !/^\d+$/.test(mtime)) continue;
+      out.push({ file: parts.slice(1, -3).join("\t"), offset: Number(offset), mtime: Number(mtime), reset: reset === "1", matches: [] });
+    } else if (line.startsWith("M\t") && out.length > 0) {
+      out.at(-1).matches.push(line.slice(2));
+    }
+  }
+  return out;
+}
+
+/**
+ * The files of a session after a read: `base` with the writes in `results` added. A path
+ * keeps its place, `created` stays true once any write made the file, and a path that a
+ * result wrote gets `writtenAt` of the newest transcript that holds a write of it.
+ * @param {{path: string, created: boolean, writtenAt: number}[]} base
+ * @param {ReturnType<typeof parseGrepScript>} results
+ * @returns {{path: string, created: boolean, writtenAt: number}[]}
+ */
+export function mergeGrepResults(base, results) {
+  const seen = new Map();
+  for (const result of results) {
+    for (const { path, created } of parseWrites(result.matches.join("\n"))) {
+      const known = seen.get(path);
+      if (known) {
+        known.created ||= created;
+        known.writtenAt = Math.max(known.writtenAt, result.mtime * 1000);
+      } else {
+        seen.set(path, { path, created, writtenAt: result.mtime * 1000 });
+      }
+    }
+  }
+  const files = base.map((file) => ({ ...file }));
+  const index = new Map(files.map((file) => [file.path, file]));
+  for (const write of seen.values()) {
+    const known = index.get(write.path);
+    if (known) {
+      known.created ||= write.created;
+      known.writtenAt = write.writtenAt;
+    } else {
+      files.push(write);
+    }
+  }
+  return files;
 }
 
 /** The lower-case extension of a path, or "". */
@@ -285,7 +366,7 @@ function normalizeSession(value) {
   if (!isObject(value)) return null;
   const { account, sessionId, cwd, transcript } = value;
   if (!isAbsolute(account) || !isText(sessionId) || !isAbsolute(cwd) || !isAbsolute(transcript)) return null;
-  const files = Array.isArray(value.files) ? value.files.filter((file) => isObject(file) && isAbsolute(file.path)).map((file) => ({ path: file.path, created: file.created === true })) : [];
+  const files = Array.isArray(value.files) ? value.files.filter((file) => isObject(file) && isAbsolute(file.path)).map((file) => ({ path: file.path, created: file.created === true, writtenAt: isTime(file.writtenAt) ? file.writtenAt : 0 })) : [];
   return {
     account,
     sessionId,
@@ -452,8 +533,8 @@ export function cleanTitle(title) {
 
 /**
  * The board's rows in three sections, each newest first. A file that no longer exists is
- * left out. A file that several sessions wrote belongs to the live one, else the one seen
- * last. With scope `space`, only files of agents in `space` show.
+ * left out. A file that several sessions wrote belongs to the live session, then to the one
+ * whose transcript has the latest write of it (`writtenAt`), then to the one seen last. With scope `space`, only files of agents in `space` show.
  * @param {ReturnType<typeof normalizeBoard>} board
  * @param {Record<string, Review>} reviews
  * @param {{mode: "documents"|"all", scope: "space"|"all", space: string|null, home: string}} options
@@ -462,14 +543,15 @@ export function artifactSections(board, reviews, { mode, scope, space, home }) {
   const accounts = [...new Set(Object.values(board.sessions).map((session) => session.account).filter((account) => typeof account === "string" && account !== ""))];
   const owners = new Map();
   for (const [key, session] of Object.entries(board.sessions)) {
-    for (const { path } of session.files) {
+    for (const { path, writtenAt } of session.files) {
       const owner = owners.get(path);
-      const current = owner ? board.sessions[owner] : null;
-      if (!current || (session.live && !current.live) || (session.live === current.live && session.lastSeen > current.lastSeen)) owners.set(path, key);
+      const current = owner ? board.sessions[owner.key] : null;
+      const wins = !current || (session.live !== current.live ? session.live : writtenAt !== owner.writtenAt ? writtenAt > owner.writtenAt : session.lastSeen > current.lastSeen);
+      if (wins) owners.set(path, { key, writtenAt });
     }
   }
   const rows = [];
-  for (const [path, key] of owners) {
+  for (const [path, { key }] of owners) {
     const file = board.files[path];
     if (!file?.exists || !isArtifactPath(path, mode, home, accounts)) continue;
     const session = board.sessions[key];
