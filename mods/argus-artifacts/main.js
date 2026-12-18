@@ -113,11 +113,14 @@ export default class Artifacts extends View {
     this.reading = false;
     // True from a click on Refresh until that read ends, for the spinning icon.
     this.refreshing = false;
+    // A Refresh that came in while a read ran; it runs when that read ends.
+    this.refreshQueued = false;
     this.prunedAt = 0;
     // The Reviewed section of the panel starts folded.
     this.reviewedOpen = false;
 
-    // The pane: the shown file {path, crc, kind: "loading"|"note"|"text"|"image", text, image}.
+    // The pane: the shown file {path, crc, textCrc, kind: "loading"|"note"|"text"|"image", text, image}.
+    // `crc` is the checksum the pane reads for; `textCrc` is the checksum of the text on screen, null until a read ends.
     this.shown = null;
     this.loadSeq = 0;
     // The root's width in window px, as the last size event gave it.
@@ -125,8 +128,9 @@ export default class Artifacts extends View {
     // Path -> the feedback typed and not sent, so moving to another file keeps it.
     this.drafts = new Map();
     this.draftPath = null;
-    this.sending = false;
-    this.sendError = null;
+    // Path -> the message of its last failed send, and the paths whose send is running.
+    this.sendErrors = new Map();
+    this.sendingPaths = new Set();
     // {path, text}: a send that waits for the terminal's unfinished line.
     this.sendNote = null;
     this.copied = false;
@@ -175,7 +179,14 @@ export default class Artifacts extends View {
    * takes the lock from another copy and reads every transcript again.
    */
   tick(cx, force) {
-    if (this.modSwitch.off || this.reading || checking()) return;
+    if (this.modSwitch.off || checking()) {
+      if (force) this.refreshing = false;
+      return;
+    }
+    if (this.reading) {
+      if (force) this.refreshQueued = true;
+      return;
+    }
     this.reading = true;
     cx.spawn(async (cx) => {
       await cx.sleep(0);
@@ -191,7 +202,7 @@ export default class Artifacts extends View {
         if (force) this.reader.clear();
         const next = await this.reader.read(readBoard(), { now: Date.now(), keepMs: readSettings().keepDays * DAY_MS });
         // A read that ends after the mod turned off or another copy took the lock writes nothing.
-        if (!this.modSwitch.off && holdsLock(shared(LOCK_KEY), this.owner, Date.now())) {
+        if (this.keepsLock()) {
           if (boardChanged(readBoard(), next)) setShared(BOARD_KEY, next);
           // Only a board that is in shared state may spare the next read its greps.
           this.reader.commit();
@@ -200,15 +211,32 @@ export default class Artifacts extends View {
       } catch (error) {
         const text = `Could not read the agents: ${error?.message ?? String(error)}`;
         const board = readBoard();
-        if (!board.notes.includes(text)) setShared(BOARD_KEY, { ...board, notes: [text] });
+        if (this.keepsLock() && !board.notes.includes(text)) setShared(BOARD_KEY, { ...board, notes: [text] });
       } finally {
         this.reading = false;
-        if (this.refreshing) {
+        if (this.refreshQueued) {
+          this.refreshQueued = false;
+          this.tick(cx, true);
+        } else if (force && this.refreshing) {
           this.refreshing = false;
           cx.notify();
         }
       }
     });
+  }
+
+  /**
+   * Whether the result of a read may be written: the mod is on and this copy still owns the lock,
+   * even when its time ran out during a long read. An owned lock is renewed. A lock that another
+   * copy took, or that this copy gave back, keeps the result out.
+   */
+  keepsLock() {
+    if (this.modSwitch.off) return false;
+    const lock = shared(LOCK_KEY);
+    if (!lock || lock.owner !== this.owner || !(lock.until > 0)) return false;
+    const now = Date.now();
+    if (!holdsLock(lock, this.owner, now) || lockNeedsRenewal(lock, this.owner, now)) setShared(LOCK_KEY, takeLock(this.owner, now));
+    return true;
   }
 
   /** Drops old reviews of files the board no longer lists, at most once an hour. */
@@ -356,13 +384,13 @@ export default class Artifacts extends View {
     const seq = ++this.loadSeq;
     const switched = this.shown?.path !== path;
     // A changed file keeps its old text on screen until the new one is read.
-    this.shown = switched ? { path, crc, kind: "loading", text: "", image: null } : { ...this.shown, crc };
+    this.shown = switched ? { path, crc, textCrc: null, kind: "loading", text: "", image: null } : { ...this.shown, crc };
     cx.spawn(async (cx) => {
       await cx.sleep(0);
       if (switched) this.swapDraft(path);
       const next = await readFile(path, crc);
       if (seq !== this.loadSeq) return;
-      this.shown = { path, crc, ...next };
+      this.shown = { path, crc, textCrc: crc, ...next };
       cx.notify();
     });
   }
@@ -376,7 +404,6 @@ export default class Artifacts extends View {
     }
     this.draftPath = path;
     this.feedback.set_value(this.drafts.get(path) ?? "");
-    this.sendError = null;
   }
 
   /** Deletes picture copies not used for 30 days, once per pane. A failure changes nothing. */
@@ -484,6 +511,8 @@ export default class Artifacts extends View {
     const live = new Set(claudeTerminals(terminals()).map((terminal) => terminal.address));
     const target = sendTarget(board, row.session, live);
     const text = this.feedback?.value() ?? "";
+    const sending = this.sendingPaths.has(row.path);
+    const hasText = this.shown?.path === row.path && this.shown.textCrc !== null && this.shown.kind !== "loading";
     const reviewed = row.status === "reviewed" || row.status === "feedback";
     const where = target
       ? `Sends to ${target.label}. ⌘Return sends.`
@@ -499,27 +528,29 @@ export default class Artifacts extends View {
       .when(target !== null, (el) => el.child(textBox(t, "feedback", this.feedback, this.focused === "feedback")))
       .child(hint(t, where))
       .when(this.sendNote?.path === row.path, (el) => el.child(hint(t, this.sendNote.text)))
-      .when(this.sendError !== null, (el) => el.child(errorLine(t, this.sendError).px(0)))
+      .when(this.sendErrors.has(row.path), (el) => el.child(errorLine(t, this.sendErrors.get(row.path)).px(0)))
       .child(
         h_flex()
           .flex_wrap()
           .gap(8)
           .items_center()
           .when(target !== null, (el) =>
-            el.child(button(t, "send", this.sending ? "Sending…" : "Send to agent", (_e, cx) => this.send(cx), { primary: true, enabled: !this.sending && text.trim() !== "" })),
+            el.child(button(t, "send", sending ? "Sending…" : "Send to agent", (_e, cx) => this.send(cx), { primary: true, enabled: !sending && text.trim() !== "" })),
           )
-          .child(button(t, "mark", reviewed ? "Mark not reviewed" : "Mark reviewed", (_e, cx) => this.toggleReviewed(cx, row), { primary: target === null && !reviewed })),
+          .child(button(t, "mark", reviewed ? "Mark not reviewed" : "Mark reviewed", (_e, cx) => this.toggleReviewed(cx, row), { primary: target === null && !reviewed, enabled: reviewed || hasText })),
       );
   }
 
-  /** Marks the shown file reviewed at its current checksum, or takes the review back. */
+  /** Marks the shown file reviewed at the checksum of the text on screen, or takes the review back. */
   toggleReviewed(cx, row) {
     const reviews = readReviews();
     if (row.status === "reviewed" || row.status === "feedback") {
       const { [row.path]: _dropped, ...rest } = reviews;
       setShared(REVIEWS_KEY, rest);
     } else {
-      setShared(REVIEWS_KEY, { ...reviews, [row.path]: { crc: row.crc, at: Date.now(), kind: "reviewed" } });
+      const crc = this.shown?.path === row.path ? this.shown.textCrc : null;
+      if (crc === null) return;
+      setShared(REVIEWS_KEY, { ...reviews, [row.path]: { crc, at: Date.now(), kind: "reviewed" } });
     }
     cx.notify();
   }
@@ -531,11 +562,11 @@ export default class Artifacts extends View {
     const board = readBoard();
     const row = path === null ? null : findRow(board, path);
     const text = this.feedback?.value() ?? "";
-    if (!row || this.sending || text.trim() === "") return;
+    if (!row || this.sendingPaths.has(path) || text.trim() === "") return;
     const target = sendTarget(board, row.session, new Set(claudeTerminals(terminals()).map((terminal) => terminal.address)));
     if (!target) return;
-    this.sending = true;
-    this.sendError = null;
+    this.sendingPaths.add(path);
+    this.sendErrors.delete(path);
     cx.notify();
     cx.spawn(async (cx) => {
       await cx.sleep(0);
@@ -549,9 +580,9 @@ export default class Artifacts extends View {
         if (isTimeout(error)) waiting = true;
         else problem = error?.message ?? String(error);
       }
-      this.sending = false;
+      this.sendingPaths.delete(path);
       if (problem !== null) {
-        this.sendError = `Could not send the feedback: ${problem}`;
+        this.sendErrors.set(path, `Could not send the feedback: ${problem}`);
         cx.notify();
         return;
       }
@@ -575,12 +606,11 @@ export default class Artifacts extends View {
         // The text did not go: take back the record and give the text back to the box.
         const reviews = withdrawFeedback(readReviews(), path, at);
         if (reviews !== null) setShared(REVIEWS_KEY, reviews);
-        if (this.draftPath === path && this.feedback.value().trim() === "") {
-          this.feedback.set_value(text);
-          this.sendError = `Could not send the feedback: ${late}`;
-        } else if (!this.drafts.has(path)) {
-          this.drafts.set(path, text);
-        }
+        // The failed text goes first, and anything typed since follows after a blank line.
+        const joined = (rest) => (rest.trim() === "" ? text : `${text}\n\n${rest}`);
+        if (this.draftPath === path) this.feedback.set_value(joined(this.feedback.value()));
+        else this.drafts.set(path, joined(this.drafts.get(path) ?? ""));
+        this.sendErrors.set(path, `Could not send the feedback: ${late}`);
       }
       cx.notify();
     });

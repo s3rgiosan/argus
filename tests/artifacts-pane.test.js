@@ -6,6 +6,10 @@ const DIR = "/home/test/.config/herdr-app";
 const ACCOUNT = "/home/test/.claude";
 const PLAN = "/home/test/repo/plan.md";
 const KEY = `${ACCOUNT}|s-1`;
+/** Waits until `view` has no read running. */
+const idle = async (view) => {
+  for (let i = 0; i < 200 && (view.reading || view.refreshQueued); i += 1) await new Promise((resolve) => setTimeout(resolve, 5));
+};
 const settle = async () => {
   for (let i = 0; i < 5; i += 1) await new Promise((resolve) => setImmediate(resolve));
 };
@@ -112,7 +116,7 @@ async function openPane(herdr) {
 test("the pane reads the selected file and names its pane after it", async () => {
   const herdr = fakeHerdr();
   const { view } = await openPane(herdr);
-  assert.deepEqual(view.shown, { path: PLAN, crc: "11 5", kind: "text", text: "# Plan", image: null });
+  assert.deepEqual(view.shown, { path: PLAN, crc: "11 5", textCrc: "11 5", kind: "text", text: "# Plan", image: null });
   assert.equal(herdr.store["argus-artifacts.paneTitle"], "plan.md");
   view.close();
 });
@@ -140,7 +144,7 @@ test("Send to agent pastes the feedback into the agent's terminal and records it
   assert.equal(review.kind, "feedback");
   assert.equal(review.crc, "11 5");
   assert.equal(view.feedback.text, "");
-  assert.equal(view.sendError, null);
+  assert.equal(view.sendErrors.has(PLAN), false);
   view.close();
 });
 
@@ -163,7 +167,7 @@ test("a failed send shows why and records nothing", async () => {
   view.feedback.text = "Fix it.";
   view.send(cx);
   await settle();
-  assert.equal(view.sendError, "Could not send the feedback: t1 is blocked");
+  assert.equal(view.sendErrors.get(PLAN), "Could not send the feedback: t1 is blocked");
   assert.equal(herdr.store["argus-artifacts.reviews"], undefined);
   assert.equal(view.feedback.text, "Fix it.");
   view.close();
@@ -221,4 +225,171 @@ test("a copy reads only while it holds the lock, and gives the lock back when it
   assert.equal(herdr.execs.filter(([command]) => command === "ps").length, 1);
   view.close();
   assert.equal(herdr.store["argus-artifacts.lock"].until, 0);
+});
+
+/** An hc whose calls wait until the test settles them. */
+function slowHc(herdr) {
+  const calls = [];
+  herdr.hc = (args) => {
+    herdr.hcCalls.push(args);
+    return new Promise((resolve, reject) => calls.push({ resolve, reject }));
+  };
+  return calls;
+}
+
+test("a send that fails after the timeout puts the text back in the box above what was typed since", async () => {
+  const herdr = fakeHerdr();
+  const calls = slowHc(herdr);
+  const { view, cx } = await openPane(herdr);
+  view.feedback.text = "Split step 2.";
+  view.send(cx);
+  await settle();
+  assert.equal(view.feedback.text, "");
+  view.feedback.text = "Also fix step 3.";
+  calls[0].resolve({ code: 1, stdout: "", stderr: "t1 is gone\n" });
+  await settle();
+  assert.equal(view.feedback.text, "Split step 2.\n\nAlso fix step 3.");
+  assert.equal(view.sendErrors.get(PLAN), "Could not send the feedback: t1 is gone");
+  assert.equal(herdr.store["argus-artifacts.reviews"][PLAN], undefined);
+  view.close();
+});
+
+test("a late failure after the pane moved to another file keeps the text in that file's draft", async () => {
+  const herdr = fakeHerdr();
+  const calls = slowHc(herdr);
+  const { view, cx } = await openPane(herdr);
+  view.feedback.text = "Split step 2.";
+  view.send(cx);
+  await settle();
+  view.swapDraft("/home/test/repo/other.md");
+  view.drafts.set(PLAN, "Typed later.");
+  calls[0].reject(new Error("t1 is gone"));
+  await settle();
+  assert.equal(view.drafts.get(PLAN), "Split step 2.\n\nTyped later.");
+  assert.equal(view.feedback.text, "");
+  assert.equal(view.sendErrors.get(PLAN), "Could not send the feedback: t1 is gone");
+  view.close();
+});
+
+test("send state is kept per file: another file keeps its error, and a send for one file does not block another", async () => {
+  const herdr = fakeHerdr({ hcReply: { code: 1, stdout: "", stderr: "t1 is blocked\n" } });
+  const { view, cx } = await openPane(herdr);
+  view.feedback.text = "Fix it.";
+  view.send(cx);
+  await settle();
+  view.swapDraft("/home/test/repo/other.md");
+  assert.equal(view.sendErrors.get(PLAN), "Could not send the feedback: t1 is blocked");
+  assert.equal(view.sendErrors.has("/home/test/repo/other.md"), false);
+  view.sendingPaths.add("/home/test/repo/other.md");
+  assert.equal(view.sendingPaths.has(PLAN), false);
+  // A new send for the path clears its error.
+  view.swapDraft(PLAN);
+  view.send(cx);
+  assert.equal(view.sendErrors.has(PLAN), false);
+  await settle();
+  view.close();
+});
+
+test("Mark reviewed records the checksum of the text on screen, and waits while the file loads", async () => {
+  const herdr = fakeHerdr();
+  const { view, cx } = await openPane(herdr);
+  herdr.store["argus-artifacts.board"] = { ...board(), files: { [PLAN]: { exists: true, mtime: 2000, crc: "22 8", size: 8 } } };
+  let finish;
+  herdr.readTextFile = () => new Promise((resolve) => (finish = resolve));
+  view.render(cx);
+  await settle();
+  assert.equal(view.shown.crc, "22 8");
+  assert.equal(view.shown.textCrc, "11 5");
+  view.toggleReviewed(cx, { path: PLAN, crc: "22 8", status: "new" });
+  assert.equal(herdr.store["argus-artifacts.reviews"][PLAN].crc, "11 5");
+  view.close();
+  // A file with no text yet cannot be marked.
+  const second = await openPane(fakeHerdr());
+  second.view.shown = { path: PLAN, crc: "11 5", textCrc: null, kind: "loading", text: "", image: null };
+  second.view.toggleReviewed(second.cx, { path: PLAN, crc: "11 5", status: "new" });
+  assert.equal(globalThis.herdrStub.store["argus-artifacts.reviews"], undefined);
+  finish?.("");
+  second.view.close();
+});
+
+test("a Refresh during a running read runs when that read ends, and the spinner stops after it", async () => {
+  const herdr = fakeHerdr({ view: "board", store: { "argus-artifacts.lock": null } });
+  const View = await loadView("argus-artifacts");
+  const view = new View();
+  let release;
+  herdr.exec = async (command, args) => {
+    herdr.execs.push([command, args]);
+    if (command === "ps" && !release) await new Promise((resolve) => (release = resolve));
+    return { code: 0, stdout: "", stderr: "" };
+  };
+  const cx = fakeCx();
+  view.init({}, cx);
+  await settle();
+  const read = view.reader.read.bind(view.reader);
+  let reads = 0;
+  view.reader.read = (...args) => {
+    reads += 1;
+    return read(...args);
+  };
+  assert.equal(view.reading, true);
+  view.refresh(cx);
+  assert.equal(view.refreshing, true);
+  release();
+  await settle();
+  await idle(view);
+  assert.equal(reads, 1);
+  assert.equal(view.refreshing, false);
+  assert.equal(view.reading, false);
+  view.close();
+});
+
+test("a read that outlasts the lock time keeps its result and renews the lock while this copy owns it", async () => {
+  const herdr = fakeHerdr({ view: "board", store: { "argus-artifacts.lock": null } });
+  const View = await loadView("argus-artifacts");
+  const view = new View();
+  let release;
+  herdr.exec = async (command, args) => {
+    herdr.execs.push([command, args]);
+    if (command === "ps" && !release) await new Promise((resolve) => (release = resolve));
+    return { code: 0, stdout: "", stderr: "" };
+  };
+  const cx = fakeCx();
+  view.init({}, cx);
+  await settle();
+  assert.equal(herdr.store["argus-artifacts.lock"].owner, view.owner);
+  herdr.store["argus-artifacts.lock"] = { owner: view.owner, until: Date.now() - 1000 };
+  const before = JSON.stringify(herdr.store["argus-artifacts.board"]);
+  release();
+  await settle();
+  await idle(view);
+  assert.equal(herdr.store["argus-artifacts.lock"].until > Date.now(), true);
+  assert.notEqual(JSON.stringify(herdr.store["argus-artifacts.board"]), before);
+  view.close();
+});
+
+test("a read writes nothing when another copy took the lock or this copy gave it back", async () => {
+  for (const lock of [() => ({ owner: "other", until: Date.now() + 60_000 }), (view) => ({ owner: view.owner, until: 0 })]) {
+    const herdr = fakeHerdr({ view: "board", store: { "argus-artifacts.lock": null } });
+    const View = await loadView("argus-artifacts");
+    const view = new View();
+    let release;
+    herdr.exec = async (command, args) => {
+      herdr.execs.push([command, args]);
+      if (command === "ps" && !release) await new Promise((resolve) => (release = resolve));
+      return { code: 0, stdout: "", stderr: "" };
+    };
+    const cx = fakeCx();
+    view.init({}, cx);
+    await settle();
+    view.tick(cx, false);
+    await settle();
+    const taken = lock(view);
+    herdr.store["argus-artifacts.lock"] = taken;
+    const before = JSON.stringify(herdr.store["argus-artifacts.board"]);
+    release();
+    await settle();
+    await idle(view);
+    assert.deepEqual(herdr.store["argus-artifacts.lock"], taken);
+    assert.equal(JSON.stringify(herdr.store["argus-artifacts.board"]), before);
+  }
 });
