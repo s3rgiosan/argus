@@ -445,7 +445,7 @@ export default class Artifacts extends View {
     };
     const opener = fileOpener(path);
     const actions = [];
-    if (opener !== null) actions.push(iconButton(t, "open", icon("square-pen"), (_e, cx) => this.openInApp(cx, path), { tooltip: "Open in default app" }));
+    if (opener !== null) actions.push(iconButton(t, "open", ICON("external-link"), (_e, cx) => this.openInApp(cx, path), { tooltip: "Open in default app" }));
     actions.push(iconButton(t, "copy-path", this.copied ? icon("check") : ICON("copy"), (_e, cx) => this.copyPath(cx, path), { tooltip: this.copied ? "Copied" : "Copy path" }));
     const head = paneHead(t, {
       glyph: ICON("file-check"),

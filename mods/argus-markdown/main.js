@@ -309,7 +309,7 @@ export default class MarkdownPane extends View {
     const copyIcon = this.copied ? icon("check") : `mods/${MOD}/icons/copy.svg`;
     const copy = iconButton(t, "argus-markdown-copy", copyIcon, (_e, cx) => this.copy(cx), { tooltip: this.copied ? "Copied" : "Copy Markdown" });
     const canOpen = this.opener() !== null;
-    const open = canOpen ? iconButton(t, "argus-markdown-open", icon("square-pen"), (_e, cx) => this.openInApp(cx), { tooltip: "Open in default app" }) : null;
+    const open = canOpen ? iconButton(t, "argus-markdown-open", `mods/${MOD}/icons/external-link.svg`, (_e, cx) => this.openInApp(cx), { tooltip: "Open in default app" }) : null;
     return h_flex()
       .flex_none()
       .h(34)
