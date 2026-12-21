@@ -10,13 +10,13 @@ import { randomUUID } from "crypto";
 import { localFolders, followProjectKey, projectKey, localPathFor } from "./remote.js";
 import { GH_MISSING, GLAB_MISSING, LIST_LIMIT, cliError, missingNotes, glabArgs, issuesOffList, limitNote, ghDefaultBranchArgs, GL_DEFAULT_BRANCH_QUERY, parseGhDefaultBranch, parseGlDefaultBranch } from "./forge-cli.js";
 import { JOB_RENEW_MS, JOB_STALE_MS, OWN_PR, canAct, ownPr, actionCommand, actionFailure, afterAction, leavePr, ghMethodArgs, headRefusal, mergePrompt, clearsComment, confirmedDetail, draftListArgs, draftPlan, loginFresh, anyRunning, renewed, runningOf, withRunning, withoutRunning } from "./actions.js";
-import { ghLoginArgs, ghSearchArgs, ghListArgs, ghViewArgs, ghThreadsArgs, ghMergedArgs, ghMergedListArgs, ghPrStateArgs, ghIssuesArgs, GL_USER_QUERY, GL_PROJECT_QUERY, GL_DETAIL_QUERY, GL_MERGED_QUERY, GL_MERGED_LIST_QUERY, GL_MR_STATE_QUERY, GL_ISSUES_QUERY } from "./forge.js";
-import { parseGhSearch, parseGhList, parseGhDetail, parseGhThreads, mergeThreads, parseGlabDetail, parseGlabUser, parseGlabProject, parseGhMerged, parseGhMergedList, parseGlMergedList, parseGhMergedFull, parseGlMergedFull, parseGhPrState, parseGlMerged, parseGlMrState, parseGhIssues, parseGlIssues, prKey } from "./model.js";
+import { ghLoginArgs, ghSearchArgs, ghListArgs, ghViewArgs, ghThreadsArgs, ghMergedArgs, ghMergedListArgs, ghPrStateArgs, ghIssuesArgs, ghReviewAuthorsArgs, REVIEW_AUTHORS_BATCH, GL_USER_QUERY, GL_PROJECT_QUERY, GL_DETAIL_QUERY, GL_MERGED_QUERY, GL_MERGED_LIST_QUERY, GL_MR_STATE_QUERY, GL_ISSUES_QUERY } from "./forge.js";
+import { parseGhSearch, parseGhList, parseGhDetail, parseGhThreads, parseGhReviewAuthors, mergeThreads, markBots, parseGlabDetail, parseGlabUser, parseGlabProject, parseGhMerged, parseGhMergedList, parseGlMergedList, parseGhMergedFull, parseGlMergedFull, parseGhPrState, parseGlMerged, parseGlMrState, parseGhIssues, parseGlIssues, prKey } from "./model.js";
 import { answerFromList, candidates, candidateSignature, mergedHeadsFresh, countMerged, freshForReview, rowsFor, branchStep, statusArgs, ignoredArgs, ignoredOf, tickedByDefault, readsOnOpen, recheck, reflogArgs, reflogShas, unsavedArgs, hasOutput, submoduleArgs, worktreesInSpaces } from "./cleanup.js";
-import { prSignature, assembleBoard, normalizeBoard, emptyMessage, openBranches, mergedCounts, mergedInScope, mergedText, mergedListRead, markStale, fetchedAtOf, keepStale, pickPairs, withoutFailedRepos, keptLists, searchedPrs, freshenKept, SEARCH_SHOWS, changesRequested, normalizeScope, prsInScope, scopeItems, scopeTitle, buildGroups, matchesFilter, checksText, prPaneTitle, reviewLabel, shortRepo } from "./board.js";
+import { prSignature, assembleBoard, normalizeBoard, emptyMessage, openBranches, mergedCounts, mergedInScope, mergedText, mergedListRead, markStale, fetchedAtOf, keepStale, pickPairs, withoutFailedRepos, keptLists, searchedPrs, freshenKept, SEARCH_SHOWS, carryBotApprovers, countedPr, normalizePrSettings, withBotApprovers, changesRequested, normalizeScope, prsInScope, scopeItems, scopeTitle, buildGroups, matchesFilter, checksText, prPaneTitle, reviewLabel, shortRepo } from "./board.js";
 import { followFolder } from "./follow.js";
 import { GH_PAUSE_KEY, createGhGate, runSearches } from "./gh-pause.js";
-import { INTERVALS, ageText, displayName, readAgeLine, workedAtOf, followStatus, normalizeSettings, positionIn, rereadDue, scopeCuts, scopeProjects, scopeReads, scopeRepos, scopeWhereTitle, searchRead } from "./forge-board.js";
+import { INTERVALS, ageText, displayName, readAgeLine, workedAtOf, followStatus, positionIn, rereadDue, scopeCuts, scopeProjects, scopeReads, scopeRepos, scopeWhereTitle, searchRead } from "./forge-board.js";
 import { branchRead, issueRead, noticeFor, emptyText, defaultProjectKey, holdsWorktree } from "./newworktree.js";
 import { checkoutBranch, checkoutPlan, aheadCount, aheadRefusal } from "./checkout.js";
 import { gitError, defaultBranchArgs, defaultBranchOf, tipArgs, remoteHeadsArgs, parseRemoteHeads, issueBranch, filterItems, folderExistsMessage, worktreeListArgs } from "./worktree.js";
@@ -33,7 +33,7 @@ import { agentAccounts, reviewInstructions } from "./argus-file.js";
 import { openInBrowser, openModPane, setTitle, shareTitle, createInputs } from "./pane.js";
 import { readForge, saveForge } from "./forge-settings.js";
 import { profileIO } from "./profile-io.js";
-import { checkLayout, conversationItems, ghMergeMethods, glMergeMethods, mergeAllowed, mergeMenuNote, openByDefault, sectionOpen, sectionSummaries, shownOrder, verdictOf } from "./detail.js";
+import { checkLayout, conversationItems, ghMergeMethods, glMergeMethods, mergeAllowed, mergeMenuNote, countedDetail, openByDefault, sectionOpen, sectionSummaries, shownOrder, verdictOf } from "./detail.js";
 import { prPane } from "./detail-view.js";
 import { frame, header, subHeader, badge, iconButton, dropdownButton, readAgeRow, fieldLabel, hint, errorLine, row as listRow, scrollArea, field, textBox, footer, sectionTitle, note, button, segmented, menuRow, MENU_PAD, forgeCommandFields, intervalPicker, menuPopup, twoLineRow, textLink } from "./ui.js";
 import { probeIcons, iconResolver } from "./icons.js";
@@ -298,7 +298,26 @@ export default class PullRequests extends View {
     this.boardSync.renew();
     const worked = [...new Set(result.worked)];
     const workedAt = workedAtOf(previous, worked, startedAt);
-    return assembleBoard({ projects, folders, needsReview: result.needsReview, mine: result.mine, projectPrs: result.projectPrs, notes: [...new Set(notes)], readAt: startedAt, workedAt, reviews, merged, mergedSeen, listedAt: result.listedAt, worked, cuts: result.cuts });
+    const board = assembleBoard({ projects, folders, needsReview: result.needsReview, mine: result.mine, projectPrs: result.projectPrs, notes: [...new Set(notes)], readAt: startedAt, workedAt, reviews, merged, mergedSeen, listedAt: result.listedAt, worked, cuts: result.cuts });
+    return gh === null ? board : await this.readBotApprovers(gh, board, previous, gate);
+  }
+
+  /**
+   * The board with the bots among the approvers of each GitHub pull request: kept from the last
+   * read while the approvers stay the same, else read in batches. A failed read leaves them
+   * unknown, so those approvals count.
+   */
+  async readBotApprovers(gh, board, previous, gate) {
+    const { prs, wanted } = carryBotApprovers(board.prs, previous.prs);
+    const notes = [];
+    let filled = prs;
+    for (let start = 0; start < wanted.length; start += REVIEW_AUTHORS_BATCH) {
+      const batch = wanted.slice(start, start + REVIEW_AUTHORS_BATCH);
+      const found = await gate.call((own) => this.forge.attempt("gh", gh, ghReviewAuthorsArgs(batch), (text) => parseGhReviewAuthors(text, batch), own), notes);
+      this.boardSync.renew();
+      if (found !== null) filled = withBotApprovers(filled, found);
+    }
+    return { ...board, prs: filled, notes: [...new Set([...board.notes, ...notes])] };
   }
 
   /**
@@ -590,7 +609,10 @@ export default class PullRequests extends View {
     const following = scope.where === "follow" ? followStatus(board, followFolder(focused(), panes(), spaces()), followed) : "followed";
     const unfollowed = following !== "followed";
     const text = this.filterInput.value();
-    const shown = prsInScope(board, scope, followed).filter((pr) => matchesFilter(pr, text));
+    const ignoreBots = readSettings().botApprovals === "ignore";
+    const shown = prsInScope(board, scope, followed)
+      .filter((pr) => matchesFilter(pr, text))
+      .map((pr) => countedPr(pr, ignoreBots));
     const selected = readSelected()?.key ?? null;
     const now = Date.now();
 
@@ -1769,6 +1791,23 @@ export default class PullRequests extends View {
             (order) => writeSettings({ conversation: order }),
           ),
         ),
+      sectionTitle(t, "Bot approvals"),
+      h_flex()
+        .px(8)
+        .py(4)
+        .child(
+          segmented(
+            t,
+            "bot-approvals",
+            [
+              { value: "ignore", label: "Ignore" },
+              { value: "count", label: "Count" },
+            ],
+            settings.botApprovals,
+            (choice) => writeSettings({ botApprovals: choice }),
+          ),
+        ),
+      div().px(8).pb(4).child(hint(t, "Ignore: a pull request approved only by bots still waits for a review.")),
       sectionTitle(t, "Worktrees"),
       h_flex().px(8).py(4).child(button(t, "cleanup-open", "Remove merged worktrees…", (_e, cx) => this.openCleanup(cx))),
     ];
@@ -1831,11 +1870,13 @@ export default class PullRequests extends View {
     ]);
     if (reply.code !== 0) throw new Error(cliError(name, reply));
     const detail = parseGhDetail(reply.stdout, selected.repo);
-    if (threads.code !== 0) return mergeThreads(detail, null, cliError(name, threads));
+    // Without the thread read, the bots come from the board while the approvers stay the same.
+    const fromBoard = () => markBots(detail, carryBotApprovers([detail.pr], readBoard().prs).prs[0].botApprovers ?? null);
+    if (threads.code !== 0) return mergeThreads(fromBoard(), null, cliError(name, threads));
     try {
       return mergeThreads(detail, parseGhThreads(threads.stdout), null);
     } catch (error) {
-      return mergeThreads(detail, null, error?.message ?? String(error));
+      return mergeThreads(fromBoard(), null, error?.message ?? String(error));
     }
   }
 
@@ -2135,7 +2176,10 @@ export default class PullRequests extends View {
     const localPath = localPathFor(board.projects, pr.host, pr.repo);
     const checkout = { ...(this.checkouts.get(key) ?? { error: null }), running: this.checkoutRunning(key) };
     const runs = board.reviews[key] ?? [];
-    const position = positionIn(shownOrder(board, readScope(), followedOf(board)), key);
+    const settings = readSettings();
+    const ignoreBots = settings.botApprovals === "ignore";
+    const counted = countedDetail(detail, ignoreBots);
+    const position = positionIn(shownOrder(board, readScope(), followedOf(board), ignoreBots), key);
     // The runs the section shows: a removed run stays out until the board reads again.
     const shownRuns = [];
     const agentRows = [];
@@ -2157,14 +2201,14 @@ export default class PullRequests extends View {
       if (next) selectPr(next);
     };
     const view = {
-      detail,
-      verdict: verdictOf(detail),
-      summaries: sectionSummaries(detail, shownRuns, localPath !== null),
+      detail: counted,
+      verdict: verdictOf(counted),
+      summaries: sectionSummaries(counted, shownRuns, localPath !== null),
       open,
       checks: checkLayout(detail.checks, this.passedOpen.has(key)),
       // The display name the forge gives a login, a known bot's name, else the login.
       nameOf: (login) => displayName(login, detail.names),
-      items: this.conversationFor(detail, readSettings().conversation),
+      items: this.conversationFor(detail, settings.conversation),
       position,
       hasCheckout: localPath !== null,
       checkingOut: checkout.running,
@@ -2388,7 +2432,7 @@ export function openPr(pr) {
 }
 
 function readSettings() {
-  return normalizeSettings(shared(SETTINGS_KEY));
+  return normalizePrSettings(shared(SETTINGS_KEY));
 }
 
 /**

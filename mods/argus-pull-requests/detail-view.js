@@ -20,6 +20,12 @@ export const SECTIONS = [
 const REVIEW_CHIPS = { approved: "approved", changes_requested: "changes requested", commented: "reviewed", dismissed: "dismissed" };
 const REVIEWER_WORDS = { approved: "Approved", changes_requested: "Changes requested", commented: "Commented", dismissed: "Dismissed", pending: "Pending", requested: "Review requested" };
 
+/** A reviewer's state in words; a bot says so. */
+function reviewerWord(reviewer) {
+  const word = REVIEWER_WORDS[reviewer.state] ?? reviewer.state;
+  return reviewer.bot === true ? `${word} (bot)` : word;
+}
+
 /** The color of a verdict group. */
 function verdictTone(t, group) {
   switch (group) {
@@ -142,7 +148,7 @@ function sectionBody(t, id, view, on) {
           .id(`reviewer-${index}`)
           .gap(8)
           .child(nameLabel(`reviewer-name-${index}`, view.nameOf(reviewer.name), reviewer.name).flex_1())
-          .child(div().flex_none().text_color(reviewer.state === "changes_requested" ? t.blocked : reviewer.state === "approved" ? t.done : t.muted).child(REVIEWER_WORDS[reviewer.state] ?? reviewer.state)),
+          .child(div().flex_none().text_color(reviewer.state === "changes_requested" ? t.blocked : reviewer.state === "approved" && reviewer.ignored !== true ? t.done : t.muted).child(reviewerWord(reviewer))),
       );
     case "agent":
       if (!view.hasCheckout) return [mutedText(t, "No local checkout, so no review agent can start here.")];

@@ -6,7 +6,7 @@ import { checksText } from "./checks.js";
 import { localPathFor, projectKey } from "./remote.js";
 import { KEEP_RUNS_MS } from "./review.js";
 import { isObject, isStringArray } from "./forge-cli.js";
-import { KEEP_LIST_MS, emptyMessage as emptyText, itemsByKeys, keptLists as keptItems, searchedLists, normalizeCuts, normalizeWorkedAt, normalizeScope as normalizeShowWhere, paneTitle, rowSignature, scopeItems as scopeRows, scopeProjects, scopeTitle as titleOf, whereKey } from "./forge-board.js";
+import { KEEP_LIST_MS, emptyMessage as emptyText, itemsByKeys, keptLists as keptItems, searchedLists, normalizeCuts, normalizeSettings, normalizeWorkedAt, normalizeScope as normalizeShowWhere, paneTitle, rowSignature, scopeItems as scopeRows, scopeProjects, scopeTitle as titleOf, whereKey } from "./forge-board.js";
 
 
 /**
@@ -301,6 +301,72 @@ export function scopeTitle(scope, board, followed) {
  */
 export function changesRequested(pr) {
   return pr.reviewDecision === "changes_requested" || (Array.isArray(pr.changesRequestedBy) && pr.changesRequestedBy.length > 0);
+}
+
+// Bot approvals
+
+/** The choices for bot approvals; the first is the default. */
+export const BOT_APPROVALS = ["ignore", "count"];
+
+/**
+ * The board's settings: the forge board ones, and whether approvals from bots count.
+ * @param {unknown} value
+ * @returns {ReturnType<typeof normalizeSettings> & {botApprovals: "ignore"|"count"}}
+ */
+export function normalizePrSettings(value) {
+  const botApprovals = isObject(value) && BOT_APPROVALS.includes(value.botApprovals) ? value.botApprovals : BOT_APPROVALS[0];
+  return { ...normalizeSettings(value), botApprovals };
+}
+
+/**
+ * The pull request as the board counts it. With `ignoreBots`, an approval that comes from bots
+ * alone does not approve it: GitHub then still waits for a review, and GitLab has no decision.
+ * Unknown bots leave it as it is.
+ * @param {Pr} pr
+ * @param {boolean} ignoreBots
+ * @returns {Pr}
+ */
+export function countedPr(pr, ignoreBots) {
+  if (!ignoreBots || pr.reviewDecision !== "approved") return pr;
+  const approvedBy = Array.isArray(pr.approvedBy) ? pr.approvedBy : [];
+  const bots = Array.isArray(pr.botApprovers) ? pr.botApprovers : [];
+  if (approvedBy.length === 0 || bots.length === 0) return pr;
+  if (approvedBy.some((name) => !bots.includes(name))) return pr;
+  return { ...pr, reviewDecision: pr.provider === "gitlab" ? null : "review_required" };
+}
+
+/**
+ * The pull requests with the bots among their approvers taken from `previous` while their
+ * approvers stay the same, and the GitHub ones whose bots are still to read. GitLab gives its
+ * bots in the list, and a pull request with no approver has none.
+ * @param {Pr[]} prs
+ * @param {Pr[]} previous
+ * @returns {{prs: Pr[], wanted: Pr[]}}
+ */
+export function carryBotApprovers(prs, previous) {
+  const before = new Map(previous.map((pr) => [prKey(pr), pr]));
+  const same = (a, b) => Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((name) => b.includes(name));
+  const wanted = [];
+  const carried = prs.map((pr) => {
+    if (pr.provider !== "github" || Array.isArray(pr.botApprovers)) return pr;
+    const approvedBy = Array.isArray(pr.approvedBy) ? pr.approvedBy : [];
+    if (approvedBy.length === 0) return { ...pr, botApprovers: [] };
+    const old = before.get(prKey(pr));
+    if (old && Array.isArray(old.botApprovers) && same(old.approvedBy, approvedBy)) return { ...pr, botApprovers: old.botApprovers };
+    wanted.push(pr);
+    return pr;
+  });
+  return { prs: carried, wanted };
+}
+
+/**
+ * The pull requests with the bots that a read found, keyed by `prKey`. The others stay as they are.
+ * @param {Pr[]} prs
+ * @param {Record<string, string[]>} found
+ * @returns {Pr[]}
+ */
+export function withBotApprovers(prs, found) {
+  return prs.map((pr) => (Object.hasOwn(found, prKey(pr)) ? { ...pr, botApprovers: found[prKey(pr)] } : pr));
 }
 
 /**
