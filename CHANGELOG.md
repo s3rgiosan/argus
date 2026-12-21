@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Bold and italic text draws in Herdr's mods. Herdr embeds only the regular face of Geist, its font for mods, so `<strong>` and `<em>` in the `argus-preview` HTML view, `**bold**` and `*italic*` in Markdown, and semibold titles drew as regular text. `argus-toolbar` now carries the Geist Medium, SemiBold, Bold, Italic and BoldItalic faces in its `fonts/` folder, and Herdr loads them for every layout. Restart Herdr once after the install.
+
 ## [1.30.0] - 2026-12-21
 
 ### Added
