@@ -113,7 +113,7 @@ test("parseGhDetail builds reviewers, conversation and merge", () => {
     { author: "octo-reviewer", body: "", at: "2026-11-12T09:10:00Z", kind: "review", state: "approved", id: "PRR_example1" },
   ]);
   assert.deepEqual([d.threads, d.threadsError, d.threadsNote, d.squashLocked], [[], null, null, false]);
-  assert.deepEqual(d.merge, { state: "blocked", reason: "Blocked by branch protection: required reviews or checks." });
+  assert.deepEqual(d.merge, { state: "blocked", reason: "Blocked by a branch protection rule or ruleset." });
 });
 
 test("parsers throw on bad output", () => {

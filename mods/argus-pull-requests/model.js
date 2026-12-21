@@ -4,9 +4,9 @@ import { isObject, parseJson, unexpected, glReply, glNodes, webUrl } from "./for
 
 /** @typedef {import("./remote.js").Provider} Provider */
 /** @typedef {{passed: number, failed: number, running: number, total: number}} Checks */
-/** @typedef {{provider: Provider, host: string, repo: string, number: number, title: string, url: string, author: string, headRef: string, baseRef: string, isDraft: boolean, state: "open"|"closed"|"merged", reviewDecision: "approved"|"changes_requested"|"review_required"|null, checks: Checks, mergeable: "mergeable"|"conflicting"|"blocked"|"unknown", updatedAt: string, localPath: string|null, changesRequestedBy: string[], approvedBy?: string[], botApprovers?: string[]|null}} Pr */
+/** @typedef {{provider: Provider, host: string, repo: string, number: number, title: string, url: string, author: string, headRef: string, baseRef: string, isDraft: boolean, state: "open"|"closed"|"merged", reviewDecision: "approved"|"changes_requested"|"review_required"|null, checks: Checks, mergeable: "mergeable"|"conflicting"|"blocked"|"unknown", updatedAt: string, localPath: string|null, changesRequestedBy: string[], approvedBy?: string[], botApprovers?: string[]|null, blockedBy?: string[]|null}} Pr */
 /** `changesRequestedBy` holds the reviewers whose latest review requests changes. It is empty when the read gives no reviews. */
-/** `approvedBy` holds the reviewers whose latest review approves. `botApprovers` holds the bots among them, null while not known. */
+/** `approvedBy` holds the reviewers whose latest review approves. `botApprovers` holds the bots among them, null while not known. `blockedBy` holds short causes that stop a blocked merge, null while not known. */
 /** @typedef {{name: string, state: "passed"|"failed"|"running", url: string|null}} Check */
 /** `url` is the page of the check run or job, when the forge gives one. */
 /** @typedef {{name: string, state: "approved"|"changes_requested"|"commented"|"dismissed"|"pending"|"requested", bot?: boolean, ignored?: boolean}} Reviewer */
@@ -39,7 +39,7 @@ const GH_REVIEW_STATES = Object.assign(Object.create(null), {
 // Forge values are looked up here, so the map has no prototype: "constructor" finds nothing.
 const GH_MERGE_REASONS = Object.assign(Object.create(null), {
   BEHIND: "The head branch is behind the base branch.",
-  BLOCKED: "Blocked by branch protection: required reviews or checks.",
+  BLOCKED: "Blocked by a branch protection rule or ruleset.",
   DIRTY: "There are merge conflicts.",
   UNSTABLE: "Mergeable, but some checks are not passing.",
   UNKNOWN: "GitHub is still checking.",
@@ -222,6 +222,8 @@ export function parseGhPr(raw, repo) {
     // gh gives no account type, so the bots come from a GraphQL read (`parseGhReviewAuthors`, `parseGhThreads`).
     approvedBy: ghLatestWith(raw.latestReviews, "approved"),
     botApprovers: null,
+    // gh gives no cause for BLOCKED, so it comes from a GraphQL read (`parseGhBlockCauses`).
+    blockedBy: raw.mergeStateStatus === "BEHIND" ? ["behind base branch"] : null,
   };
 }
 
@@ -355,6 +357,84 @@ export function parseGhReviewAuthors(text, prs) {
     if (isObject(pull)) found[prKey(pr)] = ghBots(pull.latestReviews, "APPROVED");
   });
   return found;
+}
+
+const PASSED_CONCLUSIONS = new Set(["SUCCESS", "NEUTRAL", "SKIPPED"]);
+
+/**
+ * The causes that block the merge of a GitHub pull request, from a `ghBlockCausesArgs` node:
+ * unresolved threads when the base requires resolved conversations, and required checks that did
+ * not pass or did not report. A branch protection rule the viewer cannot read counts as none.
+ * @param {unknown} pull
+ * @returns {string[]}
+ */
+export function ghBlockCauses(pull) {
+  if (!isObject(pull)) return [];
+  const base = isObject(pull.baseRef) ? pull.baseRef : {};
+  const protection = isObject(base.branchProtectionRule) ? base.branchProtectionRule : {};
+  const rules = (Array.isArray(base.rules?.nodes) ? base.rules.nodes : []).filter(isObject);
+  const causes = [];
+
+  const resolution = protection.requiresConversationResolution === true || rules.some((rule) => rule.type === "PULL_REQUEST" && rule.parameters?.requiredReviewThreadResolution === true);
+  const threads = Array.isArray(pull.reviewThreads?.nodes) ? pull.reviewThreads.nodes : [];
+  const unresolved = threads.filter((thread) => isObject(thread) && thread.isResolved === false).length;
+  if (resolution && unresolved > 0) causes.push(unresolved === 1 ? "1 unresolved thread" : `${unresolved} unresolved threads`);
+
+  const required = new Set(Array.isArray(protection.requiredStatusCheckContexts) ? protection.requiredStatusCheckContexts.filter((name) => typeof name === "string") : []);
+  for (const rule of rules) {
+    if (rule.type !== "REQUIRED_STATUS_CHECKS" || !Array.isArray(rule.parameters?.requiredStatusChecks)) continue;
+    for (const check of rule.parameters.requiredStatusChecks) if (typeof check?.context === "string") required.add(check.context);
+  }
+  const passed = new Set();
+  const contexts = pull.commits?.nodes?.[0]?.commit?.statusCheckRollup?.contexts?.nodes;
+  for (const context of Array.isArray(contexts) ? contexts : []) {
+    if (!isObject(context)) continue;
+    const name = context.__typename === "StatusContext" ? context.context : context.name;
+    if (typeof name !== "string") continue;
+    if (context.isRequired === true) required.add(name);
+    const ok = context.__typename === "StatusContext" ? context.state === "SUCCESS" : PASSED_CONCLUSIONS.has(context.conclusion);
+    if (ok) passed.add(name);
+  }
+  const waiting = [...required].filter((name) => !passed.has(name)).length;
+  if (waiting > 0) causes.push(waiting === 1 ? "1 required check not passed" : `${waiting} required checks not passed`);
+  return causes;
+}
+
+/**
+ * The causes that block each pull request, from `gh api graphql` output for
+ * `ghBlockCausesArgs(prs)`. A pull request the reply does not hold stays out. Errors fail the read
+ * only when the reply has no data.
+ * @param {string} text
+ * @param {Pr[]} prs The pull requests in the order the query names them.
+ * @returns {Record<string, string[]>} Keyed by `prKey`.
+ */
+export function parseGhBlockCauses(text, prs) {
+  const raw = parseJson(text, "gh");
+  if (!isObject(raw)) throw unexpected("gh");
+  if (!isObject(raw.data)) {
+    if (Array.isArray(raw.errors) && raw.errors.length > 0) throw new Error(String(raw.errors[0]?.message ?? "unexpected gh output"));
+    throw unexpected("gh");
+  }
+  /** @type {Record<string, string[]>} */
+  const found = {};
+  prs.forEach((pr, index) => {
+    const pull = raw.data[`p${index}`]?.pullRequest;
+    if (isObject(pull)) found[prKey(pr)] = ghBlockCauses(pull);
+  });
+  return found;
+}
+
+/**
+ * The detail with the causes that the board read for a blocked pull request as its merge reason.
+ * Behind the base keeps its own reason, and no causes leave the detail as it is.
+ * @param {Detail} detail
+ * @param {string[]|null|undefined} causes
+ * @returns {Detail}
+ */
+export function blockedDetail(detail, causes) {
+  if (!Array.isArray(causes) || causes.length === 0) return detail;
+  if (detail.merge.state !== "blocked" || Array.isArray(detail.pr.blockedBy)) return detail;
+  return { ...detail, merge: { ...detail.merge, reason: causes.join(", ") } };
 }
 
 /**
@@ -504,6 +584,34 @@ function glState(state) {
   return "closed";
 }
 
+// Forge values are looked up here, so the map has no prototype: "constructor" finds nothing.
+const GL_BLOCK_CAUSES = Object.assign(Object.create(null), {
+  BLOCKED_STATUS: "dependencies not merged",
+  CI_MUST_PASS: "pipeline must pass",
+  CI_STILL_RUNNING: "pipeline running",
+  DISCUSSIONS_NOT_RESOLVED: "unresolved threads",
+  EXTERNAL_STATUS_CHECKS: "status checks must pass",
+  JIRA_ASSOCIATION: "needs a Jira reference",
+  LOCKED_LFS_FILES: "locked LFS files",
+  LOCKED_PATHS: "locked paths",
+  MERGE_TIME: "outside the merge window",
+  NEED_REBASE: "needs rebase",
+  SECURITY_POLICIES_VIOLATIONS: "policy rules not met",
+  SECURITY_POLICY_PIPELINE_CHECK: "security pipelines must pass",
+  TITLE_NOT_MATCHING: "title does not match the rule",
+});
+
+/**
+ * The short cause of a blocked merge request, from its merge status. Null when it is not blocked.
+ * @param {object} node
+ * @returns {string[]|null}
+ */
+function glBlockedBy(node) {
+  if (glMergeable(node) !== "blocked") return null;
+  const status = upper(node.detailedMergeStatus);
+  return [lookup(GL_BLOCK_CAUSES, status) ?? status.toLowerCase().replaceAll("_", " ")];
+}
+
 function glReason(status) {
   const value = upper(status);
   if (value === "" || value === "MERGEABLE") return null;
@@ -555,6 +663,7 @@ export function parseGlabMr(node, host) {
     botApprovers: glApprovers(node)
       .filter((approver) => approver.bot === true)
       .map((approver) => approver.username),
+    blockedBy: glBlockedBy(node),
   };
 }
 
