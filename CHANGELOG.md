@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.30.0] - 2026-12-21
+
 ### Added
 
 - `argus-preview` opens HTML, text and data files too. HTML (`.html`, `.htm`) renders as rich text, and a button switches to its source. `.txt`, `.log`, `.json`, `.yaml`, `.yml`, `.csv` and `.tsv` files show in a read-only code view with syntax colors, and `.mdx` renders as Markdown. A Cmd-click in a terminal opens all of them; the Files panel opens Markdown and HTML files in the preview and shows the others as before. The copy button names the text it copies.
@@ -677,7 +679,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `scripts/install.sh` copies the mods into Herdr's mods folder.
 - `lib/ui.js` holds shared building blocks in the sizes of Herdr's own panels, and `argus-claude-usage` uses Lucide icons.
 
-[Unreleased]: https://github.com/s3rgiosan/argus/compare/1.29.0...HEAD
+[Unreleased]: https://github.com/s3rgiosan/argus/compare/1.30.0...HEAD
+[1.30.0]: https://github.com/s3rgiosan/argus/compare/1.29.0...1.30.0
 [1.29.0]: https://github.com/s3rgiosan/argus/compare/1.28.2...1.29.0
 [1.28.2]: https://github.com/s3rgiosan/argus/compare/1.28.1...1.28.2
 [1.28.1]: https://github.com/s3rgiosan/argus/compare/1.28.0...1.28.1
