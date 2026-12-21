@@ -369,6 +369,41 @@ export function withBotApprovers(prs, found) {
   return prs.map((pr) => (Object.hasOwn(found, prKey(pr)) ? { ...pr, botApprovers: found[prKey(pr)] } : pr));
 }
 
+// Blocked merges
+
+/**
+ * The approved GitHub pull requests that branch protection blocks, with causes not known yet.
+ * Behind the base is known from the list.
+ * @param {Pr[]} prs
+ * @returns {Pr[]}
+ */
+export function blockWanted(prs) {
+  return prs.filter((pr) => pr.provider === "github" && pr.reviewDecision === "approved" && pr.mergeable === "blocked" && !Array.isArray(pr.blockedBy));
+}
+
+/**
+ * The pull requests with the causes that a read found, keyed by `prKey`. The others stay as they are.
+ * @param {Pr[]} prs
+ * @param {Record<string, string[]>} found
+ * @returns {Pr[]}
+ */
+export function withBlockCauses(prs, found) {
+  return prs.map((pr) => (Object.hasOwn(found, prKey(pr)) ? { ...pr, blockedBy: found[prKey(pr)] } : pr));
+}
+
+/**
+ * The review text of a board row. An approved pull request that cannot merge adds the causes,
+ * or "blocked" while they are not known.
+ * @param {Pr} pr
+ * @returns {?string}
+ */
+export function reviewText(pr) {
+  const label = reviewLabel(pr.reviewDecision);
+  if (pr.reviewDecision !== "approved" || pr.mergeable !== "blocked") return label;
+  const causes = Array.isArray(pr.blockedBy) && pr.blockedBy.length > 0 ? pr.blockedBy.join(", ") : "blocked";
+  return `${label} · ${causes}`;
+}
+
 /**
  * @param {Pr} pr
  * @returns {GroupId}
@@ -579,7 +614,9 @@ export function mergedListRead(counts, failedKeys) {
 export function prSignature(pr) {
   return rowSignature(pr, (row) => {
     const checks = row.checks ?? {};
-    return [row.updatedAt, row.state, row.isDraft, row.reviewDecision, row.mergeable, checks.passed, checks.failed, checks.running, checks.total];
+    const parts = [row.updatedAt, row.state, row.isDraft, row.reviewDecision, row.mergeable, checks.passed, checks.failed, checks.running, checks.total];
+    // The causes of a blocked merge join only when known, so a row without them keeps its signature.
+    return Array.isArray(row.blockedBy) ? [...parts, row.blockedBy.join(", ")] : parts;
   });
 }
 

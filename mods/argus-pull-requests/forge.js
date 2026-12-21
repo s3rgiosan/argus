@@ -93,6 +93,36 @@ export function ghReviewAuthorsArgs(prs) {
   return ["api", "graphql", "-f", `query=query(${params.join(", ")}) { ${fields.join(" ")} }`, ...values];
 }
 
+/** How many pull requests one `ghBlockCausesArgs` query reads. */
+export const BLOCK_CAUSES_BATCH = 20;
+
+/**
+ * The `gh api graphql` arguments that read, in one query, what can block the merge of `prs`: the
+ * review threads, the base branch's protection rule and rulesets, and the last commit's checks
+ * with whether each is required. Pull request `i` is alias `p<i>`; every value is a variable.
+ * @param {Array<{repo: string, number: number}>} prs
+ * @returns {string[]}
+ */
+export function ghBlockCausesArgs(prs) {
+  const params = [];
+  const fields = [];
+  const values = [];
+  prs.forEach((pr, index) => {
+    const [owner, name] = pr.repo.split("/");
+    const k = `$k${index}`;
+    params.push(`$o${index}: String!, $n${index}: String!, ${k}: Int!`);
+    fields.push(
+      `p${index}: repository(owner: $o${index}, name: $n${index}) { pullRequest(number: ${k}) { ` +
+        "reviewThreads(first: 100) { nodes { isResolved } } " +
+        "baseRef { branchProtectionRule { requiresConversationResolution requiredStatusCheckContexts } " +
+        "rules(first: 50) { nodes { type parameters { ... on PullRequestParameters { requiredReviewThreadResolution } ... on RequiredStatusChecksParameters { requiredStatusChecks { context } } } } } } " +
+        `commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 100) { nodes { __typename ... on CheckRun { name conclusion isRequired(pullRequestNumber: ${k}) } ... on StatusContext { context state isRequired(pullRequestNumber: ${k}) } } } } } } } } }`,
+    );
+    values.push("-f", `o${index}=${owner}`, "-f", `n${index}=${name}`, "-F", `k${index}=${pr.number}`);
+  });
+  return ["api", "graphql", "-f", `query=query(${params.join(", ")}) { ${fields.join(" ")} }`, ...values];
+}
+
 /**
  * @param {Provider} provider
  * @param {number} number

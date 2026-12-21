@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- An approved pull request that cannot merge says why in its `argus-pull-requests` row, for example "approved · 1 unresolved thread" or "approved · 2 required checks not passed", and "approved · blocked" when the cause is not known. Before, the row said "approved" while the pull request stayed in Waiting on review. On GitHub, one extra `gh api graphql` call per read finds the causes, only when an approved pull request is blocked; GitLab gives them in its list. The pull request pane names the same causes as the merge block, and its generic text for a blocked merge no longer says only reviews or checks.
+
 ## [1.30.1] - 2026-12-21
 
 ### Fixed

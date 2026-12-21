@@ -10,10 +10,10 @@ import { randomUUID } from "crypto";
 import { localFolders, followProjectKey, projectKey, localPathFor } from "./remote.js";
 import { GH_MISSING, GLAB_MISSING, LIST_LIMIT, cliError, missingNotes, glabArgs, issuesOffList, limitNote, ghDefaultBranchArgs, GL_DEFAULT_BRANCH_QUERY, parseGhDefaultBranch, parseGlDefaultBranch } from "./forge-cli.js";
 import { JOB_RENEW_MS, JOB_STALE_MS, OWN_PR, canAct, ownPr, actionCommand, actionFailure, afterAction, leavePr, ghMethodArgs, headRefusal, mergePrompt, clearsComment, confirmedDetail, draftListArgs, draftPlan, loginFresh, anyRunning, renewed, runningOf, withRunning, withoutRunning } from "./actions.js";
-import { ghLoginArgs, ghSearchArgs, ghListArgs, ghViewArgs, ghThreadsArgs, ghMergedArgs, ghMergedListArgs, ghPrStateArgs, ghIssuesArgs, ghReviewAuthorsArgs, REVIEW_AUTHORS_BATCH, GL_USER_QUERY, GL_PROJECT_QUERY, GL_DETAIL_QUERY, GL_MERGED_QUERY, GL_MERGED_LIST_QUERY, GL_MR_STATE_QUERY, GL_ISSUES_QUERY } from "./forge.js";
-import { parseGhSearch, parseGhList, parseGhDetail, parseGhThreads, parseGhReviewAuthors, mergeThreads, markBots, parseGlabDetail, parseGlabUser, parseGlabProject, parseGhMerged, parseGhMergedList, parseGlMergedList, parseGhMergedFull, parseGlMergedFull, parseGhPrState, parseGlMerged, parseGlMrState, parseGhIssues, parseGlIssues, prKey } from "./model.js";
+import { ghLoginArgs, ghSearchArgs, ghListArgs, ghViewArgs, ghThreadsArgs, ghMergedArgs, ghMergedListArgs, ghPrStateArgs, ghIssuesArgs, ghReviewAuthorsArgs, REVIEW_AUTHORS_BATCH, ghBlockCausesArgs, BLOCK_CAUSES_BATCH, GL_USER_QUERY, GL_PROJECT_QUERY, GL_DETAIL_QUERY, GL_MERGED_QUERY, GL_MERGED_LIST_QUERY, GL_MR_STATE_QUERY, GL_ISSUES_QUERY } from "./forge.js";
+import { parseGhSearch, parseGhList, parseGhDetail, parseGhThreads, parseGhReviewAuthors, parseGhBlockCauses, blockedDetail, mergeThreads, markBots, parseGlabDetail, parseGlabUser, parseGlabProject, parseGhMerged, parseGhMergedList, parseGlMergedList, parseGhMergedFull, parseGlMergedFull, parseGhPrState, parseGlMerged, parseGlMrState, parseGhIssues, parseGlIssues, prKey } from "./model.js";
 import { answerFromList, candidates, candidateSignature, mergedHeadsFresh, countMerged, freshForReview, rowsFor, branchStep, statusArgs, ignoredArgs, ignoredOf, tickedByDefault, readsOnOpen, recheck, reflogArgs, reflogShas, unsavedArgs, hasOutput, submoduleArgs, worktreesInSpaces } from "./cleanup.js";
-import { prSignature, assembleBoard, normalizeBoard, emptyMessage, openBranches, mergedCounts, mergedInScope, mergedText, mergedListRead, markStale, fetchedAtOf, keepStale, pickPairs, withoutFailedRepos, keptLists, searchedPrs, freshenKept, SEARCH_SHOWS, carryBotApprovers, countedPr, normalizePrSettings, withBotApprovers, changesRequested, normalizeScope, prsInScope, scopeItems, scopeTitle, buildGroups, matchesFilter, checksText, prPaneTitle, reviewLabel, shortRepo } from "./board.js";
+import { prSignature, assembleBoard, normalizeBoard, emptyMessage, openBranches, mergedCounts, mergedInScope, mergedText, mergedListRead, markStale, fetchedAtOf, keepStale, pickPairs, withoutFailedRepos, keptLists, searchedPrs, freshenKept, SEARCH_SHOWS, carryBotApprovers, countedPr, normalizePrSettings, withBotApprovers, blockWanted, withBlockCauses, reviewText, changesRequested, normalizeScope, prsInScope, scopeItems, scopeTitle, buildGroups, matchesFilter, checksText, prPaneTitle, reviewLabel, shortRepo } from "./board.js";
 import { followFolder } from "./follow.js";
 import { GH_PAUSE_KEY, createGhGate, runSearches } from "./gh-pause.js";
 import { INTERVALS, ageText, displayName, readAgeLine, workedAtOf, followStatus, positionIn, rereadDue, scopeCuts, scopeProjects, scopeReads, scopeRepos, scopeWhereTitle, searchRead } from "./forge-board.js";
@@ -299,7 +299,25 @@ export default class PullRequests extends View {
     const worked = [...new Set(result.worked)];
     const workedAt = workedAtOf(previous, worked, startedAt);
     const board = assembleBoard({ projects, folders, needsReview: result.needsReview, mine: result.mine, projectPrs: result.projectPrs, notes: [...new Set(notes)], readAt: startedAt, workedAt, reviews, merged, mergedSeen, listedAt: result.listedAt, worked, cuts: result.cuts });
-    return gh === null ? board : await this.readBotApprovers(gh, board, previous, gate);
+    return gh === null ? board : await this.readBlockCauses(gh, await this.readBotApprovers(gh, board, previous, gate), gate);
+  }
+
+  /**
+   * The board with the causes that block each approved GitHub pull request, read in batches on
+   * every read, because a resolved thread or a finished check does not change the list. A failed
+   * read leaves them unknown, so the row says "blocked".
+   */
+  async readBlockCauses(gh, board, gate) {
+    const wanted = blockWanted(board.prs);
+    const notes = [];
+    let filled = board.prs;
+    for (let start = 0; start < wanted.length; start += BLOCK_CAUSES_BATCH) {
+      const batch = wanted.slice(start, start + BLOCK_CAUSES_BATCH);
+      const found = await gate.call((own) => this.forge.attempt("gh", gh, ghBlockCausesArgs(batch), (text) => parseGhBlockCauses(text, batch), own), notes);
+      this.boardSync.renew();
+      if (found !== null) filled = withBlockCauses(filled, found);
+    }
+    return { ...board, prs: filled, notes: [...new Set([...board.notes, ...notes])] };
   }
 
   /**
@@ -1869,7 +1887,8 @@ export default class PullRequests extends View {
       exec(command, ghThreadsArgs(selected.repo, selected.number), { timeout: CLI_TIMEOUT }).catch((error) => ({ code: -1, stdout: "", stderr: error?.message ?? String(error) })),
     ]);
     if (reply.code !== 0) throw new Error(cliError(name, reply));
-    const detail = parseGhDetail(reply.stdout, selected.repo);
+    // The causes of a blocked merge come from the board read.
+    const detail = blockedDetail(parseGhDetail(reply.stdout, selected.repo), readBoard().prs.find((pr) => prKey(pr) === (selected.key ?? prKey(selected)))?.blockedBy);
     // Without the thread read, the bots come from the board while the approvers stay the same.
     const fromBoard = () => markBots(detail, carryBotApprovers([detail.pr], readBoard().prs).prs[0].botApprovers ?? null);
     if (threads.code !== 0) return mergeThreads(fromBoard(), null, cliError(name, threads));
@@ -2381,7 +2400,7 @@ function prRow(t, id, pr, selected, now, reviewed) {
   if (checks.startsWith("✗")) checksColor = t.blocked;
   else if (checks.startsWith("●")) checksColor = t.working;
   const changes = changesRequested(pr);
-  const review = changes ? reviewLabel("changes_requested") : reviewLabel(pr.reviewDecision);
+  const review = changes ? reviewLabel("changes_requested") : reviewText(pr);
   const tail = [];
   if (review !== null) tail.push(div().flex_none().text_color(changes ? t.blocked : t.dim).child(review));
   if (reviewed) tail.push(div().id(`${id}-agent`).size(6).flex_none().rounded_full().bg(t.accent).tooltip("Review agent worktree"));
