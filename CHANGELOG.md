@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.30.1] - 2026-12-21
+
 ### Fixed
 
 - Bold and italic text draws in Herdr's mods. Herdr embeds only the regular face of Geist, its font for mods, so `<strong>` and `<em>` in the `argus-preview` HTML view, `**bold**` and `*italic*` in Markdown, and semibold titles drew as regular text. `argus-toolbar` now carries the Geist Medium, SemiBold, Bold, Italic and BoldItalic faces in its `fonts/` folder, and Herdr loads them for every layout. Restart Herdr once after the install.
@@ -683,7 +685,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `scripts/install.sh` copies the mods into Herdr's mods folder.
 - `lib/ui.js` holds shared building blocks in the sizes of Herdr's own panels, and `argus-claude-usage` uses Lucide icons.
 
-[Unreleased]: https://github.com/s3rgiosan/argus/compare/1.30.0...HEAD
+[Unreleased]: https://github.com/s3rgiosan/argus/compare/1.30.1...HEAD
+[1.30.1]: https://github.com/s3rgiosan/argus/compare/1.30.0...1.30.1
 [1.30.0]: https://github.com/s3rgiosan/argus/compare/1.29.0...1.30.0
 [1.29.0]: https://github.com/s3rgiosan/argus/compare/1.28.2...1.29.0
 [1.28.2]: https://github.com/s3rgiosan/argus/compare/1.28.1...1.28.2
