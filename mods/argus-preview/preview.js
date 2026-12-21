@@ -1,16 +1,16 @@
-// What the Markdown preview knows without Herdr: which terminal clicks it
-// handles, the file of each tab, where a link inside a document leads, and the
-// note for a file it cannot show. No Herdr imports, so Node can test it.
+// What the file preview knows without Herdr: which terminal clicks it handles,
+// the file of each tab, where a link inside a document leads, and the note for
+// a file it cannot show. No Herdr imports, so Node can test it.
 
-import { isMarkdownPath } from "./markdown-target.js";
+import { isPreviewPath } from "./markdown-target.js";
 import { fileName } from "./file-view.js";
 
-export { MOD, FILES_KEY, isMarkdownPath, withFile } from "./markdown-target.js";
+export { MOD, FILES_KEY, isPreviewPath, previewKind, withFile } from "./markdown-target.js";
 export { NOT_FOUND, TOO_LARGE, UNREADABLE, fileName, fitSize, openCommand, readState, svgSize } from "./file-view.js";
 
 /**
  * The file, tab and pane of a terminal click the preview handles: a local
- * Markdown file clicked in a terminal that is in a tab. Null for any other click.
+ * file it shows, clicked in a terminal that is in a tab. Null for any other click.
  *
  * @param {{ link: { kind: string, path?: string | null }, source: { machine: string | null, pane: string | null, tab: string | null } }} click
  * @returns {{ path: string, tab: string, pane: string } | null}
@@ -18,7 +18,7 @@ export { NOT_FOUND, TOO_LARGE, UNREADABLE, fileName, fitSize, openCommand, readS
 export function clickTarget({ link, source }) {
   if (link.kind !== "file" || typeof link.path !== "string") return null;
   if (source.machine !== null || !source.pane || !source.tab) return null;
-  if (!isMarkdownPath(link.path)) return null;
+  if (!isPreviewPath(link.path)) return null;
   return { path: link.path, tab: source.tab, pane: source.pane };
 }
 
@@ -60,7 +60,7 @@ function normalize(path) {
 
 /**
  * Where a link in the document at `from` leads: a web page for http and https,
- * a Markdown file (absolute, `file://`, or relative to the document's folder),
+ * a file the preview shows (absolute, `file://`, or relative to the document's folder),
  * or null for anything else.
  *
  * @param {string} href
@@ -82,7 +82,7 @@ export function resolveDocLink(href, from) {
     return null;
   }
   const path = normalize(target.startsWith("/") ? target : `${folderOf(from)}/${target}`);
-  return isMarkdownPath(path) ? { kind: "doc", path } : null;
+  return isPreviewPath(path) ? { kind: "doc", path } : null;
 }
 
 /** Where drawn diagrams are kept, relative to Herdr's app folder. */

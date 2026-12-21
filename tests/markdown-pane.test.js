@@ -201,6 +201,61 @@ test("each watch starts before the read it guards", async () => {
   view.close();
 });
 
+test("an HTML file renders, and the source button switches to its source and back", async () => {
+  const page = "/home/test/docs/draft.html";
+  const herdr = fakeHerdr({ files: { [page]: "<p>Example title</p>" }, store: { "argus-preview.files": { t1: page } } });
+  const { view, cx } = await openPane(herdr);
+  assert.equal(view.kind.view, "html");
+  assert.equal(view.copyTooltip(), "Copy HTML");
+  assert.equal(view.source, false);
+  view.toggleSource(cx);
+  assert.equal(view.source, true);
+  assert.ok(view.code, "the source view has an editor state");
+  view.toggleSource(cx);
+  assert.equal(view.source, false);
+  view.close();
+});
+
+test("a new file shows rendered again, not its source", async () => {
+  const page = "/home/test/docs/draft.html";
+  const next = "/home/test/docs/next.html";
+  const herdr = fakeHerdr({ files: { [page]: "<p>A</p>", [next]: "<p>B</p>" }, store: { "argus-preview.files": { t1: page } } });
+  const { view, cx } = await openPane(herdr);
+  view.toggleSource(cx);
+  herdr.store["argus-preview.files"] = { t1: next };
+  view.render(cx);
+  await settle();
+  assert.equal(view.source, false);
+  view.close();
+});
+
+test("a data file shows in a code view that a reload keeps", async () => {
+  const data = "/home/test/docs/data.json";
+  const herdr = fakeHerdr({ files: { [data]: '{ "a": 1 }' }, store: { "argus-preview.files": { t1: data } } });
+  const { view } = await openPane(herdr);
+  assert.equal(view.kind.view, "code");
+  assert.equal(view.copyTooltip(), "Copy JSON");
+  const code = view.code;
+  assert.ok(code);
+  herdr.files[data] = '{ "a": 2 }';
+  watchesOf(herdr, "/home/test/docs")[0].settle([data]);
+  await settle();
+  assert.deepEqual(view.state, { kind: "doc", text: '{ "a": 2 }' });
+  assert.equal(view.code, code);
+  view.close();
+  assert.equal(view.code, null);
+});
+
+test("Mermaid fences outside Markdown are not drawn", async () => {
+  const notes = "/home/test/docs/notes.txt";
+  const herdr = fakeHerdr({ files: { [notes]: "```mermaid\ngraph A\n```\n" }, store: { "argus-preview.files": { t1: notes } } });
+  herdr.mmdc = true;
+  const { view } = await openPane(herdr);
+  assert.equal(herdr.execs.some(([, args]) => args.includes("--version")), false);
+  assert.deepEqual(herdr.drawn, []);
+  view.close();
+});
+
 const DIAGRAMS = "# Plan\n\n```mermaid\ngraph TD\nA-->B\n```\n\nText\n\n```mermaid\ngraph LR\nC-->D\n```\n";
 const drawExecs = (herdr) => herdr.execs.filter(([, args]) => args.includes("-o"));
 

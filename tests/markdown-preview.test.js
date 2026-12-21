@@ -6,7 +6,8 @@ import {
   NOT_FOUND,
   TOO_LARGE,
   UNREADABLE,
-  isMarkdownPath,
+  isPreviewPath,
+  previewKind,
   clickTarget,
   withFile,
   fileName,
@@ -33,11 +34,26 @@ test("the mod name and its shared key", () => {
   assert.equal(FILES_KEY, "argus-preview.files");
 });
 
-test("isMarkdownPath takes .md and .markdown in any case", () => {
-  assert.equal(isMarkdownPath("/home/test/plan.md"), true);
-  assert.equal(isMarkdownPath("/home/test/NOTES.MARKDOWN"), true);
-  assert.equal(isMarkdownPath("/home/test/plan.md.bak"), false);
-  assert.equal(isMarkdownPath("/home/test/readme.txt"), false);
+test("isPreviewPath takes the files the preview shows, in any case", () => {
+  for (const path of ["/home/test/plan.md", "/home/test/NOTES.MARKDOWN", "/home/test/a.mdx", "/home/test/draft.html", "/home/test/PAGE.HTM", "/home/test/readme.txt", "/home/test/run.log", "/home/test/data.json", "/home/test/a.yaml", "/home/test/b.YML", "/home/test/c.csv", "/home/test/d.tsv"]) {
+    assert.equal(isPreviewPath(path), true, path);
+  }
+  for (const path of ["/home/test/plan.md.bak", "/home/test/main.js", "/home/test/shot.png", "/home/test/Makefile", "/home/test/.json"]) {
+    assert.equal(isPreviewPath(path), false, path);
+  }
+});
+
+test("previewKind: how the pane draws each file, and the word for its text", () => {
+  assert.deepEqual(previewKind("/home/test/plan.md"), { view: "markdown", label: "Markdown" });
+  assert.deepEqual(previewKind("/home/test/a.MDX"), { view: "markdown", label: "Markdown" });
+  assert.deepEqual(previewKind("/home/test/draft.htm"), { view: "html", label: "HTML", language: "html" });
+  assert.deepEqual(previewKind("/home/test/run.log"), { view: "code", label: "text", language: "log" });
+  assert.deepEqual(previewKind("/home/test/notes.txt"), { view: "code", label: "text", language: "txt" });
+  assert.deepEqual(previewKind("/home/test/data.json"), { view: "code", label: "JSON", language: "json" });
+  assert.deepEqual(previewKind("/home/test/a.yml"), { view: "code", label: "YAML", language: "yaml" });
+  assert.deepEqual(previewKind("/home/test/c.csv"), { view: "code", label: "CSV", language: "csv" });
+  assert.deepEqual(previewKind("/home/test/d.tsv"), { view: "code", label: "TSV", language: "tsv" });
+  assert.equal(previewKind("/home/test/main.js"), null);
 });
 
 test("clickTarget gives the path, tab and pane of a local Markdown click", () => {
@@ -50,7 +66,13 @@ test("clickTarget gives null for clicks the mod does not handle", () => {
   assert.equal(clickTarget(click({}, { machine: "box" })), null);
   assert.equal(clickTarget(click({}, { pane: null })), null);
   assert.equal(clickTarget(click({}, { tab: null })), null);
-  assert.equal(clickTarget(click({ path: "/home/test/a.txt" })), null);
+  assert.equal(clickTarget(click({ path: "/home/test/main.js" })), null);
+});
+
+test("clickTarget takes HTML, text and data files too", () => {
+  for (const path of ["/home/test/draft.html", "/home/test/run.log", "/home/test/data.json"]) {
+    assert.deepEqual(clickTarget(click({ path })), { path, tab: "t1", pane: "p1" });
+  }
 });
 
 test("withFile sets the tab's file and drops tabs without a preview", () => {
@@ -83,6 +105,7 @@ test("resolveDocLink resolves Markdown files against the shown file's folder", (
   assert.deepEqual(resolveDocLink("./sub/./a.markdown", from), { kind: "doc", path: "/home/test/docs/sub/a.markdown" });
   assert.deepEqual(resolveDocLink("/home/test/other.md", from), { kind: "doc", path: "/home/test/other.md" });
   assert.deepEqual(resolveDocLink("file:///home/test/other.md", from), { kind: "doc", path: "/home/test/other.md" });
+  assert.deepEqual(resolveDocLink("page.html", from), { kind: "doc", path: "/home/test/docs/page.html" });
 });
 
 test("resolveDocLink ignores links it does not open", () => {

@@ -1,18 +1,19 @@
-// The Markdown preview pane: the file the tab's last Cmd-click chose, rendered,
-// and read again when it changes. Mermaid blocks draw as pictures when `mmdc`
+// The file preview pane: the file the tab's last click chose, and read again
+// when it changes. Markdown and HTML render; text and data files show in a
+// read-only code view. Mermaid blocks in Markdown draw as pictures when `mmdc`
 // is installed. Props: { tab }, the tab the pane opened in.
 
 import { View, div, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { props, shared, setShared, panes, run, readTextFile, writeTextFile, watchFolder, exec, home, theme, appHome, checking, notify, window } from "herdr";
-import { frame, scrollArea, markdown, iconButton } from "./ui.js";
+import { frame, scrollArea, markdown, html, codeState, codeView, iconButton } from "./ui.js";
 import { openInBrowser } from "./pane.js";
 import { iconResolver, probeIcons } from "./icons.js";
 import { createModSwitch, POLL_MS, SETTLE_MS } from "./mod-switch.js";
 import { isObject } from "./values.js";
 import { zoom } from "./tab-width.js";
 import { createDiagrams } from "./diagrams.js";
-import { MOD, FILES_KEY, diagramFile, fileName, fitSize, folderOf, isDarkColor, openCommand, resolveDocLink, readState, splitDoc, touchesDoc, withFile } from "./preview.js";
+import { MOD, FILES_KEY, diagramFile, fileName, fitSize, folderOf, isDarkColor, openCommand, previewKind, resolveDocLink, readState, splitDoc, touchesDoc, withFile } from "./preview.js";
 
 /** How long the copy button shows its check after a copy. */
 const COPIED_MS = 1500;
@@ -24,13 +25,19 @@ const RETRY_MS = 60000;
 const SIDE_PADDING = 32;
 const BORDER = 2;
 
-export default class MarkdownPane extends View {
+export default class PreviewPane extends View {
   init(_props, cx) {
     this.tab = props()?.tab ?? null;
     // The path this pane shows; undefined until the first render picks one.
     this.path = undefined;
     // What the last read gave: readState's result, or null while loading.
     this.state = null;
+    // How the shown file draws: previewKind's result, or null with no file.
+    this.kind = null;
+    // The code view's state: a text or data file, or an HTML file's source once shown.
+    this.code = null;
+    // True while an HTML file shows its source.
+    this.source = false;
     // The path the pane was last named after, so a reload does not rename it again.
     this.named = null;
     this.watch = null;
@@ -67,7 +74,14 @@ export default class MarkdownPane extends View {
   close() {
     this.copyTimer?.cancel?.();
     this.stop();
+    this.dropCode();
     this.modSwitch.stop();
+  }
+
+  /** Frees the code view's state. */
+  dropCode() {
+    this.code?.release();
+    this.code = null;
   }
 
   /** The path the shared state gives this pane's tab, or null. */
@@ -86,16 +100,21 @@ export default class MarkdownPane extends View {
 
   turned(off, cx) {
     this.stop();
+    this.dropCode();
     this.path = undefined;
     this.state = null;
+    this.kind = null;
     cx.notify();
   }
 
   /** Shows `path`: reads it, names the pane, and reads it again when its folder reports a change. */
   show(path, cx) {
     this.stop();
+    this.dropCode();
     this.path = path;
     this.state = null;
+    this.kind = path === null ? null : previewKind(path);
+    this.source = false;
     this.drawn.clear();
     if (path === null) return;
     const seq = this.seq;
@@ -116,7 +135,11 @@ export default class MarkdownPane extends View {
     if (seq !== this.seq) return;
     this.state = readState(text, error);
     if (this.named !== path) this.rename(path);
-    if (this.state.kind === "doc") this.startDrawing(this.state.text, seq, cx);
+    if (this.state.kind === "doc") {
+      if (this.kind?.view === "markdown") this.startDrawing(this.state.text, seq, cx);
+      else if (this.code) this.code.set_value(this.state.text);
+      else if (this.kind?.view === "code") this.code = codeState(theme(), this.kind.language, this.state.text);
+    }
     cx.notify();
   }
 
@@ -162,7 +185,20 @@ export default class MarkdownPane extends View {
     });
   }
 
-  /** Copies the shown file's Markdown and shows the check for a moment. */
+  /** Switches an HTML file between the rendered page and its source. */
+  toggleSource(cx) {
+    if (this.kind?.view !== "html" || this.state?.kind !== "doc") return;
+    this.source = !this.source;
+    if (this.source && !this.code) this.code = codeState(theme(), this.kind.language, this.state.text);
+    cx.notify();
+  }
+
+  /** The copy button's tooltip, which names the file's text. */
+  copyTooltip() {
+    return this.copied ? "Copied" : `Copy ${this.kind?.label ?? "text"}`;
+  }
+
+  /** Copies the shown file's text and shows the check for a moment. */
   copy(cx) {
     if (this.state?.kind !== "doc") return;
     cx.write_to_clipboard(this.state.text);
@@ -181,7 +217,7 @@ export default class MarkdownPane extends View {
     return openCommand(window()?.platform, this.path);
   }
 
-  /** Opens the shown file in the app the system sets for Markdown files. A failure shows an error toast. */
+  /** Opens the shown file in the app the system sets for its type. A failure shows an error toast. */
   openInApp(cx) {
     const open = this.opener();
     if (open === null) return;
@@ -254,7 +290,7 @@ export default class MarkdownPane extends View {
     }
   }
 
-  /** A link in the document: web pages open in the browser, Markdown files show in this pane. */
+  /** A link in the document: web pages open in the browser, files the preview shows open in this pane. */
   openLink(url, cx) {
     const target = resolveDocLink(url, this.path ?? "/");
     if (!target || !this.tab) return;
@@ -275,7 +311,7 @@ export default class MarkdownPane extends View {
 
     const t = theme();
     const dark = isDarkColor(t.background);
-    if (dark !== this.dark && this.redrawFor !== dark && this.mmdc && this.state?.kind === "doc" && !checking()) {
+    if (dark !== this.dark && this.redrawFor !== dark && this.mmdc && this.state?.kind === "doc" && this.kind?.view === "markdown" && !checking()) {
       this.redrawFor = dark;
       this.startDrawing(this.state.text, this.seq, cx);
     }
@@ -284,12 +320,19 @@ export default class MarkdownPane extends View {
     if (this.path === null || this.path === undefined) body = note("No file");
     else if (this.state === null) body = note("Loading…");
     else if (this.state.kind === "note") body = note(this.state.text);
+    else if (this.showsCode()) body = this.code ? codeView(this.code) : note("Loading…");
     else body = this.docBody(t);
     const actionBar = this.state?.kind === "doc" ? this.actionBar(t) : null;
+    const inCodeView = this.state?.kind === "doc" && this.showsCode() && this.code !== null;
     return frame(t, "argus-preview")
       .on_size_change((size, cx) => this.resized(size, cx))
       .when(actionBar !== null, (el) => el.child(actionBar))
-      .child(scrollArea("argus-preview-scroll", [body], { padding: 16 }));
+      .child(inCodeView ? body : scrollArea("argus-preview-scroll", [body], { padding: 16 }));
+  }
+
+  /** True when the shown file draws in the code view: a text or data file, or an HTML file's source. */
+  showsCode() {
+    return this.kind?.view === "code" || (this.kind?.view === "html" && this.source);
   }
 
   resized(size, cx) {
@@ -303,11 +346,17 @@ export default class MarkdownPane extends View {
     return Math.max(0, Math.floor(this.windowWidth / zoom()) - SIDE_PADDING - BORDER);
   }
 
-  /** The bar above the document: open in the default app, where the platform has an opener, and copy. */
+  /** The bar above the document: page or source for HTML, open in the default app where the platform has an opener, and copy. */
   actionBar(t) {
     const icon = iconResolver(MOD, this.found);
     const copyIcon = this.copied ? icon("check") : `mods/${MOD}/icons/copy.svg`;
-    const copy = iconButton(t, "argus-preview-copy", copyIcon, (_e, cx) => this.copy(cx), { tooltip: this.copied ? "Copied" : "Copy Markdown" });
+    const copy = iconButton(t, "argus-preview-copy", copyIcon, (_e, cx) => this.copy(cx), { tooltip: this.copyTooltip() });
+    const toggle =
+      this.kind?.view === "html"
+        ? iconButton(t, "argus-preview-source", `mods/${MOD}/icons/${this.source ? "eye" : "code"}.svg`, (_e, cx) => this.toggleSource(cx), {
+            tooltip: this.source ? "Show page" : "Show source",
+          })
+        : null;
     const canOpen = this.opener() !== null;
     const open = canOpen ? iconButton(t, "argus-preview-open", `mods/${MOD}/icons/external-link.svg`, (_e, cx) => this.openInApp(cx), { tooltip: "Open in default app" }) : null;
     return h_flex()
@@ -317,14 +366,16 @@ export default class MarkdownPane extends View {
       .gap(3)
       .justify_end()
       .items_center()
+      .when(toggle !== null, (el) => el.child(toggle))
       .when(open !== null, (el) => el.child(open))
       .child(copy);
   }
 
-  /** The document: one Markdown part, or Markdown parts and diagrams when `mmdc` is installed. */
+  /** The document: an HTML page, one Markdown part, or Markdown parts and diagrams when `mmdc` is installed. */
   docBody(t) {
     const text = this.state.text;
     const onLink = (url, cx) => this.openLink(url, cx);
+    if (this.kind?.view === "html") return html(t, "argus-preview-page", text, onLink);
     if (!this.mmdc) return markdown(t, "argus-preview-doc", text, onLink);
     if (this.partsOf !== text) {
       this.partsOf = text;
