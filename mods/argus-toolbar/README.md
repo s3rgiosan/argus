@@ -12,6 +12,10 @@ The toolbar has no other settings. `scripts/build-layout.mjs` places it in the `
 
 `icon` is a path inside the mod's folder. Run `node scripts/build-layout.mjs` again after installing a mod to add its button.
 
+## Browser panes
+
+With `argus-browser` installed and on, the toolbar also watches for Playwright browsers that agents start and opens the live view beside the agent. See the [`argus-browser` README](../argus-browser/README.md).
+
 ## Fonts
 
 Herdr embeds only the regular face of Geist, its font for mods, so bold and italic text drew as regular text: `<strong>` and `<em>` in HTML, `**bold**` and `*italic*` in Markdown, and semibold titles. The toolbar carries the Geist Medium, SemiBold, Bold, Italic and BoldItalic faces in `fonts/` (SIL Open Font License, `fonts/LICENSE-Geist.txt`). Herdr loads them when it starts, for every layout. Restart Herdr once after you install them.

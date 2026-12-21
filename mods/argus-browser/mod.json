@@ -1,0 +1,13 @@
+{
+  "place": "none",
+  "title": "Browser",
+  "overlay": { "width": 460, "height": 230 },
+  "palette": [
+    {
+      "title": "Agent browser setup",
+      "command": "mod.open",
+      "args": { "name": "argus-browser" },
+      "words": "playwright live view chromium bind"
+    }
+  ]
+}

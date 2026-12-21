@@ -19,6 +19,7 @@ Not affiliated with Herdr or Anthropic.
 | [`argus-space-style`](mods/argus-space-style/README.md) | A popup that sets a space's color and emoji: Herdr's 6 theme colors, 12 more colors or any `#rrggbb` color, and an emoji picker with search and categories. Open it from a space's menu in the Argus sidebar ("Color and emoji…", in the place of Herdr's Color item) or from the command palette. With letter marks, the emoji is the space's mark in the Argus sidebar, kept apart from its name. |
 | [`argus-settings`](mods/argus-settings/README.md) | A Settings window, opened from the command palette (Argus settings); a key with `mod.open:argus-settings` is optional. The Mods tab turns each Argus mod on and off. The `argus.json` tab edits the file in Herdr's code editor. Save checks the settings first and does not overwrite a change made on disk. |
 | [`argus-preview`](mods/argus-preview/README.md) | File preview: Cmd-click a Markdown, HTML, text or data file in a terminal, or click a Markdown or HTML file in Herdr's Files panel, to read it in a pane beside the terminal. Markdown and HTML render, with the HTML source a click away; `.txt`, `.log`, `.json`, `.yaml` and `.csv` files show in a read-only code view. One pane per tab; it reads the file again when it changes, and links to other files it shows open in the same pane. A button copies the raw text, and Mermaid blocks draw as diagrams when `mmdc` is installed. |
+| [`argus-browser`](mods/argus-browser/README.md) | Browser: the live Playwright browser of an agent, in a pane that opens beside it. Watch the page, or take control to click, scroll and type. Needs `--bind` in the Playwright MCP args. |
 | [`argus-dev-servers`](mods/argus-dev-servers/README.md) | Dev servers: a block at the bottom of the sidebar with one row per dev script of the focused project (npm, pnpm, yarn, bun, deno, composer, make, just, Rails `bin/dev` and Django `runserver`). A row starts the script in a `watch: <folder>` pane, stops and restarts it, shows whether it answers, and opens its local URL. In the Argus sidebar, each space with a running server shows a dot at the end of its row. "Open dev URL…" in the command palette lists the URLs of every running server. |
 | [`argus-stay-awake`](mods/argus-stay-awake/README.md) | A coffee-cup button at the right end of the tab row that keeps the display awake. Right-click keeps it awake until no agent is working. |
 | [`argus-toolbar`](mods/argus-toolbar/README.md) | Buttons beside Herdr's tab bar that open this repo's panel mods in a panel on the right. |
@@ -28,6 +29,7 @@ Not affiliated with Herdr or Anthropic.
 - Herdr desktop app 0.1.21 or later, macOS or Linux.
 - Node.js 20 or later, for the scripts and tests.
 - `argus-claude-usage`: Claude Code (tested on 2.1.327), signed in with a Claude plan.
+- `argus-browser`: Playwright MCP started with `--bind` (tested on `@playwright/mcp` 0.0.88), a Chromium browser, `lsof` and `ps`.
 - `argus-stay-awake`: macOS only, because it runs `caffeinate`.
 - `argus-dev-servers`: `nc` and `git`.
 - `argus-preview`: optional, `mmdc` (`npm install -g @mermaid-js/mermaid-cli`) to draw Mermaid diagrams.

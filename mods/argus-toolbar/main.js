@@ -7,12 +7,14 @@
 
 import { View, svg, div } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { theme, props, layout, run, openOverlay, closeOverlay, appHome, readTextFile, watchFolder, notify, checking, shared, setShared } from "herdr";
+import { theme, props, layout, run, openOverlay, closeOverlay, appHome, readTextFile, watchFolder, notify, checking, shared, setShared, exec, focused, home, panes, spaces, terminals, window } from "herdr";
 import { modSwitches, toolbarSettings } from "./argus-file.js";
 import { isOpen, clickCommands, waitAfter, badFileToast, measuredResize, hideDisabled, shownButtons, estimateWidths, responsiveDisplay, sharedRoom, fitCount, toolbarBudget, POLL_MS } from "./toolbar-logic.js";
 import { blockResize, createModSwitch } from "./mod-switch.js";
+import { BROWSER_MOD } from "./browser-registry.js";
 import { sortButtons } from "./order.js";
 import { tabBarLook } from "./tab-bar.js";
+import { createBrowserWatch } from "./browser-watch.js";
 import { TAB_ROOM_KEY, zoom } from "./tab-width.js";
 import { menuRow, menuPopup } from "./ui.js";
 import { menuHeight, menuKey } from "./menu.js";
@@ -38,8 +40,10 @@ export default class Toolbar extends View {
     this.drawn = "both";
     // The turned-off mods: their buttons hide, and their open panel closes.
     this.modSwitch = createModSwitch(TOOLBAR_ID, { appHome, readTextFile, watchFolder, shared, setShared, checking });
+    // Opens the live browser pane of an agent, while `argus-browser` is on.
+    this.browsers = createBrowserWatch({ appHome, checking, exec, focused, home, panes, readTextFile, run, setShared, shared, spaces, terminals, watchFolder, window });
     if (checking()) return;
-    this.modSwitch.follow(cx, { list: (_cx, disabled) => this.hideOff(disabled) });
+    this.modSwitch.follow(cx, { list: (cx, disabled) => this.applySwitches(cx, disabled) });
     cx.spawn(async (cx) => {
       await cx.sleep(0);
       await this.follow(cx);
@@ -48,6 +52,14 @@ export default class Toolbar extends View {
 
   close() {
     this.modSwitch?.stop();
+    this.browsers?.stop();
+  }
+
+  applySwitches(cx, disabled) {
+    this.hideOff(disabled);
+    const off = disabled.includes(BROWSER_MOD);
+    this.browsers.set(cx, !off);
+    if (off) this.browsers.closeViewers();
   }
 
   /** Hides the panel column when it shows a turned-off mod, and empties the block when no button is left. */
@@ -204,9 +216,10 @@ export default class Toolbar extends View {
     });
   }
 
-  render() {
+  render(cx) {
     const t = theme();
     if (this.menu) return this.renderMenu(t);
+    this.browsers.shown(cx);
     const { panel, stack, buttons } = props() ?? {};
     const look = tabBarLook(props());
     const size = look.button;
