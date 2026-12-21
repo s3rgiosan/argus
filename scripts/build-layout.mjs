@@ -18,7 +18,7 @@ import { toolbarSettings } from "../lib/argus-file.js";
 import { syntaxError } from "./herdr-diff-lib.mjs";
 import { PaneHeaderError, addFolderOption, patchPaneHeader, withFolderOption } from "./pane-header.mjs";
 import { GROUP_FILES, GroupsError, SidebarError, addSheetGroups, addSheetGroupsMain, patchSidebarSwitch, withBranchOption } from "./sidebar.mjs";
-import { AGENT_LIST_FILES, AgentListError, addSheetAccountHooks } from "./agent-list.mjs";
+import { AGENT_LIST_FILES, AgentListError, AgentSnoozeError, SNOOZE_FILES, addSheetAccountHooks, addSheetSnoozeHook } from "./agent-list.mjs";
 import { STYLE_FILES, StyleError, addStyleMarks, addStyleMenu, withMarksLabel } from "./space-style.mjs";
 import { SERVER_DOT_FILES, ServerDotError, addServerDots } from "./space-servers.mjs";
 import { SHEET_PANE, SHEET_SIDE, SHEET_TABS, SHIPPED_SHEET_PANE, SHIPPED_SHEET_SIDE, SHIPPED_SHEET_TABS, SKIPPED_FILES, SheetCopyError, copyManifest, ownsCopy, renameCopy, useCopy } from "./sheet-copies.mjs";
@@ -376,6 +376,9 @@ const devServers = existsSync(join(modsDir, "argus-dev-servers", "main.js"));
 const serverDots = { apply: { "spaces.js": addServerDots }, files: SERVER_DOT_FILES, errors: [ServerDotError], warning: "the space rows show no dev server dots" };
 // The tab row copy shares its width with the toolbar; without this step the toolbar keeps its labels.
 const tabWidth = { apply: { "main.js": addTabWidthHook }, files: TAB_WIDTH_FILES, errors: [TabWidthError], warning: "the toolbar keeps its labels and does not hide buttons" };
+const agentsBoard = existsSync(join(modsDir, "argus-agents", "main.js"));
+// The sidebar's agents list shows an agent snoozed on the argus-agents board as idle.
+const snoozeHook = { apply: { "agents.js": addSheetSnoozeHook }, files: SNOOZE_FILES, errors: [AgentSnoozeError], warning: "the agents list shows snoozed agents as they are" };
 const markdown = existsSync(join(modsDir, "argus-markdown", "main.js"));
 const copies = [
   // The mods of Herdr's main layout. Each is a whole-mod copy.
@@ -393,6 +396,7 @@ const copies = [
         branchSwitch,
         ...(groups ? [{ apply: { "spaces.js": (source) => addSheetGroups(source, SHEET_SIDE), "main.js": addSheetGroupsMain }, files: GROUP_FILES, errors: [GroupsError], warning: "the sidebar has no groups" }] : []),
         { apply: { "agents.js": addSheetAccountHooks }, files: AGENT_LIST_FILES, errors: [AgentListError], warning: "the agents list shows Herdr's icons" },
+        ...(agentsBoard ? [snoozeHook] : []),
         ...(spaceStyle ? [styleHooks] : []),
         ...(devServers ? [serverDots] : []),
       ],

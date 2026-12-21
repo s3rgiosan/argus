@@ -24,6 +24,7 @@ import {
   untilLabel,
   wakeLabel,
 } from "./model.js";
+import { HOLDS_KEY, TRACK_KEY } from "./agent-holds.js";
 import { normalizeHistory, recordHistory, stripSpans, waitedMs } from "./history.js";
 import {
   dueReads,
@@ -57,8 +58,6 @@ import { card, colorOf, focusRow, line, nameParts, programIcon, rowAction, track
 
 const MOD = "argus-agents";
 const TITLE = "Overview";
-const TRACK_KEY = "argus-agents.track";
-const HOLDS_KEY = "argus-agents.holds";
 const HISTORY_KEY = "argus-agents.history";
 const SCREENS_KEY = "argus-agents.screens";
 const DIFFS_KEY = "argus-agents.diffs";

@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - The Settings view of `argus-pull-requests` has a Bot approvals choice: Ignore (the default) or Count. With Ignore, a pull request that only bots approved stays in Waiting on review and does not show as approved. The pull request pane still lists the bot under Reviews, marked as a bot.
+- An agent snoozed on the `argus-agents` board shows as idle in the sidebar's Agents list of the Argus layout until the snooze ends. It goes to the folded Idle section and shows no attention mark. With `argus-agents` turned off, the sidebar shows Herdr's states.
 
 ## [1.28.2] - 2026-12-18
 
