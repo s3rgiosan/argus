@@ -1,6 +1,6 @@
 {
   "name": "argus",
-  "version": "1.28.2",
+  "version": "1.29.0",
   "herdr": "0.1.21",
   "private": true,
   "type": "module",
