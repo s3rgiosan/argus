@@ -3,6 +3,9 @@
 // remembers it, snooze holds, and the board's sections and labels.
 
 import { duration } from "./duration.js";
+import { holdActive, normalizeHolds, normalizeTrack } from "./agent-holds.js";
+
+export { holdActive, normalizeHolds, normalizeTrack };
 
 export { duration };
 
@@ -22,9 +25,6 @@ const SEEN_STEP_MS = HOUR;
 
 /** A finished row older than this moves from Finished to the Older fold. */
 export const OLDER_MS = HOUR;
-
-/** The categories the tracker stores. */
-const KINDS = new Set(["waiting", "failed", "finished", "working", "idle"]);
 
 /** The hour a "Tomorrow morning" snooze ends (today when it is earlier than this hour). */
 const MORNING_HOUR = 9;
@@ -274,33 +274,6 @@ export function advance(track, rows, now) {
   return changed ? { track: next, changed } : { track, changed };
 }
 
-const own = (value) => Boolean(value) && typeof value === "object" && !Array.isArray(value);
-const count = (value) => Number.isInteger(value) && value >= 0;
-
-/** The tracker from shared state, with bad entries left out. */
-export function normalizeTrack(value) {
-  const track = {};
-  if (!own(value)) return track;
-  for (const [address, entry] of Object.entries(value)) {
-    if (!own(entry) || !KINDS.has(entry.s) || typeof entry.at !== "number" || !count(entry.gen)) continue;
-    track[address] = { s: entry.s, at: entry.at, gen: entry.gen, turn: typeof entry.turn === "number" ? entry.turn : null };
-    if (typeof entry.seen === "number") track[address].seen = entry.seen;
-  }
-  return track;
-}
-
-/** The holds from shared state, with bad entries left out. */
-export function normalizeHolds(value) {
-  const holds = {};
-  if (!own(value)) return holds;
-  for (const [address, hold] of Object.entries(value)) {
-    if (!own(hold) || !count(hold.gen)) continue;
-    if (hold.until !== null && typeof hold.until !== "number") continue;
-    holds[address] = { until: hold.until, gen: hold.gen };
-  }
-  return holds;
-}
-
 /**
  * When a snooze ends: a time in ms, null for "until the agent changes", or
  * undefined for an unknown choice.
@@ -325,12 +298,6 @@ export function snoozeUntil(id, now) {
     default:
       return undefined;
   }
-}
-
-/** True while `hold` covers the agent: same change count and its time not past. */
-export function holdActive(hold, entry, now) {
-  if (!hold || !entry || hold.gen !== entry.gen) return false;
-  return hold.until === null || hold.until > now;
 }
 
 /**
