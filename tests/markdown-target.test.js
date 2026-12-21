@@ -14,6 +14,10 @@ test("filesTarget: a local Markdown file opens beside the focused pane", () => {
   assert.deepEqual(filesTarget("/home/test/NOTES.Markdown", undefined, focus(), PANES), { path: "/home/test/NOTES.Markdown", tab: "t1", pane: "p2" });
 });
 
+test("filesTarget: a local HTML file opens in the preview too", () => {
+  assert.equal(filesTarget("/home/test/draft.html", null, focus(), PANES)?.path, "/home/test/draft.html");
+});
+
 test("filesTarget: a Windows path with a drive letter is local too", () => {
   assert.deepEqual(filesTarget("C:\\Users\\test/plan.md", null, focus(), PANES), { path: "C:\\Users\\test/plan.md", tab: "t1", pane: "p2" });
   assert.deepEqual(filesTarget("D:/notes/plan.md", null, focus(), PANES), { path: "D:/notes/plan.md", tab: "t1", pane: "p2" });
@@ -29,6 +33,8 @@ test("filesTarget: a focused pane of another tab is not used", () => {
 
 test("filesTarget: null for other files, remote folders, no focus, or a tab without panes", () => {
   assert.equal(filesTarget("/home/test/main.js", null, focus(), PANES), null);
+  assert.equal(filesTarget("/home/test/data.json", null, focus(), PANES), null);
+  assert.equal(filesTarget("/home/test/notes.txt", null, focus(), PANES), null);
   assert.equal(filesTarget("/home/test/plan.md", "box", focus(), PANES), null);
   assert.equal(filesTarget("/home/test/plan.md", null, null, PANES), null);
   assert.equal(filesTarget("/home/test/plan.md", null, focus({ tab: "t9", pane: null }), PANES), null);
@@ -45,6 +51,6 @@ test("focusBack: the focused pane, else the focused terminal, else nothing", () 
 test("zoomedPane: the zoomed pane of the tab, but not a zoomed preview or a pane of another tab", () => {
   assert.equal(zoomedPane("t1", PANES), null);
   assert.equal(zoomedPane("t1", [...PANES, { pane: "p3", tab: "t1", zoomed: true }]), "p3");
-  assert.equal(zoomedPane("t1", [...PANES, { pane: "p9", tab: "t1", mod: "argus-markdown", zoomed: true }]), null);
+  assert.equal(zoomedPane("t1", [...PANES, { pane: "p9", tab: "t1", mod: "argus-preview", zoomed: true }]), null);
   assert.equal(zoomedPane("t2", [...PANES, { pane: "p3", tab: "t1", zoomed: true }]), null);
 });

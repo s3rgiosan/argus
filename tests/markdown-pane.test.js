@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { loadView } from "./herdr-stubs.js";
-import { NOT_FOUND, diagramFile, splitDoc } from "../mods/argus-markdown/preview.js";
+import { NOT_FOUND, diagramFile, splitDoc } from "../mods/argus-preview/preview.js";
 
 const DIR = "/home/test/.config/herdr-app";
 const PLAN = "/home/test/docs/plan.md";
@@ -50,7 +50,7 @@ function fakeHerdr({ files = {}, store = {}, disabled } = {}) {
     setShared: (key, value) => {
       herdr.store[key] = value;
     },
-    panes: () => [{ pane: "p9", terminal: null, mod: "argus-markdown", tab: "t1", name: null }],
+    panes: () => [{ pane: "p9", terminal: null, mod: "argus-preview", tab: "t1", name: null }],
     run: (name, args) => herdr.commands.push([name, args]),
     home: () => "/home/test",
     platform: "macos",
@@ -112,7 +112,7 @@ function fakeCx() {
 const watchesOf = (herdr, path) => herdr.watches.filter((watch) => watch.path === path && !watch.cancelled);
 
 async function openPane(herdr) {
-  const View = await loadView("argus-markdown");
+  const View = await loadView("argus-preview");
   const view = new View();
   const cx = fakeCx();
   view.init({}, cx);
@@ -122,7 +122,7 @@ async function openPane(herdr) {
 }
 
 test("pane loads the tab's file and names its pane", async () => {
-  const herdr = fakeHerdr({ files: { [PLAN]: "# Plan" }, store: { "argus-markdown.files": { t1: PLAN } } });
+  const herdr = fakeHerdr({ files: { [PLAN]: "# Plan" }, store: { "argus-preview.files": { t1: PLAN } } });
   const { view } = await openPane(herdr);
   assert.ok(herdr.reads.includes(PLAN));
   assert.deepEqual(view.state, { kind: "doc", text: "# Plan" });
@@ -131,7 +131,7 @@ test("pane loads the tab's file and names its pane", async () => {
 });
 
 test("pane shows the file once a watch reports it", async () => {
-  const herdr = fakeHerdr({ store: { "argus-markdown.files": { t1: PLAN } } });
+  const herdr = fakeHerdr({ store: { "argus-preview.files": { t1: PLAN } } });
   const { view } = await openPane(herdr);
   assert.deepEqual(view.state, { kind: "note", text: NOT_FOUND });
   herdr.files[PLAN] = "# Plan";
@@ -142,7 +142,7 @@ test("pane shows the file once a watch reports it", async () => {
 });
 
 test("a change in another file does not reload", async () => {
-  const herdr = fakeHerdr({ files: { [PLAN]: "# Plan" }, store: { "argus-markdown.files": { t1: PLAN } } });
+  const herdr = fakeHerdr({ files: { [PLAN]: "# Plan" }, store: { "argus-preview.files": { t1: PLAN } } });
   const { view } = await openPane(herdr);
   const reads = herdr.reads.filter((path) => path === PLAN).length;
   watchesOf(herdr, "/home/test/docs")[0].settle(["/home/test/docs/other.md"]);
@@ -153,10 +153,10 @@ test("a change in another file does not reload", async () => {
 
 test("pane switches file when the shared path changes", async () => {
   const next = "/home/test/next.md";
-  const herdr = fakeHerdr({ files: { [PLAN]: "# Plan", [next]: "# Next" }, store: { "argus-markdown.files": { t1: PLAN } } });
+  const herdr = fakeHerdr({ files: { [PLAN]: "# Plan", [next]: "# Next" }, store: { "argus-preview.files": { t1: PLAN } } });
   const { view, cx } = await openPane(herdr);
   const old = watchesOf(herdr, "/home/test/docs")[0];
-  herdr.store["argus-markdown.files"] = { t1: next };
+  herdr.store["argus-preview.files"] = { t1: next };
   view.render(cx);
   await settle();
   assert.equal(old.cancelled, true);
@@ -166,15 +166,15 @@ test("pane switches file when the shared path changes", async () => {
 });
 
 test("a link to another Markdown file shows it in the same pane", async () => {
-  const herdr = fakeHerdr({ files: { [PLAN]: "# Plan" }, store: { "argus-markdown.files": { t1: PLAN } } });
+  const herdr = fakeHerdr({ files: { [PLAN]: "# Plan" }, store: { "argus-preview.files": { t1: PLAN } } });
   const { view, cx } = await openPane(herdr);
   view.openLink("../next.md#top", cx);
-  assert.deepEqual(herdr.store["argus-markdown.files"], { t1: "/home/test/next.md" });
+  assert.deepEqual(herdr.store["argus-preview.files"], { t1: "/home/test/next.md" });
   view.close();
 });
 
 test("pane does nothing while the mod is off", async () => {
-  const herdr = fakeHerdr({ files: { [PLAN]: "# Plan" }, store: { "argus-markdown.files": { t1: PLAN } }, disabled: ["argus-markdown"] });
+  const herdr = fakeHerdr({ files: { [PLAN]: "# Plan" }, store: { "argus-preview.files": { t1: PLAN } }, disabled: ["argus-preview"] });
   const { view } = await openPane(herdr);
   assert.equal(herdr.reads.includes(PLAN), false);
   assert.deepEqual(watchesOf(herdr, "/home/test/docs"), []);
@@ -182,7 +182,7 @@ test("pane does nothing while the mod is off", async () => {
 });
 
 test("a change reported under the resolved folder path reloads", async () => {
-  const herdr = fakeHerdr({ files: { [PLAN]: "# Plan" }, store: { "argus-markdown.files": { t1: PLAN } } });
+  const herdr = fakeHerdr({ files: { [PLAN]: "# Plan" }, store: { "argus-preview.files": { t1: PLAN } } });
   const { view } = await openPane(herdr);
   herdr.files[PLAN] = "# Plan, step two";
   watchesOf(herdr, "/home/test/docs")[0].settle(["/private/home/test/docs/plan.md"]);
@@ -192,7 +192,7 @@ test("a change reported under the resolved folder path reloads", async () => {
 });
 
 test("each watch starts before the read it guards", async () => {
-  const herdr = fakeHerdr({ files: { [PLAN]: "# Plan" }, store: { "argus-markdown.files": { t1: PLAN } } });
+  const herdr = fakeHerdr({ files: { [PLAN]: "# Plan" }, store: { "argus-preview.files": { t1: PLAN } } });
   const { view } = await openPane(herdr);
   watchesOf(herdr, "/home/test/docs")[0].settle([PLAN]);
   await settle();
@@ -201,11 +201,66 @@ test("each watch starts before the read it guards", async () => {
   view.close();
 });
 
+test("an HTML file renders, and the source button switches to its source and back", async () => {
+  const page = "/home/test/docs/draft.html";
+  const herdr = fakeHerdr({ files: { [page]: "<p>Example title</p>" }, store: { "argus-preview.files": { t1: page } } });
+  const { view, cx } = await openPane(herdr);
+  assert.equal(view.kind.view, "html");
+  assert.equal(view.copyTooltip(), "Copy HTML");
+  assert.equal(view.source, false);
+  view.toggleSource(cx);
+  assert.equal(view.source, true);
+  assert.ok(view.code, "the source view has an editor state");
+  view.toggleSource(cx);
+  assert.equal(view.source, false);
+  view.close();
+});
+
+test("a new file shows rendered again, not its source", async () => {
+  const page = "/home/test/docs/draft.html";
+  const next = "/home/test/docs/next.html";
+  const herdr = fakeHerdr({ files: { [page]: "<p>A</p>", [next]: "<p>B</p>" }, store: { "argus-preview.files": { t1: page } } });
+  const { view, cx } = await openPane(herdr);
+  view.toggleSource(cx);
+  herdr.store["argus-preview.files"] = { t1: next };
+  view.render(cx);
+  await settle();
+  assert.equal(view.source, false);
+  view.close();
+});
+
+test("a data file shows in a code view that a reload keeps", async () => {
+  const data = "/home/test/docs/data.json";
+  const herdr = fakeHerdr({ files: { [data]: '{ "a": 1 }' }, store: { "argus-preview.files": { t1: data } } });
+  const { view } = await openPane(herdr);
+  assert.equal(view.kind.view, "code");
+  assert.equal(view.copyTooltip(), "Copy JSON");
+  const code = view.code;
+  assert.ok(code);
+  herdr.files[data] = '{ "a": 2 }';
+  watchesOf(herdr, "/home/test/docs")[0].settle([data]);
+  await settle();
+  assert.deepEqual(view.state, { kind: "doc", text: '{ "a": 2 }' });
+  assert.equal(view.code, code);
+  view.close();
+  assert.equal(view.code, null);
+});
+
+test("Mermaid fences outside Markdown are not drawn", async () => {
+  const notes = "/home/test/docs/notes.txt";
+  const herdr = fakeHerdr({ files: { [notes]: "```mermaid\ngraph A\n```\n" }, store: { "argus-preview.files": { t1: notes } } });
+  herdr.mmdc = true;
+  const { view } = await openPane(herdr);
+  assert.equal(herdr.execs.some(([, args]) => args.includes("--version")), false);
+  assert.deepEqual(herdr.drawn, []);
+  view.close();
+});
+
 const DIAGRAMS = "# Plan\n\n```mermaid\ngraph TD\nA-->B\n```\n\nText\n\n```mermaid\ngraph LR\nC-->D\n```\n";
 const drawExecs = (herdr) => herdr.execs.filter(([, args]) => args.includes("-o"));
 
 test("the copy button copies the raw Markdown", async () => {
-  const herdr = fakeHerdr({ files: { [PLAN]: "# Plan" }, store: { "argus-markdown.files": { t1: PLAN } } });
+  const herdr = fakeHerdr({ files: { [PLAN]: "# Plan" }, store: { "argus-preview.files": { t1: PLAN } } });
   const { view, cx } = await openPane(herdr);
   view.copy(cx);
   assert.deepEqual(cx.clipboard, ["# Plan"]);
@@ -214,7 +269,7 @@ test("the copy button copies the raw Markdown", async () => {
 });
 
 test("the open button opens the file in the system's default app", async () => {
-  const herdr = fakeHerdr({ files: { [PLAN]: "# Plan" }, store: { "argus-markdown.files": { t1: PLAN } } });
+  const herdr = fakeHerdr({ files: { [PLAN]: "# Plan" }, store: { "argus-preview.files": { t1: PLAN } } });
   const { view, cx } = await openPane(herdr);
   view.openInApp(cx);
   await settle();
@@ -224,7 +279,7 @@ test("the open button opens the file in the system's default app", async () => {
 });
 
 test("the open button uses xdg-open on Linux", async () => {
-  const herdr = fakeHerdr({ files: { [PLAN]: "# Plan" }, store: { "argus-markdown.files": { t1: PLAN } } });
+  const herdr = fakeHerdr({ files: { [PLAN]: "# Plan" }, store: { "argus-preview.files": { t1: PLAN } } });
   herdr.platform = "linux";
   const { view, cx } = await openPane(herdr);
   view.openInApp(cx);
@@ -234,7 +289,7 @@ test("the open button uses xdg-open on Linux", async () => {
 });
 
 test("a failed open shows an error toast", async () => {
-  const herdr = fakeHerdr({ files: { [PLAN]: "# Plan" }, store: { "argus-markdown.files": { t1: PLAN } } });
+  const herdr = fakeHerdr({ files: { [PLAN]: "# Plan" }, store: { "argus-preview.files": { t1: PLAN } } });
   herdr.openCode = 1;
   const { view, cx } = await openPane(herdr);
   view.openInApp(cx);
@@ -244,7 +299,7 @@ test("a failed open shows an error toast", async () => {
 });
 
 test("without mmdc the pane draws nothing", async () => {
-  const herdr = fakeHerdr({ files: { [PLAN]: DIAGRAMS }, store: { "argus-markdown.files": { t1: PLAN } } });
+  const herdr = fakeHerdr({ files: { [PLAN]: DIAGRAMS }, store: { "argus-preview.files": { t1: PLAN } } });
   const { view } = await openPane(herdr);
   assert.deepEqual(drawExecs(herdr), []);
   assert.equal(view.drawn.size, 0);
@@ -253,7 +308,7 @@ test("without mmdc the pane draws nothing", async () => {
 });
 
 test("with mmdc each diagram is drawn once", async () => {
-  const herdr = fakeHerdr({ files: { [PLAN]: DIAGRAMS }, store: { "argus-markdown.files": { t1: PLAN } } });
+  const herdr = fakeHerdr({ files: { [PLAN]: DIAGRAMS }, store: { "argus-preview.files": { t1: PLAN } } });
   herdr.mmdc = true;
   const { view } = await openPane(herdr);
   assert.equal(drawExecs(herdr).length, 2);
@@ -266,14 +321,14 @@ test("with mmdc each diagram is drawn once", async () => {
 
 test("switching files stops drawing the old one", async () => {
   const next = "/home/test/next.md";
-  const herdr = fakeHerdr({ files: { [PLAN]: DIAGRAMS, [next]: "# Next" }, store: { "argus-markdown.files": { t1: PLAN } } });
+  const herdr = fakeHerdr({ files: { [PLAN]: DIAGRAMS, [next]: "# Next" }, store: { "argus-preview.files": { t1: PLAN } } });
   herdr.mmdc = true;
   let release;
   herdr.hold = () => new Promise((resolve) => (release = resolve));
   const { view, cx } = await openPane(herdr);
   assert.equal(drawExecs(herdr).length, 1);
   herdr.hold = null;
-  herdr.store["argus-markdown.files"] = { t1: next };
+  herdr.store["argus-preview.files"] = { t1: next };
   view.render(cx);
   await settle();
   release();
@@ -286,7 +341,7 @@ test("switching files stops drawing the old one", async () => {
 const THREE = (b) => `\`\`\`mermaid\ngraph A\n\`\`\`\n\n\`\`\`mermaid\n${b}\n\`\`\`\n\n\`\`\`mermaid\ngraph C\n\`\`\`\n`;
 
 test("a reload with one of three diagrams changed draws only that one", async () => {
-  const herdr = fakeHerdr({ files: { [PLAN]: THREE("graph B") }, store: { "argus-markdown.files": { t1: PLAN } } });
+  const herdr = fakeHerdr({ files: { [PLAN]: THREE("graph B") }, store: { "argus-preview.files": { t1: PLAN } } });
   herdr.mmdc = true;
   const { view } = await openPane(herdr);
   assert.equal(drawExecs(herdr).length, 3);
@@ -298,7 +353,7 @@ test("a reload with one of three diagrams changed draws only that one", async ()
 });
 
 test("a reload stops the draw loop of the older text", async () => {
-  const herdr = fakeHerdr({ files: { [PLAN]: THREE("graph B") }, store: { "argus-markdown.files": { t1: PLAN } } });
+  const herdr = fakeHerdr({ files: { [PLAN]: THREE("graph B") }, store: { "argus-preview.files": { t1: PLAN } } });
   herdr.mmdc = true;
   let release;
   herdr.hold = () => new Promise((resolve) => (release = resolve));
@@ -316,7 +371,7 @@ test("a reload stops the draw loop of the older text", async () => {
 });
 
 test("a theme switch draws the diagrams again in the new theme", async () => {
-  const herdr = fakeHerdr({ files: { [PLAN]: DIAGRAMS }, store: { "argus-markdown.files": { t1: PLAN } } });
+  const herdr = fakeHerdr({ files: { [PLAN]: DIAGRAMS }, store: { "argus-preview.files": { t1: PLAN } } });
   herdr.mmdc = true;
   const { view, cx } = await openPane(herdr);
   assert.ok(drawExecs(herdr).every(([, args]) => args[args.indexOf("-t") + 1] === "dark"));
@@ -333,7 +388,7 @@ test("a theme switch draws the diagrams again in the new theme", async () => {
 const retryTimers = (cx) => cx.timers.filter((timer) => timer.ms === 60000);
 
 test("without mmdc the pane asks again after a minute and draws once it is installed", async () => {
-  const herdr = fakeHerdr({ files: { [PLAN]: DIAGRAMS }, store: { "argus-markdown.files": { t1: PLAN } } });
+  const herdr = fakeHerdr({ files: { [PLAN]: DIAGRAMS }, store: { "argus-preview.files": { t1: PLAN } } });
   const realNow = Date.now;
   let clock = realNow();
   Date.now = () => clock;
@@ -354,7 +409,7 @@ test("without mmdc the pane asks again after a minute and draws once it is insta
 });
 
 test("a pending mmdc retry does nothing after the pane stops", async () => {
-  const herdr = fakeHerdr({ files: { [PLAN]: DIAGRAMS }, store: { "argus-markdown.files": { t1: PLAN } } });
+  const herdr = fakeHerdr({ files: { [PLAN]: DIAGRAMS }, store: { "argus-preview.files": { t1: PLAN } } });
   const realNow = Date.now;
   let clock = realNow();
   Date.now = () => clock;
@@ -374,7 +429,7 @@ test("a pending mmdc retry does nothing after the pane stops", async () => {
 });
 
 test("a reload with no diagrams stops the older draw loop", async () => {
-  const herdr = fakeHerdr({ files: { [PLAN]: THREE("graph B") }, store: { "argus-markdown.files": { t1: PLAN } } });
+  const herdr = fakeHerdr({ files: { [PLAN]: THREE("graph B") }, store: { "argus-preview.files": { t1: PLAN } } });
   herdr.mmdc = true;
   let release;
   herdr.hold = () => new Promise((resolve) => (release = resolve));
@@ -391,7 +446,7 @@ test("a reload with no diagrams stops the older draw loop", async () => {
 });
 
 test("a theme switched away and back before the redraw runs still redraws on the next switch", async () => {
-  const herdr = fakeHerdr({ files: { [PLAN]: DIAGRAMS }, store: { "argus-markdown.files": { t1: PLAN } } });
+  const herdr = fakeHerdr({ files: { [PLAN]: DIAGRAMS }, store: { "argus-preview.files": { t1: PLAN } } });
   herdr.mmdc = true;
   const { view, cx } = await openPane(herdr);
   herdr.background = "#ffffff";
@@ -409,7 +464,7 @@ test("a theme switched away and back before the redraw runs still redraws on the
 });
 
 test("the diagram width follows the zoom and leaves out the padding and border", async () => {
-  const herdr = fakeHerdr({ files: { [PLAN]: "# Plan" }, store: { "argus-markdown.files": { t1: PLAN } } });
+  const herdr = fakeHerdr({ files: { [PLAN]: "# Plan" }, store: { "argus-preview.files": { t1: PLAN } } });
   herdr.zoom = 2;
   const { view, cx } = await openPane(herdr);
   view.resized({ width: 832, height: 600 }, cx);
@@ -418,7 +473,7 @@ test("the diagram width follows the zoom and leaves out the padding and border",
 });
 
 test("the diagram width follows a zoom change that sends no size event", async () => {
-  const herdr = fakeHerdr({ files: { [PLAN]: "# Plan" }, store: { "argus-markdown.files": { t1: PLAN } } });
+  const herdr = fakeHerdr({ files: { [PLAN]: "# Plan" }, store: { "argus-preview.files": { t1: PLAN } } });
   const { view, cx } = await openPane(herdr);
   view.resized({ width: 832, height: 600 }, cx);
   assert.equal(view.diagramWidth(), 798);
@@ -428,7 +483,7 @@ test("the diagram width follows a zoom change that sends no size event", async (
 });
 
 test("a failed diagram is drawn again on the next reload", async () => {
-  const herdr = fakeHerdr({ files: { [PLAN]: THREE("graph B") }, store: { "argus-markdown.files": { t1: PLAN } } });
+  const herdr = fakeHerdr({ files: { [PLAN]: THREE("graph B") }, store: { "argus-preview.files": { t1: PLAN } } });
   herdr.mmdc = true;
   herdr.failDraw = true;
   const { view } = await openPane(herdr);
@@ -443,7 +498,7 @@ test("a failed diagram is drawn again on the next reload", async () => {
 });
 
 test("a failed diagram stays shown until the new drawing arrives", async () => {
-  const herdr = fakeHerdr({ files: { [PLAN]: "```mermaid\ngraph A\n```\n" }, store: { "argus-markdown.files": { t1: PLAN } } });
+  const herdr = fakeHerdr({ files: { [PLAN]: "```mermaid\ngraph A\n```\n" }, store: { "argus-preview.files": { t1: PLAN } } });
   herdr.mmdc = true;
   herdr.failDraw = true;
   const { view } = await openPane(herdr);

@@ -252,6 +252,31 @@ test("--prune removes a link to a repo mod that no longer exists, and keeps othe
   assert.ok(existsSync(elsewhere));
 });
 
+test("installing a renamed mod removes the Argus copy and link under its old name, and nothing else", () => {
+  const { root, run } = sandbox();
+  const mods = join(root, "app/mods");
+  mkdirSync(join(root, "repo/mods/argus-preview"), { recursive: true });
+  writeFileSync(join(root, "repo/mods/argus-preview/main.js"), "export default 1;\n");
+  mkdirSync(join(mods, "argus-markdown"), { recursive: true });
+  writeFileSync(join(mods, "argus-markdown/.installed-from-argus"), "");
+  let r = run("argus-preview");
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /removed argus-markdown/);
+  assert.ok(!existsSync(join(mods, "argus-markdown")));
+  assert.ok(existsSync(join(mods, "argus-preview/main.js")));
+
+  symlinkSync(join(root, "repo/mods/argus-markdown"), join(mods, "argus-markdown"));
+  r = run("argus-preview");
+  assert.equal(r.status, 0, r.stderr);
+  assert.throws(() => lstatSync(join(mods, "argus-markdown")));
+
+  mkdirSync(join(mods, "argus-markdown"));
+  writeFileSync(join(mods, "argus-markdown/main.js"), "mine");
+  r = run("argus-preview");
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(existsSync(join(mods, "argus-markdown/main.js")));
+});
+
 test("a copied mod records the version, commit, local changes and clone path", () => {
   const { root, run } = sandbox();
   const repo = join(root, "repo");
@@ -367,5 +392,13 @@ test("a clone path with a tab or a newline gives a valid record", () => {
     const { repo, install } = clone(name);
     assert.equal(install({ node: true }).repo, repo, `${JSON.stringify(name)}, with node`);
     assert.equal(install().repo, "", `${JSON.stringify(name)}, without node`);
+  }
+});
+
+test("install.sh knows every old name in RENAMED_MODS", async () => {
+  const { RENAMED_MODS } = await import("../lib/argus-file.js");
+  const text = readFileSync(script, "utf8");
+  for (const [old, now] of Object.entries(RENAMED_MODS)) {
+    assert.match(text, new RegExp(`^\\s*${now}\\) echo ${old} ;;$`, "m"), `${old} -> ${now}`);
   }
 });

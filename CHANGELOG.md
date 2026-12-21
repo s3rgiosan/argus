@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `argus-preview` opens HTML, text and data files too. HTML (`.html`, `.htm`) renders as rich text, and a button switches to its source. `.txt`, `.log`, `.json`, `.yaml`, `.yml`, `.csv` and `.tsv` files show in a read-only code view with syntax colors, and `.mdx` renders as Markdown. A Cmd-click in a terminal opens all of them; the Files panel opens Markdown and HTML files in the preview and shows the others as before. The copy button names the text it copies.
+
+### Changed
+
+- `argus-markdown` is now `argus-preview`. `install.sh` removes the folder or link it made under the old name, `mods.disabled` still takes `argus-markdown`, and `build-layout.mjs` keeps the link handler in its place in `link_handlers`. A preview pane that is open during the update shows "argus-markdown did not load"; close it and Cmd-click the file again.
+
+### Fixed
+
+- `build-layout.mjs` rebuilds the Argus layout after Herdr adds a new link mod to it. Herdr writes the layout again at that time and drops the `generated_by` marker, so the build used to refuse the layout as one it did not write.
+
 ## [1.29.0] - 2026-12-21
 
 ### Added

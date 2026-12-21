@@ -1,0 +1,5 @@
+{
+  "place": "none",
+  "title": "File preview",
+  "link_handlers": [{ "kind": "file", "pattern": "(?i)\\.(md|markdown|mdx|html?|txt|log|json|ya?ml|csv|tsv)$" }]
+}

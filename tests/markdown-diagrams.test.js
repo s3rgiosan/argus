@@ -2,8 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { chmodSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
-import { MANAGER_LIST, createDiagrams, newestFirst, newestPerFolder, withOwnPath } from "../mods/argus-markdown/diagrams.js";
-import { diagramFile } from "../mods/argus-markdown/preview.js";
+import { MANAGER_LIST, createDiagrams, newestFirst, newestPerFolder, withOwnPath } from "../mods/argus-preview/diagrams.js";
+import { diagramFile } from "../mods/argus-preview/preview.js";
 
 const APP = "/home/test/.config/herdr-app";
 const DIR = `${APP}/argus-cache/markdown`;

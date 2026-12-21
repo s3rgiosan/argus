@@ -128,6 +128,28 @@ remove_old() {
   esac
 }
 
+# The old names of a renamed mod, one per line. Keep in step with RENAMED_MODS in lib/argus-file.js.
+old_names() {
+  case $1 in
+    argus-preview) echo argus-markdown ;;
+  esac
+}
+
+# Removes the folder or link that this script made for a renamed mod under an
+# old name, so Herdr does not load both. A folder or link it did not make stays.
+remove_renamed() {
+  for gone in $(old_names "$1"); do
+    if [ -L "$target/$gone" ]; then
+      case $(readlink "$target/$gone") in
+        "$repo"/*) rm "$target/$gone"; echo "removed $gone" ;;
+      esac
+    elif [ -d "$target/$gone" ] && [ -f "$target/$gone/.installed-from-argus" ]; then
+      rm -rf "${target:?}/$gone"
+      echo "removed $gone"
+    fi
+  done
+}
+
 for name in "$@"; do
   # Tab completion adds a trailing slash; with it, a test or rm on the
   # destination follows a symlink into this repo.
@@ -204,6 +226,7 @@ for name in "$@"; do
     ln -s "$src" "$dest"
     echo "linked $name -> $dest"
   fi
+  remove_renamed "$name"
 done
 
 if [ -n "$prune" ]; then

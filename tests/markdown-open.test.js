@@ -32,9 +32,9 @@ function fakeHerdr({ store = {}, panes = [], focus = { space: "s1", tab: "t1", p
 test("argusOpenMarkdown: opens a preview beside the focused pane and gives the focus back", () => {
   const herdr = fakeHerdr({ panes: [{ pane: "p1", terminal: "1", tab: "t1" }] });
   assert.equal(argusOpenMarkdown("/home/test/plan.md", null), true);
-  assert.deepEqual(herdr.writes, [["argus-markdown.files", { t1: "/home/test/plan.md" }]]);
+  assert.deepEqual(herdr.writes, [["argus-preview.files", { t1: "/home/test/plan.md" }]]);
   assert.deepEqual(herdr.commands, [
-    ["pane.split", { pane: "p1", direction: "right", mod: "argus-markdown", props: { tab: "t1" } }],
+    ["pane.split", { pane: "p1", direction: "right", mod: "argus-preview", props: { tab: "t1" } }],
     ["pane.focus", { pane: "p1" }],
   ]);
 });
@@ -46,25 +46,25 @@ test("argusOpenMarkdown: with no focused pane, the focus goes back to the focuse
   });
   assert.equal(argusOpenMarkdown("/home/test/plan.md", null), true);
   assert.deepEqual(herdr.commands, [
-    ["pane.split", { pane: "p1", direction: "right", mod: "argus-markdown", props: { tab: "t1" } }],
+    ["pane.split", { pane: "p1", direction: "right", mod: "argus-preview", props: { tab: "t1" } }],
     ["pane.focus", { terminal: "7" }],
   ]);
 });
 
 test("argusOpenMarkdown: an open preview takes the file and the focus stays where it is", () => {
-  const herdr = fakeHerdr({ panes: [{ pane: "p1", terminal: "1", tab: "t1" }, { pane: "p9", terminal: null, mod: "argus-markdown", tab: "t1" }] });
+  const herdr = fakeHerdr({ panes: [{ pane: "p1", terminal: "1", tab: "t1" }, { pane: "p9", terminal: null, mod: "argus-preview", tab: "t1" }] });
   assert.equal(argusOpenMarkdown("/home/test/plan.md", null), true);
-  assert.deepEqual(herdr.writes, [["argus-markdown.files", { t1: "/home/test/plan.md" }]]);
+  assert.deepEqual(herdr.writes, [["argus-preview.files", { t1: "/home/test/plan.md" }]]);
   assert.deepEqual(herdr.commands, []);
 });
 
 test("argusOpenMarkdown: with neither a focused pane nor a focused terminal, an open preview does not take the focus", () => {
   const herdr = fakeHerdr({
-    panes: [{ pane: "p1", terminal: "1", tab: "t1" }, { pane: "p9", terminal: null, mod: "argus-markdown", tab: "t1" }],
+    panes: [{ pane: "p1", terminal: "1", tab: "t1" }, { pane: "p9", terminal: null, mod: "argus-preview", tab: "t1" }],
     focus: { space: "s1", tab: "t1", pane: null, terminal: null, cwd: "/home/test" },
   });
   assert.equal(argusOpenMarkdown("/home/test/plan.md", null), true);
-  assert.deepEqual(herdr.writes, [["argus-markdown.files", { t1: "/home/test/plan.md" }]]);
+  assert.deepEqual(herdr.writes, [["argus-preview.files", { t1: "/home/test/plan.md" }]]);
   assert.deepEqual(herdr.commands, []);
 });
 
@@ -73,21 +73,21 @@ test("argusOpenMarkdown: a zoomed pane in the tab is unzoomed first, so the prev
   assert.equal(argusOpenMarkdown("/home/test/plan.md", null), true);
   assert.deepEqual(herdr.commands, [
     ["pane.zoom", { pane: "p1" }],
-    ["pane.split", { pane: "p1", direction: "right", mod: "argus-markdown", props: { tab: "t1" } }],
+    ["pane.split", { pane: "p1", direction: "right", mod: "argus-preview", props: { tab: "t1" } }],
     ["pane.focus", { pane: "p1" }],
   ]);
 });
 
 test("argusOpenMarkdown: a zoomed preview stays zoomed and takes the file", () => {
-  const herdr = fakeHerdr({ panes: [{ pane: "p1", terminal: "1", tab: "t1" }, { pane: "p9", terminal: null, mod: "argus-markdown", tab: "t1", zoomed: true }] });
+  const herdr = fakeHerdr({ panes: [{ pane: "p1", terminal: "1", tab: "t1" }, { pane: "p9", terminal: null, mod: "argus-preview", tab: "t1", zoomed: true }] });
   assert.equal(argusOpenMarkdown("/home/test/plan.md", null), true);
-  assert.deepEqual(herdr.writes, [["argus-markdown.files", { t1: "/home/test/plan.md" }]]);
+  assert.deepEqual(herdr.writes, [["argus-preview.files", { t1: "/home/test/plan.md" }]]);
   assert.deepEqual(herdr.commands, []);
 });
 
 test("argusOpenMarkdown: false, with no write, when the mod is off or the file is not the preview's", () => {
   for (const [path, on, store] of [
-    ["/home/test/plan.md", null, { "argus.mods.disabled": ["argus-markdown"] }],
+    ["/home/test/plan.md", null, { "argus.mods.disabled": ["argus-preview"] }],
     ["/home/test/main.js", null, {}],
     ["/home/test/plan.md", "box", {}],
   ]) {

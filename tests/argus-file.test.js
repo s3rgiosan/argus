@@ -212,3 +212,10 @@ test("checkArgusFile reports a bad mods.disabled", () => {
   ]);
   assert.deepEqual(checkArgusFile('{"mods":{"disabled":["argus-tsk"]}}', HOME), []);
 });
+
+test("modSwitches: an old mod name turns off the mod under its new name", () => {
+  const text = JSON.stringify({ mods: { disabled: ["argus-markdown", "argus-tsk"] } });
+  assert.deepEqual(modSwitches(text), { disabled: ["argus-preview", "argus-tsk"], error: null, readable: true });
+  const both = JSON.stringify({ mods: { disabled: ["argus-markdown", "argus-preview"] } });
+  assert.deepEqual(modSwitches(both).disabled, ["argus-preview"]);
+});

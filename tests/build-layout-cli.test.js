@@ -73,6 +73,17 @@ test("renames a generated argus.json to Argus.json and leaves one file", () => {
   assert.equal(JSON.parse(readFileSync(join(dir, "layouts", "Argus.json"), "utf8")).id, "root");
 });
 
+test("rebuilds the Argus layout after Herdr wrote it again without the marker", () => {
+  const dir = home();
+  assert.equal(run(dir).status, 0);
+  const file = join(dir, "layouts", "Argus.json");
+  const { generated_by: _marker, ...rewritten } = JSON.parse(readFileSync(file, "utf8"));
+  writeFileSync(file, JSON.stringify({ ...rewritten, link_handlers: ["my-viewer"] }));
+  const r = run(dir);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(JSON.parse(readFileSync(file, "utf8")).generated_by, "argus");
+});
+
 test("refuses an argus.json it did not write", () => {
   const dir = home();
   writeFileSync(join(dir, "layouts", "argus.json"), JSON.stringify({ id: "mine" }));
@@ -588,12 +599,12 @@ const FILES_LAYOUT = {
 };
 function withFiles({ markdown = true, main = FILES_MAIN } = {}) {
   const dir = home({ main: FILES_LAYOUT });
-  if (markdown) writeMod(dir, "argus-markdown", { "mod.json": JSON.stringify({ place: "none" }), "main.js": "" });
+  if (markdown) writeMod(dir, "argus-preview", { "mod.json": JSON.stringify({ place: "none" }), "main.js": "" });
   writeMod(dir, "files", { "gpui-kit.d.ts": "// types", "mod.json": JSON.stringify({ place: "none" }), "main.js": main, "file.svg": "<svg/>" });
   return dir;
 }
 
-test("files: with argus-markdown the Files panel is a copy whose file clicks open the Markdown preview", () => {
+test("files: with argus-preview the Files panel is a copy whose file clicks open the Markdown preview", () => {
   const dir = withFiles();
   const r = run(dir);
   assert.equal(r.status, 0, r.stderr);
@@ -613,7 +624,7 @@ test("files: with argus-markdown the Files panel is a copy whose file clicks ope
   assert.deepEqual(files.props, { bare: true });
 });
 
-test("files: without argus-markdown the layout keeps Herdr's Files panel", () => {
+test("files: without argus-preview the layout keeps Herdr's Files panel", () => {
   const dir = withFiles({ markdown: false });
   assert.equal(run(dir).status, 0);
   assert.equal(existsSync(join(dir, "mods", "argus-files")), false);
@@ -630,10 +641,10 @@ test("files: a Files panel whose click changed keeps Herdr's panel in the layout
   assert.equal(blockMod(builtLayout(dir), "files").mod, "files");
 });
 
-test("files: without argus-markdown an earlier Files copy is removed when this script wrote it", () => {
+test("files: without argus-preview an earlier Files copy is removed when this script wrote it", () => {
   const dir = withFiles();
   assert.equal(run(dir).status, 0);
-  rmSync(join(dir, "mods", "argus-markdown"), { recursive: true });
+  rmSync(join(dir, "mods", "argus-preview"), { recursive: true });
   const r = run(dir);
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /^removed mods\/argus-files$/m);

@@ -1,5 +1,0 @@
-{
-  "place": "none",
-  "title": "Markdown preview",
-  "link_handlers": [{ "kind": "file", "pattern": "(?i)\\.(md|markdown)$" }]
-}

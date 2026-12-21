@@ -1,4 +1,4 @@
-// The Argus copy of Herdr's Files panel (`files`), made when argus-markdown is
+// The Argus copy of Herdr's Files panel (`files`), made when argus-preview is
 // installed: a click on a local Markdown file opens it in the Markdown preview
 // instead of Herdr's read-only text preview. Any other click works as before.
 

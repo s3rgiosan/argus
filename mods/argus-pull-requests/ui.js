@@ -5,9 +5,9 @@
 // segmented controls and meters, in the sizes and radii of Herdr's own
 // panels. Colors come from `theme()` only.
 
-import { props } from "herdr";
+import { props, settings } from "herdr";
 import { div, svg } from "gpui-kit";
-import { v_flex, h_flex, Input, Textarea, Scrollbar, TextView } from "gpui-base";
+import { v_flex, h_flex, Input, Textarea, Scrollbar, TextView, Editor, EditorState } from "gpui-base";
 import { MENU_PAD, MENU_ROW } from "./menu.js";
 
 export { MENU_PAD, MENU_ROW };
@@ -585,6 +585,30 @@ export function mutedText(t, text) {
 /** Markdown from a comment or a description, as Herdr's TextView draws it. A link goes to `onLink(url, cx)`. */
 export function markdown(t, id, text, onLink) {
   return div().text_color(t.foreground).child(TextView.markdown(id, text).selectable(true).on_link_click((url, cx) => onLink(url, cx)));
+}
+
+/** HTML as Herdr's TextView draws it: tags as rich text, with no CSS and no scripts. A link goes to `onLink(url, cx)`. */
+export function html(t, id, text, onLink) {
+  return div().text_color(t.foreground).child(TextView.html(id, text).selectable(true).on_link_click((url, cx) => onLink(url, cx)));
+}
+
+/**
+ * The state of a read-only code view of `text`, with the syntax colors of
+ * Herdr's Files panel. Make it outside `render`, and `release()` it when done.
+ */
+export function codeState(t, language, text) {
+  return EditorState.new({
+    language,
+    readonly: true,
+    value: text,
+    syntax: { keyword: t.ansi5, string: t.ansi2, comment: t.dim, function: t.ansi4, type: t.ansi3, number: t.ansi1, constant: t.ansi6 },
+  });
+}
+
+/** A code view of `state` from `codeState`, in the terminal font, filling the space it gets. */
+export function codeView(state) {
+  const font = settings();
+  return Editor.new(state).font_family(font.font_family).text_size(font.font_size).flex_1().min_h(0);
 }
 
 /** A display name with the login as its tooltip, so a display name cannot stand in for another login. */
