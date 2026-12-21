@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `build-layout.mjs` rebuilds the Argus layout after Herdr adds a new link mod to it. Herdr writes the layout again at that time and drops the `generated_by` marker, so the build used to refuse the layout as one it did not write.
+
 ## [1.29.0] - 2026-12-21
 
 ### Added

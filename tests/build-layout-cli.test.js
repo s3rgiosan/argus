@@ -73,6 +73,17 @@ test("renames a generated argus.json to Argus.json and leaves one file", () => {
   assert.equal(JSON.parse(readFileSync(join(dir, "layouts", "Argus.json"), "utf8")).id, "root");
 });
 
+test("rebuilds the Argus layout after Herdr wrote it again without the marker", () => {
+  const dir = home();
+  assert.equal(run(dir).status, 0);
+  const file = join(dir, "layouts", "Argus.json");
+  const { generated_by: _marker, ...rewritten } = JSON.parse(readFileSync(file, "utf8"));
+  writeFileSync(file, JSON.stringify({ ...rewritten, link_handlers: ["my-viewer"] }));
+  const r = run(dir);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(JSON.parse(readFileSync(file, "utf8")).generated_by, "argus");
+});
+
 test("refuses an argus.json it did not write", () => {
   const dir = home();
   writeFileSync(join(dir, "layouts", "argus.json"), JSON.stringify({ id: "mine" }));

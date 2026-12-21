@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildLayout, linkHandlersFor, panelsFromManifests, STAY_AWAKE_WIDTH, JOBS_ENGINE_ID, DEV_SERVERS_ID, ArgusBlocksError } from "../scripts/layout-build.mjs";
+import { buildLayout, isArgusLayout, linkHandlersFor, panelsFromManifests, STAY_AWAKE_WIDTH, JOBS_ENGINE_ID, DEV_SERVERS_ID, ArgusBlocksError } from "../scripts/layout-build.mjs";
 import { toolbarWidthFor } from "../scripts/toolbar-seed.mjs";
 
 const main = () => ({
@@ -372,4 +372,15 @@ test("linkHandlersFor drops entries of mods that are not installed", () => {
 test("linkHandlersFor ignores a value that is not a list of names", () => {
   assert.deepEqual(linkHandlersFor("x", []), []);
   assert.deepEqual(linkHandlersFor([1, null], []), []);
+});
+
+test("isArgusLayout: the marker, or Herdr's rewrite of the Argus layout after it adds a link mod", () => {
+  const toolbar = { id: "root", type: "row", children: [{ id: "argus-toolbar", type: "mod" }] };
+  assert.equal(isArgusLayout({ ...toolbar, generated_by: "argus" }, "Argus"), true);
+  assert.equal(isArgusLayout({ ...toolbar, preview: "layouts/Argus.svg", link_handlers: ["argus-preview"] }, "Argus"), true);
+  assert.equal(isArgusLayout({ ...toolbar, preview: "layouts/Argus.svg", generated_by: "someone" }, "Argus"), false);
+  assert.equal(isArgusLayout({ ...toolbar, preview: "layouts/Other.svg" }, "Argus"), false);
+  assert.equal(isArgusLayout({ id: "root", type: "row", children: [], preview: "layouts/Argus.svg" }, "Argus"), false);
+  assert.equal(isArgusLayout(null, "Argus"), false);
+  assert.equal(isArgusLayout([], "Argus"), false);
 });

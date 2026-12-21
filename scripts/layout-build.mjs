@@ -10,6 +10,8 @@ export const TOOLBAR_ID = "argus-toolbar";
 export const LAYOUT_NAME = "Argus";
 /** The name earlier versions wrote the layout under. */
 export const LEGACY_NAME = "argus";
+/** The `generated_by` value of a layout this script wrote. */
+export const MARKER = "argus";
 export const STAY_AWAKE_ID = "argus-stay-awake";
 /** The block with no size in the tab row that runs the Jobs engine while the window is open. */
 export const JOBS_ENGINE_ID = "argus-jobs-engine";
@@ -58,6 +60,23 @@ export function planLayoutFile(files, ours) {
   if (hasLegacy && hasCurrent) return { migrate: false, removeLegacy: ours(legacy), error: null };
   if (hasLegacy && !ours(legacy)) return { migrate: false, removeLegacy: false, error: `${legacy} was not written by this script` };
   return { migrate: hasLegacy, removeLegacy: false, error: null };
+}
+
+/**
+ * Whether `layout`, the parsed file `layouts/<name>.json`, is one this script
+ * wrote. Herdr writes a personal layout again when it adds a link mod to it,
+ * and keeps only the keys it knows, so `generated_by` goes. Such a layout
+ * still counts: it has no `generated_by`, its `preview` is the picture this
+ * script writes beside it, and it holds the toolbar block.
+ *
+ * @param {unknown} layout
+ * @param {string} name The file name without `.json`.
+ * @returns {boolean}
+ */
+export function isArgusLayout(layout, name) {
+  if (!layout || typeof layout !== "object" || Array.isArray(layout)) return false;
+  if (layout.generated_by === MARKER) return true;
+  return !Object.hasOwn(layout, "generated_by") && layout.preview === `layouts/${name}.svg` && find(layout, TOOLBAR_ID) !== null;
 }
 
 /**

@@ -24,9 +24,7 @@ import { SERVER_DOT_FILES, ServerDotError, addServerDots } from "./space-servers
 import { SHEET_PANE, SHEET_SIDE, SHEET_TABS, SHIPPED_SHEET_PANE, SHIPPED_SHEET_SIDE, SHIPPED_SHEET_TABS, SKIPPED_FILES, SheetCopyError, copyManifest, ownsCopy, renameCopy, useCopy } from "./sheet-copies.mjs";
 import { FILES, FILES_MARKDOWN_FILES, FilesMarkdownError, SHIPPED_FILES, addMarkdownOpen } from "./files-markdown.mjs";
 import { TAB_ROW_FILES, TAB_WIDTH_FILES, TabRowError, TabWidthError, addTabAccountHooks, addTabWidthHook } from "./tab-row.mjs";
-import { buildLayout, withTabRoom, linkHandlersFor, panelsFromManifests, planLayoutFile, planStateFile, ArgusBlocksError, LAYOUT_NAME, LEGACY_NAME } from "./layout-build.mjs";
-
-const MARKER = "argus";
+import { buildLayout, isArgusLayout, withTabRoom, linkHandlersFor, panelsFromManifests, planLayoutFile, planStateFile, ArgusBlocksError, LAYOUT_NAME, LEGACY_NAME, MARKER } from "./layout-build.mjs";
 
 const args = process.argv.slice(2);
 let name = LAYOUT_NAME;
@@ -65,7 +63,7 @@ function moveViaTemp(from, to, temp) {
 
 const isOurs = (file) => {
   try {
-    return JSON.parse(readFileSync(join(layouts, file), "utf8"))?.generated_by === MARKER;
+    return isArgusLayout(JSON.parse(readFileSync(join(layouts, file), "utf8")), file.replace(/\.json$/, ""));
   } catch {
     return false;
   }
