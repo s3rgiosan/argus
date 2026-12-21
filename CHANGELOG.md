@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- The Settings view of `argus-pull-requests` has a Bot approvals choice: Ignore (the default) or Count. With Ignore, a pull request that only bots approved stays in Waiting on review and does not show as approved. The pull request pane still lists the bot under Reviews, marked as a bot.
+
 ## [1.28.2] - 2026-12-18
 
 ### Fixed

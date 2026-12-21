@@ -193,6 +193,7 @@ Gear icon in the header:
 - The gh and glab commands are shared with other Argus forge mods, in the shared-state key `argus.forge`. A command set before this key existed still applies until you save the fields again. The first save writes the key, even when the values equal the old ones.
 - Refresh every: 1, 3, 5, 10 or 15 minutes.
 - Conversation: Oldest first (the default) or Newest first, for the comments in the pull request pane.
+- Bot approvals: Ignore (the default) or Count. Ignore treats a pull request that only bots approved as not approved: it stays in Waiting on review, its row says "review required" (GitLab shows no review label), and the pane leaves the bot out of the verdict and the approved count. The pane still lists the bot under Reviews as "Approved (bot)". On GitHub, the board learns which approvers are bots with one extra `gh api graphql` call per read, only for pull requests with an approval it has not checked yet. Until that call works, a bot approval counts.
 - Worktrees: "Remove merged worktrees…" opens Merged worktrees.
 
 Tested on `gh` 2.104.0 and `glab` 1.131.0, signed in. You need `gh`, `glab` or both.

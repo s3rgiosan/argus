@@ -4,11 +4,13 @@ import { isObject, parseJson, unexpected, glReply, glNodes, webUrl } from "./for
 
 /** @typedef {import("./remote.js").Provider} Provider */
 /** @typedef {{passed: number, failed: number, running: number, total: number}} Checks */
-/** @typedef {{provider: Provider, host: string, repo: string, number: number, title: string, url: string, author: string, headRef: string, baseRef: string, isDraft: boolean, state: "open"|"closed"|"merged", reviewDecision: "approved"|"changes_requested"|"review_required"|null, checks: Checks, mergeable: "mergeable"|"conflicting"|"blocked"|"unknown", updatedAt: string, localPath: string|null, changesRequestedBy: string[]}} Pr */
+/** @typedef {{provider: Provider, host: string, repo: string, number: number, title: string, url: string, author: string, headRef: string, baseRef: string, isDraft: boolean, state: "open"|"closed"|"merged", reviewDecision: "approved"|"changes_requested"|"review_required"|null, checks: Checks, mergeable: "mergeable"|"conflicting"|"blocked"|"unknown", updatedAt: string, localPath: string|null, changesRequestedBy: string[], approvedBy?: string[], botApprovers?: string[]|null}} Pr */
 /** `changesRequestedBy` holds the reviewers whose latest review requests changes. It is empty when the read gives no reviews. */
+/** `approvedBy` holds the reviewers whose latest review approves. `botApprovers` holds the bots among them, null while not known. */
 /** @typedef {{name: string, state: "passed"|"failed"|"running", url: string|null}} Check */
 /** `url` is the page of the check run or job, when the forge gives one. */
-/** @typedef {{name: string, state: "approved"|"changes_requested"|"commented"|"dismissed"|"pending"|"requested"}} Reviewer */
+/** @typedef {{name: string, state: "approved"|"changes_requested"|"commented"|"dismissed"|"pending"|"requested", bot?: boolean, ignored?: boolean}} Reviewer */
+/** `bot` marks a bot account. `ignored` marks a bot approval that the board does not count. */
 /**
  * @typedef {{author: string, body: string, at: string, kind: "comment"|"review", state: "approved"|"changes_requested"|"commented"|"dismissed"|null, id: string|null}} Entry
  *   `state` and `id` belong to reviews; `id` is the GitHub review id, null on GitLab.
@@ -174,11 +176,12 @@ function ghDecision(decision) {
 }
 
 /**
- * The logins whose latest review requests changes. The first review of each login counts, as in `ghReviewers`.
+ * The logins whose latest review has `wanted` state. The first review of each login counts, as in `ghReviewers`.
  * @param {unknown} latestReviews `latestReviews` from gh.
+ * @param {string} wanted
  * @returns {string[]}
  */
-function ghChangesRequestedBy(latestReviews) {
+function ghLatestWith(latestReviews, wanted) {
   const seen = new Set();
   const names = [];
   for (const review of Array.isArray(latestReviews) ? latestReviews : []) {
@@ -186,7 +189,7 @@ function ghChangesRequestedBy(latestReviews) {
     const state = GH_REVIEW_STATES[review?.state];
     if (typeof name !== "string" || !state || seen.has(name)) continue;
     seen.add(name);
-    if (state === "changes_requested") names.push(name);
+    if (state === wanted) names.push(name);
   }
   return names;
 }
@@ -215,7 +218,10 @@ export function parseGhPr(raw, repo) {
     mergeable: ghMergeable(raw),
     updatedAt: String(raw.updatedAt ?? ""),
     localPath: null,
-    changesRequestedBy: ghChangesRequestedBy(raw.latestReviews),
+    changesRequestedBy: ghLatestWith(raw.latestReviews, "changes_requested"),
+    // gh gives no account type, so the bots come from a GraphQL read (`parseGhReviewAuthors`, `parseGhThreads`).
+    approvedBy: ghLatestWith(raw.latestReviews, "approved"),
+    botApprovers: null,
   };
 }
 
@@ -307,20 +313,79 @@ export function parseGhThreads(text) {
     const name = typeof person?.name === "string" ? person.name.trim() : "";
     if (typeof person?.login === "string" && name !== "") setName(names, person.login, name);
   }
-  return { threads, truncated: nodes.length >= THREAD_LIMIT, names };
+  return { threads, truncated: nodes.length >= THREAD_LIMIT, names, bots: ghBots(pull?.latestReviews) };
+}
+
+/**
+ * The logins of the bot accounts in a GraphQL `latestReviews` connection, optionally only those whose review has `state`.
+ * @param {unknown} connection
+ * @param {string} [state] A GitHub review state, such as "APPROVED".
+ * @returns {string[]}
+ */
+function ghBots(connection, state) {
+  const nodes = Array.isArray(connection?.nodes) ? connection.nodes : [];
+  const bots = [];
+  for (const node of nodes) {
+    const login = node?.author?.login;
+    if (node?.author?.__typename !== "Bot" || typeof login !== "string" || bots.includes(login)) continue;
+    if (state === undefined || node.state === state) bots.push(login);
+  }
+  return bots;
+}
+
+/**
+ * The bots whose latest review approves, per pull request, from `gh api graphql` output for
+ * `ghReviewAuthorsArgs(prs)`. A pull request the reply does not hold stays out. Errors fail the
+ * read only when the reply has no data.
+ * @param {string} text
+ * @param {Pr[]} prs The pull requests in the order the query names them.
+ * @returns {Record<string, string[]>} Keyed by `prKey`.
+ */
+export function parseGhReviewAuthors(text, prs) {
+  const raw = parseJson(text, "gh");
+  if (!isObject(raw)) throw unexpected("gh");
+  if (!isObject(raw.data)) {
+    if (Array.isArray(raw.errors) && raw.errors.length > 0) throw new Error(String(raw.errors[0]?.message ?? "unexpected gh output"));
+    throw unexpected("gh");
+  }
+  /** @type {Record<string, string[]>} */
+  const found = {};
+  prs.forEach((pr, index) => {
+    const pull = raw.data[`p${index}`]?.pullRequest;
+    if (isObject(pull)) found[prKey(pr)] = ghBots(pull.latestReviews, "APPROVED");
+  });
+  return found;
 }
 
 /**
  * The detail with the result of the thread read: its threads and limit note, or the read's error.
  * A failed thread read leaves the rest of the detail as it is.
  * @param {Detail} detail
- * @param {{threads: Thread[], truncated: boolean, names?: Record<string, string>}|null} read
+ * @param {{threads: Thread[], truncated: boolean, names?: Record<string, string>, bots?: string[]}|null} read
  * @param {string|null} error
  * @returns {Detail}
  */
 export function mergeThreads(detail, read, error) {
   if (read === null) return { ...detail, threads: [], threadsNote: null, threadsError: error };
-  return { ...detail, threads: read.threads, threadsNote: read.truncated ? THREADS_LIMIT_NOTE : null, threadsError: null, names: { ...detail.names, ...(read.names ?? {}) } };
+  const merged = { ...detail, threads: read.threads, threadsNote: read.truncated ? THREADS_LIMIT_NOTE : null, threadsError: null, names: { ...detail.names, ...(read.names ?? {}) } };
+  return markBots(merged, read.bots ?? null);
+}
+
+/**
+ * The detail with `bots` known: each bot reviewer marked, and the bots among the approvers. Null leaves it as it is.
+ * @param {Detail} detail
+ * @param {string[]|null} bots
+ * @returns {Detail}
+ */
+export function markBots(detail, bots) {
+  if (bots === null) return detail;
+  const known = new Set(bots);
+  const approvedBy = detail.pr.approvedBy ?? [];
+  return {
+    ...detail,
+    pr: { ...detail.pr, botApprovers: approvedBy.filter((name) => known.has(name)) },
+    reviewers: detail.reviewers.map((reviewer) => (known.has(reviewer.name) ? { ...reviewer, bot: true } : reviewer)),
+  };
 }
 
 /**
@@ -486,7 +551,17 @@ export function parseGlabMr(node, host) {
     changesRequestedBy: glReviewers(node)
       .filter((reviewer) => reviewer.state === "changes_requested")
       .map((reviewer) => reviewer.name),
+    approvedBy: glApprovers(node).map((approver) => approver.username),
+    botApprovers: glApprovers(node)
+      .filter((approver) => approver.bot === true)
+      .map((approver) => approver.username),
   };
+}
+
+/** The approvers of a merge request that have a username. */
+function glApprovers(node) {
+  const nodes = node.approvedBy?.nodes;
+  return Array.isArray(nodes) ? nodes.filter((approver) => isObject(approver) && typeof approver.username === "string") : [];
 }
 
 /**
@@ -531,7 +606,7 @@ function glReviewers(node) {
   for (const reviewer of nodes) {
     if (!isObject(reviewer) || typeof reviewer.username !== "string") continue;
     const state = lookup(GL_REVIEW_STATES, upper(reviewer.mergeRequestInteraction?.reviewState)) ?? "requested";
-    reviewers.push({ name: reviewer.username, state });
+    reviewers.push(reviewer.bot === true ? { name: reviewer.username, state, bot: true } : { name: reviewer.username, state });
   }
   return reviewers;
 }

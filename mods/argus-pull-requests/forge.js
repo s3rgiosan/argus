@@ -9,13 +9,13 @@ export const GH_LIST_FIELDS =
 export const GH_VIEW_FIELDS = `${GH_LIST_FIELDS},body,headRefOid,reviewRequests,reviews,comments`;
 
 export const GL_MR_FIELDS =
-  "iid title webUrl draft state sourceBranch targetBranch updatedAt author { username } approvedBy { nodes { username } } conflicts detailedMergeStatus headPipeline { status } targetProject { fullPath }";
+  "iid title webUrl draft state sourceBranch targetBranch updatedAt author { username } approvedBy { nodes { username bot } } conflicts detailedMergeStatus headPipeline { status } targetProject { fullPath }";
 
 export const GL_USER_QUERY = `query { currentUser { reviewRequestedMergeRequests(state: opened, first: ${LIST_LIMIT}) { nodes { ${GL_MR_FIELDS} } } authoredMergeRequests(state: opened, first: ${LIST_LIMIT}) { nodes { ${GL_MR_FIELDS} } } } }`;
 
 export const GL_PROJECT_QUERY = `query($path: ID!) { project(fullPath: $path) { mergeRequests(state: opened, first: ${LIST_LIMIT}) { nodes { ${GL_MR_FIELDS} } } } }`;
 
-export const GL_DETAIL_QUERY = `query($path: ID!, $iid: String!) { project(fullPath: $path) { mergeRequest(iid: $iid) { ${GL_MR_FIELDS} description diffHeadSha squashOnMerge headPipeline { status path jobs(first: 100) { nodes { name status webPath } } } reviewers { nodes { username name mergeRequestInteraction { reviewState } } } discussions(first: 100) { nodes { resolved resolvable notes { nodes { author { username name } body createdAt system position { filePath newLine oldLine } } } } } targetProject { fullPath squashReadOnly } } } }`;
+export const GL_DETAIL_QUERY = `query($path: ID!, $iid: String!) { project(fullPath: $path) { mergeRequest(iid: $iid) { ${GL_MR_FIELDS} description diffHeadSha squashOnMerge headPipeline { status path jobs(first: 100) { nodes { name status webPath } } } reviewers { nodes { username name bot mergeRequestInteraction { reviewState } } } discussions(first: 100) { nodes { resolved resolvable notes { nodes { author { username name } body createdAt system position { filePath newLine oldLine } } } } } targetProject { fullPath squashReadOnly } } } }`;
 
 /** @returns {string[]} */
 export function ghLoginArgs() {
@@ -56,9 +56,9 @@ export function ghViewArgs(repo, number) {
   return ["pr", "view", String(number), "--repo", repo, "--json", GH_VIEW_FIELDS];
 }
 
-/** The review threads of one pull request (file, line, resolved, comments with their review) and the display names of its participants. */
+/** The review threads of one pull request (file, line, resolved, comments with their review), the display names of its participants, and which latest reviewers are bots. */
 export const GH_THREADS_QUERY =
-  "query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) { pullRequest(number: $number) { participants(first: 100) { nodes { login name } } reviewRequests(first: 50) { nodes { requestedReviewer { ... on User { login name } } } } reviewThreads(first: 100) { nodes { isResolved path line originalLine comments(first: 50) { nodes { author { login } body createdAt pullRequestReview { id } } } } } } } }";
+  "query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) { pullRequest(number: $number) { participants(first: 100) { nodes { login name } } reviewRequests(first: 50) { nodes { requestedReviewer { ... on User { login name } } } } latestReviews(first: 100) { nodes { state author { __typename login } } } reviewThreads(first: 100) { nodes { isResolved path line originalLine comments(first: 50) { nodes { author { login } body createdAt pullRequestReview { id } } } } } } } }";
 
 /**
  * The `gh api graphql` arguments for the review threads of pull request `number` in `repo` (`owner/name`).
@@ -69,6 +69,28 @@ export const GH_THREADS_QUERY =
 export function ghThreadsArgs(repo, number) {
   const [owner, name] = repo.split("/");
   return ["api", "graphql", "-f", `query=${GH_THREADS_QUERY}`, "-f", `owner=${owner}`, "-f", `name=${name}`, "-F", `number=${number}`];
+}
+
+/** How many pull requests one `ghReviewAuthorsArgs` query reads. */
+export const REVIEW_AUTHORS_BATCH = 50;
+
+/**
+ * The `gh api graphql` arguments that read the latest reviews of `prs` with the type of each
+ * author, in one query. Pull request `i` is alias `p<i>`; every value is a variable.
+ * @param {Array<{repo: string, number: number}>} prs
+ * @returns {string[]}
+ */
+export function ghReviewAuthorsArgs(prs) {
+  const params = [];
+  const fields = [];
+  const values = [];
+  prs.forEach((pr, index) => {
+    const [owner, name] = pr.repo.split("/");
+    params.push(`$o${index}: String!, $n${index}: String!, $k${index}: Int!`);
+    fields.push(`p${index}: repository(owner: $o${index}, name: $n${index}) { pullRequest(number: $k${index}) { latestReviews(first: 100) { nodes { state author { __typename login } } } } }`);
+    values.push("-f", `o${index}=${owner}`, "-f", `n${index}=${name}`, "-F", `k${index}=${pr.number}`);
+  });
+  return ["api", "graphql", "-f", `query=query(${params.join(", ")}) { ${fields.join(" ")} }`, ...values];
 }
 
 /**

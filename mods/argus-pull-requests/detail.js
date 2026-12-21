@@ -1,7 +1,7 @@
 // Builds what the pull request pane shows: the verdict, the folding sections and their summaries,
 // the conversation with its file threads, the position in the board, and the merge methods to offer.
 
-import { buildGroups, groupOf, prsInScope } from "./board.js";
+import { buildGroups, countedPr, groupOf, prsInScope } from "./board.js";
 import { prKey } from "./model.js";
 import { compareNames } from "./follow.js";
 import { displayName, shownOrder as orderOf } from "./forge-board.js";
@@ -19,7 +19,7 @@ const VERDICT_TITLES = { ready: "Ready to merge", needsWork: "Needs work", waiti
 /** The display names of the reviewers whose latest state is `state`, joined by commas. */
 function namesWith(detail, state) {
   return detail.reviewers
-    .filter((reviewer) => reviewer.state === state)
+    .filter((reviewer) => reviewer.state === state && reviewer.ignored !== true)
     .map((reviewer) => displayName(reviewer.name, detail.names))
     .join(", ");
 }
@@ -144,7 +144,7 @@ export function checkLayout(checks, passedOpen) {
  */
 export function sectionSummaries(detail, runs, hasCheckout) {
   const passed = detail.checks.filter((check) => check.state === "passed").length;
-  const count = (state) => detail.reviewers.filter((reviewer) => reviewer.state === state).length;
+  const count = (state) => detail.reviewers.filter((reviewer) => reviewer.state === state && reviewer.ignored !== true).length;
   const reviews = [
     [count("changes_requested"), "changes requested"],
     [count("approved"), "approved"],
@@ -226,10 +226,29 @@ export function conversationItems(detail, order) {
  * @param {import("./board.js").Board} board
  * @param {import("./board.js").Scope} scope
  * @param {string|null} followed
+ * @param {boolean} [ignoreBots] Whether approvals from bots alone leave a pull request unapproved (`countedPr`).
  * @returns {string[]}
  */
-export function shownOrder(board, scope, followed) {
-  return orderOf(buildGroups(prsInScope(board, scope, followed)).map((group) => group.prs), prKey);
+export function shownOrder(board, scope, followed, ignoreBots = false) {
+  const prs = prsInScope(board, scope, followed).map((pr) => countedPr(pr, ignoreBots));
+  return orderOf(buildGroups(prs).map((group) => group.prs), prKey);
+}
+
+/**
+ * The detail as the pane counts it. With `ignoreBots`, a bot approval stays in the reviewer
+ * list, marked `ignored`, and leaves the verdict and the approved count.
+ * @param {Detail} detail
+ * @param {boolean} ignoreBots
+ * @returns {Detail}
+ */
+export function countedDetail(detail, ignoreBots) {
+  if (!ignoreBots) return detail;
+  const bots = new Set(Array.isArray(detail.pr.botApprovers) ? detail.pr.botApprovers : []);
+  return {
+    ...detail,
+    pr: countedPr(detail.pr, true),
+    reviewers: detail.reviewers.map((reviewer) => (reviewer.state === "approved" && (reviewer.bot === true || bots.has(reviewer.name)) ? { ...reviewer, ignored: true } : reviewer)),
+  };
 }
 
 const GH_METHODS = [
