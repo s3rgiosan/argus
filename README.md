@@ -153,6 +153,7 @@ node scripts/herdr-diff.mjs --from 0.1.21  # after a Herdr update: release notes
 ## Credits
 
 - Icons: [Lucide](https://lucide.dev) (ISC, `mods/argus-claude-usage/icons/LICENSE-Lucide.txt`).
+- Fonts: the Geist Medium, SemiBold, Bold, Italic and BoldItalic faces from [vercel/geist-font](https://github.com/vercel/geist-font) (SIL Open Font License 1.1, `mods/argus-toolbar/fonts/LICENSE-Geist.txt`).
 - The `get_usage` approach in `argus-claude-usage` follows [VladTemp27/herdr-mods](https://github.com/VladTemp27/herdr-mods) `usage-limits`, which credits [jmalicki/herdr-mod-ai-usage](https://github.com/jmalicki/herdr-mod-ai-usage). No code is copied.
 
 ## License

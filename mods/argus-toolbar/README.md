@@ -12,6 +12,10 @@ The toolbar has no other settings. `scripts/build-layout.mjs` places it in the `
 
 `icon` is a path inside the mod's folder. Run `node scripts/build-layout.mjs` again after installing a mod to add its button.
 
+## Fonts
+
+Herdr embeds only the regular face of Geist, its font for mods, so bold and italic text drew as regular text: `<strong>` and `<em>` in HTML, `**bold**` and `*italic*` in Markdown, and semibold titles. The toolbar carries the Geist Medium, SemiBold, Bold, Italic and BoldItalic faces in `fonts/` (SIL Open Font License, `fonts/LICENSE-Geist.txt`). Herdr loads them when it starts, for every layout. Restart Herdr once after you install them.
+
 ## Turned-off mods
 
 A mod that is off in `mods.disabled` has no button. When its panel is open, the panel closes. The toolbar itself cannot be turned off, so the Settings window stays in reach.
