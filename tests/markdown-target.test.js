@@ -45,6 +45,6 @@ test("focusBack: the focused pane, else the focused terminal, else nothing", () 
 test("zoomedPane: the zoomed pane of the tab, but not a zoomed preview or a pane of another tab", () => {
   assert.equal(zoomedPane("t1", PANES), null);
   assert.equal(zoomedPane("t1", [...PANES, { pane: "p3", tab: "t1", zoomed: true }]), "p3");
-  assert.equal(zoomedPane("t1", [...PANES, { pane: "p9", tab: "t1", mod: "argus-markdown", zoomed: true }]), null);
+  assert.equal(zoomedPane("t1", [...PANES, { pane: "p9", tab: "t1", mod: "argus-preview", zoomed: true }]), null);
   assert.equal(zoomedPane("t2", [...PANES, { pane: "p3", tab: "t1", zoomed: true }]), null);
 });

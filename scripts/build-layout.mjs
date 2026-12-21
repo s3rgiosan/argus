@@ -3,7 +3,7 @@
 // button and a toolbar beside the tab bar, a panel column for the installed
 // panel mods, and Argus's copies of the mods the layout uses: the sidebar,
 // the tab row and the pane header (`argus-sheet-side`, `argus-sheet-tabs` and
-// `argus-sheet-pane`), and with argus-markdown installed the Files panel
+// `argus-sheet-pane`), and with argus-preview installed the Files panel
 // (`argus-files`), whose Markdown files open in the preview. Run it again after
 // a Herdr update or after installing a mod.
 //
@@ -377,7 +377,7 @@ const tabWidth = { apply: { "main.js": addTabWidthHook }, files: TAB_WIDTH_FILES
 const agentsBoard = existsSync(join(modsDir, "argus-agents", "main.js"));
 // The sidebar's agents list shows an agent snoozed on the argus-agents board as idle.
 const snoozeHook = { apply: { "agents.js": addSheetSnoozeHook }, files: SNOOZE_FILES, errors: [AgentSnoozeError], warning: "the agents list shows snoozed agents as they are" };
-const markdown = existsSync(join(modsDir, "argus-markdown", "main.js"));
+const previewMod = existsSync(join(modsDir, "argus-preview", "main.js"));
 const copies = [
   // The mods of Herdr's main layout. Each is a whole-mod copy.
   {
@@ -442,9 +442,9 @@ const copies = [
       return applied.includes(folderSwitch) ? withFolderOption(used) : used;
     },
   },
-  // Herdr's Files panel, with argus-markdown installed: a Markdown file opens in the preview.
+  // Herdr's Files panel, with argus-preview installed: a Markdown file opens in the preview.
   // The layout uses the copy only when the hook applied, so a copy without it never hides Herdr's updates.
-  ...(markdown
+  ...(previewMod
     ? [
         {
           spec: {
@@ -486,9 +486,9 @@ writeAtomic(target, JSON.stringify({ ...layout, preview, generated_by: MARKER },
 console.log(`${name}: ${panels.length} panel(s): ${panels.map((p) => p.label).join(", ") || "none"}`);
 
 // Argus's copies of Herdr's older sidebar, agents list, tab row and pane header are no longer used,
-// and the Files panel copy is not used without argus-markdown, whose preview it opens.
+// and the Files panel copy is not used without argus-preview, whose preview it opens.
 // A folder goes only when it is a real folder whose mod.json carries this script's marker.
-for (const legacy of ["argus-spaces", "argus-agent-list", "argus-tabs", "argus-pane", ...(markdown ? [] : [FILES])]) {
+for (const legacy of ["argus-spaces", "argus-agent-list", "argus-tabs", "argus-pane", ...(previewMod ? [] : [FILES])]) {
   const folder = join(modsDir, legacy);
   try {
     if (!lstatSync(folder).isDirectory() || !ownsCopy(readJson(join(folder, "mod.json")))) continue;

@@ -4,6 +4,7 @@
 
 import { toolbarWidthFor } from "./toolbar-seed.mjs";
 import { compareNames } from "../lib/follow.js";
+import { currentModName } from "../lib/argus-file.js";
 
 export const TOOLBAR_ID = "argus-toolbar";
 /** The generated layout's name, which Herdr shows in Settings. */
@@ -110,7 +111,8 @@ export function panelsFromManifests(entries) {
 
 /**
  * The mods the layout's root `link_handlers` lists, in order: the names the
- * current layout already lists whose mod is installed, then each installed Argus
+ * current layout already lists whose mod is installed (an old mod name counts as
+ * its new name, in the same place), then each installed Argus
  * mod whose mod.json declares `link_handlers`, A to Z. A rebuild keeps a link
  * mod that Herdr or the person added.
  *
@@ -120,7 +122,9 @@ export function panelsFromManifests(entries) {
  */
 export function linkHandlersFor(existing, entries) {
   const installed = new Set(entries.map(({ name }) => name));
-  const names = Array.isArray(existing) ? existing.filter((name) => typeof name === "string" && installed.has(name)) : [];
+  const names = Array.isArray(existing)
+    ? existing.map(currentModName).filter((name) => typeof name === "string" && installed.has(name))
+    : [];
   const own = entries
     .filter(({ name, manifest }) => name.startsWith("argus-") && Array.isArray(manifest?.link_handlers) && manifest.link_handlers.length > 0)
     .map(({ name }) => name)

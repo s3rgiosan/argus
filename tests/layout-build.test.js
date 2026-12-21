@@ -352,17 +352,22 @@ test("buildLayout refuses a main layout that already has argus-dev-servers", () 
 
 test("linkHandlersFor adds installed Argus mods that declare link rules", () => {
   const entries = [
-    { name: "argus-markdown", manifest: { link_handlers: [{}] } },
+    { name: "argus-preview", manifest: { link_handlers: [{}] } },
     { name: "argus-tsk", manifest: {} },
     { name: "my-viewer", manifest: { link_handlers: [{}] } },
   ];
-  assert.deepEqual(linkHandlersFor(undefined, entries), ["argus-markdown"]);
+  assert.deepEqual(linkHandlersFor(undefined, entries), ["argus-preview"]);
 });
 
 test("linkHandlersFor keeps the layout's own entries and their order first", () => {
-  const entries = [{ name: "my-viewer", manifest: {} }, { name: "argus-markdown", manifest: { link_handlers: [{}] } }];
-  assert.deepEqual(linkHandlersFor(["my-viewer", "argus-markdown"], entries), ["my-viewer", "argus-markdown"]);
-  assert.deepEqual(linkHandlersFor(["argus-markdown", "my-viewer", "my-viewer"], entries), ["argus-markdown", "my-viewer"]);
+  const entries = [{ name: "my-viewer", manifest: {} }, { name: "argus-preview", manifest: { link_handlers: [{}] } }];
+  assert.deepEqual(linkHandlersFor(["my-viewer", "argus-preview"], entries), ["my-viewer", "argus-preview"]);
+  assert.deepEqual(linkHandlersFor(["argus-preview", "my-viewer", "my-viewer"], entries), ["argus-preview", "my-viewer"]);
+});
+
+test("linkHandlersFor gives an old mod name its new name in the same place", () => {
+  const entries = [{ name: "my-viewer", manifest: {} }, { name: "argus-preview", manifest: { link_handlers: [{}] } }];
+  assert.deepEqual(linkHandlersFor(["argus-markdown", "my-viewer"], entries), ["argus-preview", "my-viewer"]);
 });
 
 test("linkHandlersFor drops entries of mods that are not installed", () => {

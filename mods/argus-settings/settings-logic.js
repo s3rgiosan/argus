@@ -96,7 +96,7 @@ const MOD_INFO = {
   "argus-dev-servers": { title: "Dev servers", about: "The dev server rows at the bottom of the sidebar." },
   "argus-issues": { title: "Issues", about: "GitHub and GitLab issues." },
   "argus-jobs": { title: "Jobs", about: "Jobs that several agents run from a template. Off, no job step starts." },
-  "argus-markdown": { title: "Markdown preview", about: "Cmd-click a Markdown file in a terminal, or click one in the Files panel, to read it in a pane. Off, the click opens the file as before." },
+  "argus-preview": { title: "Markdown preview", about: "Cmd-click a Markdown file in a terminal, or click one in the Files panel, to read it in a pane. Off, the click opens the file as before." },
   "argus-pull-requests": { title: "Pull requests", about: "GitHub pull requests and GitLab merge requests." },
   "argus-space-groups": { title: "Space groups", about: "Named groups of spaces in the sidebar." },
   "argus-space-style": { title: "Space style", about: "Space colors and emoji. Off, the sidebar shows Herdr's own marks and Color item." },

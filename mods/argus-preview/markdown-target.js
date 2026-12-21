@@ -5,9 +5,9 @@
 
 import { isObject } from "./values.js";
 
-export const MOD = "argus-markdown";
+export const MOD = "argus-preview";
 /** Shared state: an object from tab id to the absolute path that tab's preview shows. */
-export const FILES_KEY = "argus-markdown.files";
+export const FILES_KEY = "argus-preview.files";
 
 const MARKDOWN = /\.(md|markdown)$/i;
 // An absolute path: "/" on macOS and Linux, a drive letter on Windows.

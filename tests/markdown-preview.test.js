@@ -21,7 +21,7 @@ import {
   svgSize,
   fitSize,
   openCommand,
-} from "../mods/argus-markdown/preview.js";
+} from "../mods/argus-preview/preview.js";
 
 const click = (link = {}, source = {}) => ({
   link: { kind: "file", raw: "plan.md", path: "/home/test/plan.md", ...link },
@@ -29,8 +29,8 @@ const click = (link = {}, source = {}) => ({
 });
 
 test("the mod name and its shared key", () => {
-  assert.equal(MOD, "argus-markdown");
-  assert.equal(FILES_KEY, "argus-markdown.files");
+  assert.equal(MOD, "argus-preview");
+  assert.equal(FILES_KEY, "argus-preview.files");
 });
 
 test("isMarkdownPath takes .md and .markdown in any case", () => {

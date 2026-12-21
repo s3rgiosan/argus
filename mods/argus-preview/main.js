@@ -286,10 +286,10 @@ export default class MarkdownPane extends View {
     else if (this.state.kind === "note") body = note(this.state.text);
     else body = this.docBody(t);
     const actionBar = this.state?.kind === "doc" ? this.actionBar(t) : null;
-    return frame(t, "argus-markdown")
+    return frame(t, "argus-preview")
       .on_size_change((size, cx) => this.resized(size, cx))
       .when(actionBar !== null, (el) => el.child(actionBar))
-      .child(scrollArea("argus-markdown-scroll", [body], { padding: 16 }));
+      .child(scrollArea("argus-preview-scroll", [body], { padding: 16 }));
   }
 
   resized(size, cx) {
@@ -307,9 +307,9 @@ export default class MarkdownPane extends View {
   actionBar(t) {
     const icon = iconResolver(MOD, this.found);
     const copyIcon = this.copied ? icon("check") : `mods/${MOD}/icons/copy.svg`;
-    const copy = iconButton(t, "argus-markdown-copy", copyIcon, (_e, cx) => this.copy(cx), { tooltip: this.copied ? "Copied" : "Copy Markdown" });
+    const copy = iconButton(t, "argus-preview-copy", copyIcon, (_e, cx) => this.copy(cx), { tooltip: this.copied ? "Copied" : "Copy Markdown" });
     const canOpen = this.opener() !== null;
-    const open = canOpen ? iconButton(t, "argus-markdown-open", `mods/${MOD}/icons/external-link.svg`, (_e, cx) => this.openInApp(cx), { tooltip: "Open in default app" }) : null;
+    const open = canOpen ? iconButton(t, "argus-preview-open", `mods/${MOD}/icons/external-link.svg`, (_e, cx) => this.openInApp(cx), { tooltip: "Open in default app" }) : null;
     return h_flex()
       .flex_none()
       .h(34)
@@ -325,14 +325,14 @@ export default class MarkdownPane extends View {
   docBody(t) {
     const text = this.state.text;
     const onLink = (url, cx) => this.openLink(url, cx);
-    if (!this.mmdc) return markdown(t, "argus-markdown-doc", text, onLink);
+    if (!this.mmdc) return markdown(t, "argus-preview-doc", text, onLink);
     if (this.partsOf !== text) {
       this.partsOf = text;
       this.parts = splitDoc(text);
     }
-    if (!this.parts.some((part) => part.kind === "mermaid")) return markdown(t, "argus-markdown-doc", text, onLink);
+    if (!this.parts.some((part) => part.kind === "mermaid")) return markdown(t, "argus-preview-doc", text, onLink);
     const shown = this.parts.map((part, i) => {
-      const id = `argus-markdown-doc-${i}`;
+      const id = `argus-preview-doc-${i}`;
       if (part.kind === "md") return markdown(t, id, part.text, onLink);
       const drawn = this.drawn.get(diagramFile(part.source, this.dark));
       if (drawn?.kind === "ready") {
