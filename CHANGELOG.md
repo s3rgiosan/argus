@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- A new mod, `argus-browser`, shows the live Playwright browser of an agent in a pane that opens beside the agent. The pane starts in watch mode; Take control sends the mouse and keyboard to the page. It moves to the agent's next browser, closes with the agent, and stays closed for a browser when you close it. Playwright MCP must start with `--bind`, and only Chromium browsers on this computer show. `argus-toolbar` opens the pane.
 - The `argus-pull-requests` pane shows who opened the pull request under its title: the display name, with the login as a tooltip.
 
 ### Fixed

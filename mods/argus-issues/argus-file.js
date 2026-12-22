@@ -339,6 +339,7 @@ export function sharedFolderPairs(template) {
 export const SWITCHABLE_MODS = [
   "argus-agents",
   "argus-artifacts",
+  "argus-browser",
   "argus-claude-usage",
   "argus-dev-servers",
   "argus-issues",

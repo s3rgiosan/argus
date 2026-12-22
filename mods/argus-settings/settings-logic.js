@@ -92,6 +92,7 @@ function clock(date) {
 const MOD_INFO = {
   "argus-agents": { title: "Overview", about: "The board of agents that need you." },
   "argus-artifacts": { title: "Artifacts", about: "The files that Claude Code agents write, to read, review and answer." },
+  "argus-browser": { title: "Browser", about: "The live Playwright browser of an agent, in a pane beside it. Needs --bind in the Playwright MCP args. Off, open browser panes close." },
   "argus-claude-usage": { title: "Claude usage", about: "Plan limits of every Claude Code account." },
   "argus-dev-servers": { title: "Dev servers", about: "The dev server rows at the bottom of the sidebar." },
   "argus-issues": { title: "Issues", about: "GitHub and GitLab issues." },

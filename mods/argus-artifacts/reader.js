@@ -2,6 +2,7 @@
 // files their transcripts say they wrote, and a checksum of each file. Herdr's functions
 // come in through `io`, so Node can test the flow.
 
+import { descendantPids } from "./process-tree.js";
 import { accountFolderOf } from "./agent-accounts.js";
 import { tildePath } from "./paths.js";
 import {
@@ -11,7 +12,6 @@ import {
   STAT_SCRIPT,
   claudeTerminals,
   cleanTitle,
-  descendantPids,
   isArtifactPath,
   mergeBoard,
   mergeGrepResults,

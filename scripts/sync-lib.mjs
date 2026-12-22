@@ -29,7 +29,7 @@ const mods = readdirSync(join(repo, "mods"), { withFileTypes: true }).filter((en
 let stale = 0;
 for (const mod of mods) {
   const sources = readdirSync(join(repo, "mods", mod), { withFileTypes: true })
-    .filter((entry) => entry.isFile() && entry.name.endsWith(".js") && !libs.includes(entry.name))
+    .filter((entry) => entry.isFile() && /\.m?js$/.test(entry.name) && !libs.includes(entry.name))
     .map((entry) => readFileSync(join(repo, "mods", mod, entry.name), "utf8"));
   const used = new Set(libs.filter((name) => sources.some((source) => imports(source, name))));
   for (let grew = true; grew; ) {

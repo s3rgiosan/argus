@@ -158,33 +158,6 @@ export function sessionKey(account, sessionId) {
 }
 
 /**
- * The pids under `root` in a `ps -A -o pid=,ppid=` listing.
- * @param {string} psText
- * @param {number} root
- * @returns {number[]}
- */
-export function descendantPids(psText, root) {
-  const children = new Map();
-  for (const line of String(psText ?? "").split("\n")) {
-    const [pid, ppid] = line.trim().split(/\s+/).map(Number);
-    if (!Number.isInteger(pid) || !Number.isInteger(ppid)) continue;
-    if (!children.has(ppid)) children.set(ppid, []);
-    children.get(ppid).push(pid);
-  }
-  const out = [];
-  const queue = [...(children.get(root) ?? [])];
-  const seen = new Set([root]);
-  while (queue.length > 0) {
-    const pid = queue.shift();
-    if (seen.has(pid)) continue;
-    seen.add(pid);
-    out.push(pid);
-    queue.push(...(children.get(pid) ?? []));
-  }
-  return out;
-}
-
-/**
  * The session of the process `pid`: its own sessions file, else the file of a process under
  * it, for a terminal whose foreground process is a wrapper that started Claude Code.
  * @template S
