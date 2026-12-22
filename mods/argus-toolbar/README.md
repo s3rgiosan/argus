@@ -14,7 +14,7 @@ The toolbar has no other settings. `scripts/build-layout.mjs` places it in the `
 
 ## Browser panes
 
-With `argus-browser` installed and on, the toolbar also watches for Playwright browsers that agents start and opens the live view beside the agent. See the [`argus-browser` README](../argus-browser/README.md).
+Unless `argus-browser` is off, the toolbar also watches for Playwright browsers that agents start and opens the live view beside the agent. Without `argus-browser` installed, no pane opens. See the [`argus-browser` README](../argus-browser/README.md).
 
 ## Fonts
 

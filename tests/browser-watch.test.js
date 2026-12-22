@@ -8,7 +8,7 @@ const tick = () => new Promise((resolve) => setTimeout(resolve, 5));
 
 /** A made-up Herdr with agents t1 (pid 10, tab a) and t2 (pid 20, tab b); tab a is shown. */
 function setup() {
-  const world = { files: {}, owners: {}, ran: [], state: {}, tab: "a", execs: 0, lsofFails: false, checking: false, batch: null };
+  const world = { files: {}, owners: {}, ran: [], state: {}, tab: "a", execs: 0, lsofFails: false, programFails: false, program: "/opt/node", checking: false, batch: null };
   world.terminals = [10, 20].map((pid, i) => ({ address: `t${i + 1}`, state: "live", program: { agent: true }, foreground: { pid }, argv: ["agent"] }));
   world.panes = [{ pane: "p1", tab: "a", terminal: "t1", focused: true }, { pane: "p2", tab: "b", terminal: "t2" }];
   const host = {
@@ -34,7 +34,10 @@ function setup() {
       if (command === "ls") return { code: 0, stdout: Object.keys(world.files).join("\n") };
       if (command === "ps") return { code: 0, stdout: "11 10\n21 20\n31 1\n" };
       if (world.lsofFails) throw new Error("timeout");
-      if (args.includes("txt")) return { code: 0, stdout: "p1\nn/opt/node\n" };
+      if (args.includes("txt")) {
+        if (world.programFails) throw new Error("timeout");
+        return { code: 0, stdout: `p1\nn${world.program}\n` };
+      }
       return { code: 1, stdout: args.filter((arg) => world.owners[arg]).map((arg) => `p${world.owners[arg]}\nn${arg}\n`).join("") };
     },
     run: (name, args) => {
@@ -47,7 +50,7 @@ function setup() {
   };
   const cx = { spawn: (body) => void body(cx), sleep: () => tick(), notify() {} };
   world.add = (id, owner, text) => {
-    world.files[`browser@${id}`] = text ?? JSON.stringify({ playwrightLib: "/pw", endpoint: `/s/${id}`, browser: { guid: `browser@${id}`, browserName: "chromium" } });
+    world.files[`browser@${id}`] = text ?? JSON.stringify({ playwrightLib: "/pw/node_modules/playwright-core", endpoint: `/s/${id}`, browser: { guid: `browser@${id}`, browserName: "chromium" } });
     if (owner) world.owners[`/s/${id}`] = owner;
   };
   world.settle = async () => {
@@ -67,7 +70,7 @@ test("a new browser opens beside its agent, gives the focus back and gets a name
     ["pane.focus", { pane: "p1" }],
     ["pane.rename", { pane: "v2", name: "Browser" }],
   ]);
-  assert.deepEqual(world.state[SEEN_KEY], ["browser@a1"]);
+  assert.deepEqual(world.state[SEEN_KEY], [{ guid: "browser@a1", agent: "t1" }]);
   watch.stop();
 });
 
@@ -92,10 +95,86 @@ test("a half-written file and a failed lsof are read again", async () => {
   world.batch();
   await world.settle();
   assert.equal(world.splits().length, 0);
+  // Nothing in the folder changes: the watcher looks again by itself.
   world.lsofFails = false;
-  world.batch();
   await world.settle();
   assert.equal(world.splits().length, 1);
+  watch.stop();
+});
+
+test("a failed read of the browser's program is tried again", async () => {
+  const { world, cx, watch } = setup();
+  world.add("a1", 11);
+  world.programFails = true;
+  watch.set(cx, true);
+  await world.settle();
+  assert.equal(world.splits().length, 0);
+  world.programFails = false;
+  await world.settle();
+  assert.equal(world.splits().length, 1);
+  watch.stop();
+});
+
+test("a program that is not Node, a library that is not Playwright and a file with another browser's name open nothing", async () => {
+  const { world, cx, watch } = setup();
+  world.program = "/tmp/example-program";
+  world.add("a1", 11);
+  world.add("a2", 11, world.files["browser@a1"].replaceAll("a1", "a2").replace("/pw/node_modules/playwright-core", "/tmp/example.js"));
+  world.add("a3", 11, world.files["browser@a1"]);
+  watch.set(cx, true);
+  await world.settle();
+  assert.deepEqual(world.ran, []);
+  watch.stop();
+});
+
+test("a browser that ends while it waits for its tab opens nothing", async () => {
+  const { world, cx, watch } = setup();
+  world.add("b1", 21);
+  watch.set(cx, true);
+  await world.settle();
+  delete world.owners["/s/b1"];
+  world.tab = "b";
+  watch.shown(cx);
+  await world.settle();
+  assert.equal(world.splits().length, 0);
+  watch.stop();
+});
+
+test("a waiting browser that another toolbar opened gets no second pane", async () => {
+  const { world, cx, watch } = setup();
+  world.add("b1", 21);
+  watch.set(cx, true);
+  await world.settle();
+  world.state[SEEN_KEY] = [{ guid: "browser@b1", agent: "t2" }];
+  world.tab = "b";
+  watch.shown(cx);
+  await world.settle();
+  assert.equal(world.splits().length, 0);
+  watch.stop();
+});
+
+test("off and on again: an open pane comes back, a pane the person closed does not", async () => {
+  const { world, cx, watch } = setup();
+  world.add("a1", 11);
+  world.add("b1", 21);
+  watch.set(cx, true);
+  await world.settle();
+  world.tab = "b";
+  watch.shown(cx);
+  await world.settle();
+  assert.equal(world.splits().length, 2);
+  // The person closes the pane of t2; the switch closes the one of t1.
+  world.panes = world.panes.filter((pane) => pane.pane !== "v3");
+  watch.set(cx, false);
+  watch.closeViewers();
+  world.panes = world.panes.slice(0, 2);
+  world.tab = "a";
+  watch.set(cx, true);
+  await world.settle();
+  world.tab = "b";
+  watch.shown(cx);
+  await world.settle();
+  assert.deepEqual(world.splits().map((args) => args.pane), ["p1", "p2", "p1"]);
   watch.stop();
 });
 
@@ -124,7 +203,7 @@ test("an open viewer takes the agent's next browser itself", async () => {
   world.batch();
   await world.settle();
   assert.equal(world.splits().length, 1);
-  assert.deepEqual(world.state[SEEN_KEY], ["browser@a1", "browser@a2"]);
+  assert.deepEqual(world.state[SEEN_KEY].map((entry) => entry.guid), ["browser@a1", "browser@a2"]);
   watch.stop();
 });
 

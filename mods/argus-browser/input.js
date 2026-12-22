@@ -22,6 +22,8 @@ function csi(params, final) {
       return { type: "wheel", x, y, dx: step[0], dy: step[1] };
     }
     if (code & 32) return { type: "move", x, y };
+    // The side buttons.
+    if (code & 128) return null;
     const button = BUTTONS[code & 3];
     return button ? { type: final === "M" ? "down" : "up", button, x, y } : null;
   }
@@ -82,6 +84,14 @@ export function parseInput(text, flush = false) {
     if (sequence) {
       add(sequence[3] ? csi("", sequence[3]) : csi(sequence[1], sequence[2]));
       at += sequence[0].length;
+      continue;
+    }
+    // Alt with a key arrives as Esc and the key.
+    const alt = /^\x1b([^\x1b[O_])/u.exec(left);
+    if (alt) {
+      const event = control(alt[1]) ?? { type: "key", key: alt[1] };
+      add(event.type === "key" ? { type: "key", key: `Alt+${event.key}` } : event);
+      at += alt[0].length;
       continue;
     }
     if (!flush && /^\x1b(?:$|_$|O$|\[[\x30-\x3f]*[\x20-\x2f]*$)/.test(left)) return { events, rest: left };

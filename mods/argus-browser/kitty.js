@@ -5,11 +5,13 @@ const IMAGE = 7;
 
 /**
  * Draws a base64 PNG at a cell position, over the picture before it. Herdr
- * takes the data inline only; it refuses a picture given as a file.
+ * takes the data inline only; it refuses a picture given as a file. Data that is not
+ * base64 gives an empty text, because it could end the sequence and start another.
  * @param {string} png base64
  * @param {{col: number, row: number, cols: number, rows: number}} box 1-based position and size in cells
  */
 export function drawImage(png, { col, row, cols, rows }) {
+  if (!/^[\w+/=-]*$/.test(png)) return "";
   let out = `\x1b[${row};${col}H`;
   for (let at = 0; at < png.length; at += CHUNK) {
     const more = at + CHUNK < png.length ? 1 : 0;

@@ -29,6 +29,14 @@ test("copies into a mod that imports with single quotes", () => {
   assert.equal(readFileSync(join(root, "mods/m/ui.js"), "utf8"), "export const x = 1;\n");
 });
 
+test("copies into a mod whose .mjs file imports it", () => {
+  const root = repo();
+  mkdirSync(join(root, "mods/m"));
+  writeFileSync(join(root, "mods/m/view.mjs"), 'import { x } from "./ui.js";\n');
+  assert.equal(run(root).status, 0);
+  assert.equal(existsSync(join(root, "mods/m/ui.js")), true);
+});
+
 test("leaves a mod alone that does not import it", () => {
   const root = repo();
   mkdirSync(join(root, "mods/m"));

@@ -13,7 +13,9 @@ const HELP = `An agent's Playwright browser opens in a pane beside the agent. Pl
 "args": ["@playwright/mcp@latest", "--headless", "--bind"]
 \`\`\`
 
-Add it in each Claude Code account, then restart the agents.`;
+Add it in each Claude Code account, then restart the agents.
+
+With \`--bind\`, any program that runs as you can connect to the agent's browser, not only Argus.`;
 
 export default class BrowserSetup extends View {
   init(_props, cx) {

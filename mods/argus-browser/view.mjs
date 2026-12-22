@@ -11,8 +11,12 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import { parseArgs } from "node:util";
-import { VIEWER, agentOf, isGuid, ownerArgs, parseDescriptor, parseOwners, registryDir } from "./browser-registry.js";
+import { VIEWER, isGuid, ownerArgs, parseDescriptor, registryDir } from "./browser-registry.js";
 import { drawBar } from "./bar.js";
+import { chooseBrowser } from "./choose.js";
+import { createControl } from "./control.js";
+import { openCommand } from "./file-view.js";
+import { createFrames } from "./frames.js";
 import { parseInput, pagePoint } from "./input.js";
 import { clearImage, drawImage, fitPage } from "./kitty.js";
 
@@ -24,8 +28,8 @@ const ACK_MS = 1000;
 const CHECK_MS = 2000;
 /** How long a lone Esc byte waits for the rest of a sequence. */
 const ESC_MS = 40;
-/** The page distance of one wheel step. */
-const WHEEL_PX = 60;
+/** How many times to try a browser that does not answer. */
+const CONNECT_TRIES = 3;
 const MAX_WIDTH = 1920;
 const MAX_HEIGHT = 1200;
 const BAR_ROWS = 1;
@@ -45,13 +49,13 @@ const quiet = () => {};
 
 const screen = { cols: out.columns, rows: out.rows, cellW: 10, cellH: 20 };
 let pixels = false;
-let control = false;
-/** Buttons that the page holds down. */
-const held = new Set();
+const control = createControl(() => paintBar());
 
 let browser = null;
 /** Browsers that ended or that belong to another agent. */
 const passed = new Set();
+/** Failed connections, by browser. */
+const failed = new Map();
 let page = null;
 /** The page that the person picked; null follows the newest one. */
 let picked = null;
@@ -59,9 +63,8 @@ let titles = new Map();
 let cast = null;
 let castRun = 0;
 
-/** The newest picture: `{ png, width, height, done }`. */
-let frame = null;
-let fresh = false;
+/** The pictures of the page: `{ png, width, height, done }`. */
+const frames = createFrames();
 let box = null;
 let hits = [];
 let ackWaiter = null;
@@ -83,7 +86,7 @@ function pages() {
 function paintBar() {
   const bar = drawBar({
     cols: screen.cols,
-    control,
+    control: control.on,
     closed: browser === null,
     url: page ? page.url() : "",
     pages: pages().map((entry) => ({ title: titles.get(entry) || entry.url(), current: entry === page })),
@@ -101,13 +104,12 @@ async function readTitles() {
 /** Draws the newest picture, one at a time; the browser sends the next one after `done`. */
 async function drawLoop() {
   for (;;) {
-    if (!fresh || !frame) {
+    const shown = frames.take();
+    if (!shown) {
       await sleep(15);
       continue;
     }
-    fresh = false;
     const started = Date.now();
-    const shown = frame;
     box = { ...fitPage(screen, shown, BAR_ROWS), page: { width: shown.width, height: shown.height } };
     const acked = new Promise((resolve) => {
       ackWaiter = resolve;
@@ -123,15 +125,17 @@ async function drawLoop() {
 function repaint() {
   out.write(`\x1b[2J${clearImage}`);
   paintBar();
-  if (frame) fresh = true;
+  frames.again();
 }
 
 // --- The browser
 
-async function show(next) {
+/** Shows a page. `chosen` says that the person picked it, so control can go on there. */
+async function show(next, chosen = false) {
   const mine = ++castRun;
   const old = cast;
   cast = null;
+  control.follow(next, chosen);
   page = next;
   paintBar();
   if (old) await old.detach().catch(quiet);
@@ -143,8 +147,7 @@ async function show(next) {
     session.on("Page.screencastFrame", ({ data, metadata, sessionId }) => {
       const done = () => session.send("Page.screencastFrameAck", { sessionId }).catch(quiet);
       if (mine !== castRun) return void done();
-      frame = { png: data, width: metadata.deviceWidth, height: metadata.deviceHeight, done };
-      fresh = true;
+      frames.put({ png: data, width: metadata.deviceWidth, height: metadata.deviceHeight, done });
     });
     await session.send("Page.startScreencast", {
       format: "png",
@@ -183,7 +186,9 @@ async function attach({ guid, endpoint, lib }) {
     // The browser's own Playwright, because both ends must have the same version.
     next = await require(lib).chromium.connect(endpoint, { timeout: 5000 });
   } catch {
-    passed.add(guid);
+    const tries = (failed.get(guid) ?? 0) + 1;
+    failed.set(guid, tries);
+    if (tries >= CONNECT_TRIES) passed.add(guid);
     return;
   }
   browser = next;
@@ -195,7 +200,8 @@ async function attach({ guid, endpoint, lib }) {
     page = null;
     cast = null;
     castRun++;
-    setControl(false);
+    control.follow(null);
+    paintBar();
   });
   next.on("context", followContext);
   next.contexts().forEach(followContext);
@@ -204,30 +210,22 @@ async function attach({ guid, endpoint, lib }) {
 }
 
 async function describe(guid) {
-  const parsed = parseDescriptor(await readFile(join(registry, guid), "utf8").catch(() => ""));
+  const parsed = parseDescriptor(await readFile(join(registry, guid), "utf8").catch(() => ""), guid);
   if (parsed === null) passed.add(guid);
   return parsed === null || parsed === "partial" ? null : parsed;
 }
 
-/** The agent's newest live browser. */
+/** The browser that the toolbar asked for, then the agent's newest live one. */
 async function findBrowser() {
   const names = (await readdir(registry).catch(() => [])).filter((name) => isGuid(name) && !passed.has(name));
   const found = (await Promise.all(names.map(describe))).filter(Boolean);
   if (found.length === 0) return null;
   const [sockets, tree] = await Promise.all([run("lsof", ownerArgs(found.map((entry) => entry.endpoint))), run("ps", ["-A", "-o", "pid=,ppid="])]);
   if (sockets === null || !tree) return null;
-  const owners = parseOwners(sockets);
-  const mine = [];
-  for (const entry of found) {
-    const owner = owners.get(entry.endpoint);
-    if (owner !== undefined && agentOf(tree, owner, [{ pid: agentPid }])) {
-      const time = await stat(join(registry, entry.guid)).then((info) => info.mtimeMs, () => 0);
-      mine.push({ ...entry, time });
-    } else {
-      passed.add(entry.guid);
-    }
-  }
-  return mine.sort((a, b) => b.time - a.time)[0] ?? null;
+  const dated = await Promise.all(found.map(async (entry) => ({ ...entry, time: await stat(join(registry, entry.guid)).then((info) => info.mtimeMs, () => 0) })));
+  const { next, others } = chooseBrowser(dated, sockets, tree, agentPid, values.browser);
+  others.forEach((guid) => passed.add(guid));
+  return next;
 }
 
 function agentAlive() {
@@ -240,10 +238,6 @@ function agentAlive() {
 }
 
 async function browserLoop() {
-  if (isGuid(values.browser)) {
-    const first = await describe(values.browser);
-    if (first) await attach(first);
-  }
   for (;;) {
     if (!agentAlive()) return quit(true);
     if (!browser) {
@@ -256,39 +250,22 @@ async function browserLoop() {
 
 // --- Input
 
-let sending = Promise.resolve();
-let nextMove = null;
-
-/** Sends input to the page in order. An input that the page refuses is dropped. */
-function send(action) {
-  const target = page;
-  if (target) sending = sending.then(() => action(target)).catch(quiet);
-}
-
-function setControl(on) {
-  if (!on) {
-    for (const button of held) send((target) => target.mouse.up({ button }));
-    held.clear();
-  }
-  control = on && browser !== null;
-  paintBar();
-}
-
 function openPage() {
   const url = page?.url() ?? "";
   if (!/^https?:\/\//.test(url)) return;
-  const child = spawn(process.platform === "darwin" ? "open" : "xdg-open", [url], { stdio: "ignore", detached: true });
+  const { command, args } = openCommand(process.platform === "darwin" ? "macos" : "linux", url);
+  const child = spawn(command, args, { stdio: "ignore", detached: true });
   child.on("error", quiet);
   child.unref();
 }
 
 function clickBar(cell) {
   const hit = hits.find(({ from, to }) => cell >= from && cell < to);
-  if (hit?.action === "control") setControl(!control);
+  if (hit?.action === "control") control.set(!control.on);
   if (hit?.action === "open") openPage();
   if (hit?.action === "page") {
     picked = pages()[hit.index] ?? null;
-    if (picked) show(picked);
+    if (picked) show(picked, true);
   }
 }
 
@@ -299,44 +276,7 @@ function onMouse(event) {
     if (event.button === "left") clickBar(Math.floor((point.x - 1) / screen.cellW));
     return;
   }
-  if (!control || !box) return;
-  const at = pagePoint(point, box.rect, box.page);
-  if (event.type === "up") {
-    // A release outside the picture still ends the press.
-    if (held.delete(event.button)) {
-      send(async (target) => {
-        if (at) await target.mouse.move(at.x, at.y);
-        await target.mouse.up({ button: event.button });
-      });
-    }
-    return;
-  }
-  if (!at) return;
-  if (event.type === "move") {
-    // Only the newest position counts while the page is busy.
-    const queued = nextMove !== null;
-    nextMove = at;
-    if (!queued) {
-      send(async (target) => {
-        const to = nextMove;
-        nextMove = null;
-        await target.mouse.move(to.x, to.y);
-      });
-    }
-    return;
-  }
-  if (event.type === "wheel") {
-    send(async (target) => {
-      await target.mouse.move(at.x, at.y);
-      await target.mouse.wheel(event.dx * WHEEL_PX, event.dy * WHEEL_PX);
-    });
-    return;
-  }
-  held.add(event.button);
-  send(async (target) => {
-    await target.mouse.move(at.x, at.y);
-    await target.mouse.down({ button: event.button });
-  });
+  if (box) control.mouse(event, pagePoint(point, box.rect, box.page));
 }
 
 function onEvent(event) {
@@ -350,9 +290,8 @@ function onEvent(event) {
     }
     return;
   }
-  if (event.type === "toggle") return setControl(!control);
-  if (event.type === "text") return void (control && send((target) => (event.pasted ? target.keyboard.insertText(event.text) : target.keyboard.type(event.text))));
-  if (event.type === "key") return void (control && send((target) => target.keyboard.press(event.key)));
+  if (event.type === "toggle") return control.set(!control.on);
+  if (event.type === "text" || event.type === "key") return control.keyboard(event);
   onMouse(event);
 }
 

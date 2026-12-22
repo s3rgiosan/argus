@@ -1,7 +1,7 @@
 {
   "place": "none",
   "title": "Browser",
-  "overlay": { "width": 460, "height": 230 },
+  "overlay": { "width": 460, "height": 290 },
   "palette": [
     {
       "title": "Agent browser setup",
