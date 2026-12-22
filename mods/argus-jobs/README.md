@@ -4,6 +4,16 @@ Runs one job with several agents. A template in `argus.json` lists the steps: wh
 
 It needs no other mod and no task board. Overview shows a chip on the agents of a job when both are installed.
 
+<img src="../../screenshots/jobs.png" alt="Jobs panel with one job whose plan step waits for you" width="376">
+
+## What each part does
+
+| Part | What it does |
+|---|---|
+| Jobs panel | One card per job under Needs you, Running or Done, with each step's state and actions. |
+| New job | Dialog that starts a job from a template. |
+| Result window | Shows a step's result file, to read and edit before you send it on. |
+
 ## A template
 
 Add templates to `jobs.templates` in `argus.json` (Argus Settings). Argus ships none. An example with two build steps that run at the same time:
@@ -39,6 +49,8 @@ The Settings window refuses a template with two steps of the same id, an `after`
 
 ## A job
 
+<img src="../../screenshots/jobs-new.png" alt="New job dialog with template, job text and folder" width="400">
+
 - New job (panel header): pick a template, describe the job, and check the folder (the focused terminal's folder when it is on this machine; Change picks another). A template with a `worktree` step needs a git repository with a commit.
 - Jobs makes one space per job and one tab per step, named after the step. A step's Open button shows the step's tab while its terminal has a pane.
 - Each step's agent starts with one message: the job text, its instruction, the result files of the steps before it (copied into its folder), the branches of the worktree steps before it, its own branch for a worktree step, and where to write its result: `.argus-job/<job id>/<step>.md`, ending with the line `DONE::<job id>/<step>`. Jobs adds `.argus-job/` to git's `info/exclude`, so the files never show as changes.
@@ -49,9 +61,19 @@ The Settings window refuses a template with two steps of the same id, an `after`
 - Pause stops new starts and hand-offs; running agents go on. Stop job asks first, then ends every agent of the job.
 - Clean up (on a done or stopped job) removes the job's worktrees with `git worktree remove`, which keeps a worktree with uncommitted changes (the card says so), and removes the job's `.argus-job` folders. A folder whose `.argus-job` files cannot be removed is kept too, with the error on the card. Branches and the job's space stay. Clean up first ends the job's agents that are still open in their tabs, and removes the folders once Herdr shows them ended. When an agent has not ended after 10 seconds, Clean up removes nothing and the card says so; use Clean up again. When a worktree was kept, Remove from board drops the job and leaves its folders. After Clean up, Retry step is gone.
 
+### The result window
+
+<img src="../../screenshots/jobs-result.png" alt="Result window with the plan step's file" width="640">
+
+Open result on a step opens its file here. Save writes your edits, and refuses when the file changed on disk. Reload reads the file again; with unsaved edits, the first click asks and the second drops them. The steps after it get the file as it is when you send it on.
+
+### Prompts and trust
+
 Agents run with their normal permission mode. Their prompts show in their tabs and in Overview, where you answer them. In Claude Code's default mode, each step asks once before it writes its result file; in "accept edits" mode it does not ask.
 
 A new folder may ask you to trust it. Claude Code asks once per folder and per account (each `CLAUDE_CONFIG_DIR` keeps its own answers). In a git repository the answer covers the whole repository, and a worktree counts as its main repository, so a worktree step of a repository you trust does not ask. A job folder that the step's account has not trusted asks when the step starts, and the step waits for you on the board. Jobs never answers this prompt for you.
+
+### Limits
 
 Checked with Claude Code only. Another agent must take its first message as the last argument of its command.
 
@@ -61,10 +83,6 @@ Hand-offs happen while the Herdr window is open. Agents keep working when it is 
 
 In the `Argus` layout: the Jobs button beside the tab bar. `scripts/build-layout.mjs` also puts a block with no size in the tab row, so the engine runs whenever the window is open, also when the panel stays closed.
 
-## Credits
-
-- Icons: [Lucide](https://lucide.dev) (ISC, `icons/LICENSE-Lucide.txt`).
-
 ## Turn it off
 
 Turn the mod off in the Mods tab of Argus settings, or add `"argus-jobs"` to `mods.disabled` in `argus.json`. It turns on the same way. The change takes effect at once, with no layout rebuild. Off, the Jobs engine starts and moves no step, and the Jobs button and panel go away. Agents that run keep running in their tabs. Turned on, the engine moves the jobs on from where they stopped. A result window with unsaved edits stays open.
@@ -72,3 +90,7 @@ Turn the mod off in the Mods tab of Argus settings, or add `"argus-jobs"` to `mo
 ## Install
 
 From the repo root: `sh scripts/install.sh argus-jobs`, then `node scripts/build-layout.mjs`.
+
+## Credits
+
+- Icons: [Lucide](https://lucide.dev) (ISC, `icons/LICENSE-Lucide.txt`).

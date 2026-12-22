@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Every mod README shows screenshots of its panes and says what each part does. The main README has a shorter mods table grouped by where each mod shows, and a table of the shared `lib/` files.
+
 ## [1.32.0] - 2026-12-22
 
 ### Added
