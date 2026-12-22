@@ -477,6 +477,9 @@ export function parseGhDetail(text, repo) {
   const raw = parseJson(text, "gh");
   if (!isObject(raw)) throw unexpected("gh");
   const pr = parseGhPr(raw, repo);
+  const names = {};
+  const authorName = typeof raw.author?.name === "string" ? raw.author.name.trim() : "";
+  if (pr.author !== "" && authorName !== "") setName(names, pr.author, authorName);
   return {
     pr,
     body: String(raw.body ?? ""),
@@ -490,7 +493,7 @@ export function parseGhDetail(text, repo) {
     threadsError: null,
     threadsNote: null,
     squashLocked: false,
-    names: {},
+    names,
   };
 }
 
