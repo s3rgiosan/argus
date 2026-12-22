@@ -82,6 +82,17 @@ export function prPane(t, view, on) {
       iconButton(t, "pr-checkout", view.icon("git-branch"), (_e, cx) => on.checkOut(cx), { enabled: view.hasCheckout && !view.checkingOut, tooltip: "Check out in a worktree" }),
     ],
   })
+    .when(pr.author !== "", (el) =>
+      el.child(
+        h_flex()
+          .gap(4)
+          .items_center()
+          .text_size(12)
+          .text_color(t.muted)
+          .child(div().flex_none().child("Opened by"))
+          .child(nameLabel("pr-author", view.nameOf(pr.author), pr.author)),
+      ),
+    )
     .child(div().min_w(0).text_size(12).text_color(t.dim).whitespace_normal().child(`${pr.headRef} → ${pr.baseRef}`))
     .child(
       v_flex()

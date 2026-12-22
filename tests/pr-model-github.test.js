@@ -189,6 +189,15 @@ test("parseGhThreads: display names of the participants, without empty ones", ()
   assert.deepEqual(mergeThreads(d, null, "gh: x").names, {});
 });
 
+test("parseGhDetail: the author's display name stays when the thread read fails", () => {
+  const raw = JSON.parse(fixture("pr-gh-view.json"));
+  const namesFor = (author) => mergeThreads(parseGhDetail(JSON.stringify({ ...raw, author }), repo), null, "gh: x").names;
+  assert.deepEqual(namesFor({ login: "octo-user", name: " Octo User " }), { "octo-user": "Octo User" });
+  assert.deepEqual(namesFor({ login: "octo-user", name: "" }), {});
+  assert.deepEqual(namesFor({ login: "app/example-bot", is_bot: true }), {});
+  assert.deepEqual(namesFor(null), {});
+});
+
 test("ghCheckList drops a link with whitespace", () => {
   assert.equal(ghCheckList([{ context: "c", state: "SUCCESS", targetUrl: "https://example.com/a b" }])[0].url, null);
   assert.equal(ghCheckList([{ context: "c", state: "SUCCESS", targetUrl: "https://example.com/a" }])[0].url, "https://example.com/a");

@@ -52,6 +52,7 @@ test("LIST_LIMIT is the 100 every list and search asks for", () => {
 test("detail reads ask for the head sha", () => {
   assert.ok(GH_VIEW_FIELDS.split(",").includes("headRefOid"));
   assert.match(GL_DETAIL_QUERY, /diffHeadSha squashOnMerge/);
+  assert.match(GL_DETAIL_QUERY, /\} author \{ name \} description/);
 });
 
 test("GL_DETAIL_QUERY reads discussions and the squash lock, not notes", () => {
