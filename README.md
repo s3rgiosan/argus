@@ -2,11 +2,7 @@
 
 Mods and tools for the [Herdr](https://herdr.dev) desktop app, built on Herdr's mod API. Named after Argus, the hundred-eyed watchman of Greek myth.
 
-Not affiliated with Herdr or Anthropic.
-
 <img src="screenshots/argus.png" alt="Herdr with the Argus layout: grouped spaces and dev servers in the sidebar, an agent in the middle and the Overview panel on the right">
-
-The screenshots use made-up projects and agents.
 
 ## Mods
 
