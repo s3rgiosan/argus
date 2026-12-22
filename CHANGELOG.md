@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [1.32.1] - 2026-12-22
 
+### Added
+
+- Argus has an icon, an open eye inside a ring, at the top of the README.
+
 ### Changed
 
 - Every mod README shows screenshots of its panes and says what each part does. The main README has a shorter mods table grouped by where each mod shows, and a table of the shared `lib/` files.
