@@ -1,7 +1,9 @@
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/icon-dark.svg">
-  <img src="assets/icon.svg" alt="Argus icon: an open eye inside a ring" width="128">
-</picture>
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/argus-dark.png">
+    <img src="assets/argus.png" alt="Argus icon" width="128" height="128">
+  </picture>
+</p>
 
 # Argus
 
