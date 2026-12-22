@@ -611,8 +611,11 @@ export function codeView(state) {
   return Editor.new(state).font_family(font.font_family).text_size(font.font_size).flex_1().min_h(0);
 }
 
-/** A display name with the login as its tooltip, so a display name cannot stand in for another login. */
+/**
+ * A display name with the login as its tooltip, so a display name cannot stand in for another login.
+ * The tooltip leaves out the `app/` prefix that `gh` adds to apps.
+ */
 export function nameLabel(id, name, login) {
   const el = div().id(id).min_w(0).truncate().child(name);
-  return login !== "" ? el.tooltip(`@${login}`) : el;
+  return login !== "" ? el.tooltip(`@${login.replace(/^app\//, "")}`) : el;
 }
