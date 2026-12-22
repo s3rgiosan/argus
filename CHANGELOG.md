@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.32.0] - 2026-12-22
+
 ### Added
 
 - A new mod, `argus-browser`, shows the live Playwright browser of an agent in a pane that opens beside the agent. The pane starts in watch mode; Take control sends the mouse and keyboard to the page. It moves to the agent's next browser, closes with the agent, and stays closed for a browser when you close it. Playwright MCP must start with `--bind`, and only Chromium browsers on this computer show. `argus-toolbar` opens the pane.
@@ -700,7 +702,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `scripts/install.sh` copies the mods into Herdr's mods folder.
 - `lib/ui.js` holds shared building blocks in the sizes of Herdr's own panels, and `argus-claude-usage` uses Lucide icons.
 
-[Unreleased]: https://github.com/s3rgiosan/argus/compare/1.31.0...HEAD
+[Unreleased]: https://github.com/s3rgiosan/argus/compare/1.32.0...HEAD
+[1.32.0]: https://github.com/s3rgiosan/argus/compare/1.31.0...1.32.0
 [1.31.0]: https://github.com/s3rgiosan/argus/compare/1.30.1...1.31.0
 [1.30.1]: https://github.com/s3rgiosan/argus/compare/1.30.0...1.30.1
 [1.30.0]: https://github.com/s3rgiosan/argus/compare/1.29.0...1.30.0
