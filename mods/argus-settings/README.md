@@ -2,6 +2,26 @@
 
 A Settings window for the Argus mods. The Mods tab shows the installed Argus version and turns each Argus mod on and off. The `argus.json` tab shows `~/.config/herdr-app/argus.json` in Herdr's code editor, so you can change the Argus settings without leaving Herdr.
 
+<img src="../../screenshots/settings.png" alt="Settings window on the Mods tab, with the version group and mod switches" width="640">
+
+## Open it
+
+Open the command palette (⌘⇧P) and pick **Argus settings**; typing `argus` finds it.
+
+The `mod.open` command opens the window, and runs again to close it. To open it with a key, add a line to the `global` section of `~/.config/herdr-app/keys.json` (⌘, is Herdr's own Settings):
+
+```json
+"cmd-shift-,": "mod.open:argus-settings"
+```
+
+From a terminal:
+
+```sh
+herdr-app do mod.open '{"name":"argus-settings"}'
+```
+
+The install script does not change your `keys.json`.
+
 ## Mods tab
 
 The window opens on the Mods tab. A Version group comes first:
@@ -39,20 +59,6 @@ From the repo root:
 sh scripts/install.sh argus-settings
 ```
 
-## Open it
+## Turn it off
 
-Open the command palette (⌘⇧P) and pick **Argus settings**; typing `argus` finds it.
-
-The `mod.open` command opens the window, and runs again to close it. To open it with a key, add a line to the `global` section of `~/.config/herdr-app/keys.json` (⌘, is Herdr's own Settings):
-
-```json
-"cmd-shift-,": "mod.open:argus-settings"
-```
-
-From a terminal:
-
-```sh
-herdr-app do mod.open '{"name":"argus-settings"}'
-```
-
-The install script does not change your `keys.json`.
+This window cannot be turned off, so you can always turn the other mods back on.

@@ -2,12 +2,20 @@
 
 Claude plan usage for every Claude Code account on this computer, one section per account.
 
+<img src="../../screenshots/claude-usage.png" alt="Claude usage panel with the limits of two accounts" width="376">
+
+## What the panel shows
+
 - Session, weekly and per-model limits (for example Fable), each with time to reset ("Resets soon" once the reset time has passed) and pace: how much is in reserve or in deficit, and whether it lasts until the reset.
 - This week's usage by surface (Claude Code, Chats, Cowork), when the account reports it.
 - Extra usage: off, or spent of the monthly limit.
 - A toast when an account's session or weekly use reaches 80%, once per window.
+- The mark on a limit's bar is the even pace: how much of the window has passed. Use left of it is in reserve, use past it is in deficit.
+- Status page, at the bottom, opens Claude's status page.
 
-## Accounts
+## Accounts and settings
+
+<img src="../../screenshots/claude-usage-settings.png" alt="Claude usage settings: accounts, added folders, refresh interval and command" width="376">
 
 The mod finds the accounts by itself: `~/.claude` and every `~/.claude-*` folder that holds a `.claude.json`. Folders signed in to the same account show once. In settings (the gear icon) you can:
 
