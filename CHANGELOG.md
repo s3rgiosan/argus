@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- The `argus-pull-requests` pane shows who opened the pull request under its title: the display name, with the login as a tooltip.
+
 ## [1.31.0] - 2026-12-21
 
 ### Changed

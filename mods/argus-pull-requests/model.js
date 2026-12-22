@@ -779,15 +779,15 @@ function glDiscussions(node) {
 }
 
 /**
- * The discussions' names plus the names of the reviewers, so a reviewer who has not commented shows by name too.
+ * The discussions' names plus the names of the author and the reviewers, so a person who has not commented shows by name too.
  * @param {{names: Record<string, string>}} discussions
  * @param {object} node The merge request.
  */
-function withReviewerNames(discussions, node) {
+function withPeopleNames(discussions, node) {
   const names = { ...discussions.names };
-  for (const reviewer of Array.isArray(node.reviewers?.nodes) ? node.reviewers.nodes : []) {
-    const name = typeof reviewer?.name === "string" ? reviewer.name.trim() : "";
-    if (typeof reviewer?.username === "string" && name !== "") if (!Object.hasOwn(names, reviewer.username)) setName(names, reviewer.username, name);
+  for (const person of [node.author, ...(Array.isArray(node.reviewers?.nodes) ? node.reviewers.nodes : [])]) {
+    const name = typeof person?.name === "string" ? person.name.trim() : "";
+    if (typeof person?.username === "string" && name !== "" && !Object.hasOwn(names, person.username)) setName(names, person.username, name);
   }
   return { ...discussions, names };
 }
@@ -812,7 +812,7 @@ export function parseGlabDetail(text, host) {
     checks: glJobChecks(node, host),
     reviewers: glReviewers(node),
     merge: { state: pr.mergeable, reason: glReason(node.detailedMergeStatus) },
-    ...withReviewerNames(glDiscussions(node), node),
+    ...withPeopleNames(glDiscussions(node), node),
     threadsError: null,
     squashLocked: node.targetProject?.squashReadOnly === true,
   };

@@ -179,6 +179,14 @@ test("parseGlabDetail: display names of the note authors", () => {
   assert.equal(parseGlabDetail(JSON.stringify(raw), "gitlab.example.com").names["quiet-user"], "Quiet User");
 });
 
+test("parseGlabDetail: the display name of an author who has not commented", () => {
+  const raw = JSON.parse(fixture("pr-glab-detail.json"));
+  raw.data.project.mergeRequest.author = { username: "silent-user", name: "Silent User" };
+  const detail = parseGlabDetail(JSON.stringify(raw), "gitlab.example.com");
+  assert.equal(detail.pr.author, "silent-user");
+  assert.equal(detail.names["silent-user"], "Silent User");
+});
+
 test("parseGlabDetail links the pipeline when it has no jobs", () => {
   const raw = JSON.parse(fixture("pr-glab-detail.json"));
   raw.data.project.mergeRequest.headPipeline.jobs.nodes = [];
